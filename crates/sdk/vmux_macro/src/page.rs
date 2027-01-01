@@ -56,7 +56,7 @@ pub(crate) fn expand(args: TokenStream, input: DeriveInput) -> syn::Result<Token
         impl #ident {
             pub const PAGE_BINDINGS: &'static [::vmux_manifest::PageBindingRegistration] = &[
                 ::vmux_manifest::PageBindingRegistration {
-                    owner: ::vmux_manifest::manifest::FeatureId::of::<#owner>,
+                    owner: || ::vmux_manifest::manifest::FeatureId(::core::any::TypeId::of::<#owner>()),
                     source: #owner::MANIFEST.source,
                     cache: #owner::MANIFEST.cache,
                     type_name: ::core::any::type_name::<#owner>,
@@ -129,7 +129,7 @@ impl From<PageAliases> for (TokenStream, Vec<TokenStream>) {
             .map(|alias| {
                 quote! {
                     ::vmux_manifest::PageBindingRegistration {
-                        owner: ::vmux_manifest::manifest::FeatureId::of::<#owner>,
+                        owner: || ::vmux_manifest::manifest::FeatureId(::core::any::TypeId::of::<#owner>()),
                         source: #owner::MANIFEST.source,
                         cache: #owner::MANIFEST.cache,
                         type_name: ::core::any::type_name::<#owner>,

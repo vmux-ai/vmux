@@ -86,12 +86,10 @@ impl ReadPages {
         let (release_tx, release_rx) = mpsc::channel();
         let source = SourceIdentity::from(root);
         let path = root.to_path_buf();
-        let task = self
-            .0
-            .world()
-            .resource::<Runtime>()
-            .interactive
-            .try_spawn(None, move || {
+        let task = GitTask::try_from((
+            &self.0.world().resource::<Runtime>().interactive,
+            None,
+            move || {
                 started_tx.send(()).unwrap();
                 release_rx.recv().unwrap();
                 RepositoryOutput(
@@ -99,9 +97,10 @@ impl ReadPages {
                         .map(Arc::new)
                         .map_err(|error| GitOperationError { message: error.0 }),
                 )
-            })
-            .ok()
-            .unwrap();
+            },
+        ))
+        .ok()
+        .unwrap();
         started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         let entity = self
             .0

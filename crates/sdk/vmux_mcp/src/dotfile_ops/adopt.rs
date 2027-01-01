@@ -72,7 +72,7 @@ fn select(
             continue;
         }
         let path = match adopt_path.0.strip_prefix("~") {
-            Ok(relative) => store.paths.home().join(relative),
+            Ok(relative) => store.paths.home.join(relative),
             Err(_) => adopt_path.0.clone(),
         };
         commands.entity(entity).insert((
@@ -90,7 +90,7 @@ fn select(
             ChildOf(entity),
             AdoptHome,
             ObservePath {
-                path: store.paths.home().to_path_buf(),
+                path: store.paths.home.to_path_buf(),
             },
         ));
         commands.spawn((
@@ -100,7 +100,7 @@ fn select(
             ChildOf(entity),
             AdoptRoot,
             ObservePath {
-                path: store.paths.dotfiles_dir(),
+                path: store.paths.config_dir.join("tools/dotfiles"),
             },
         ));
     }
@@ -277,7 +277,7 @@ fn selected(
                 .insert(Failure("adopt source has no relative path".into()));
             continue;
         }
-        let identity = match FileIdentity::from_metadata(metadata) {
+        let identity = match FileIdentity::try_from(metadata) {
             Ok(identity) => identity,
             Err(error) => {
                 commands.entity(entity).insert(Failure(error.to_string()));

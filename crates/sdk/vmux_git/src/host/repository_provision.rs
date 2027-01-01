@@ -241,11 +241,10 @@ fn start(
         let operation = pending.operation.clone();
         let destination = PathBuf::from(vmux_path::PathIdentity::lexical(operation.as_ref()));
         let queued_operation = operation.clone();
-        let Some(task) = runtime
-            .operations
-            .try_spawn(wake.clone(), move || <()>::try_from(operation))
-            .ok()
-        else {
+        let Some(task) = GitTask::try_from((&runtime.operations, wake.clone(), move || {
+            <()>::try_from(operation)
+        }))
+        .ok() else {
             break;
         };
         commands
@@ -269,7 +268,7 @@ fn finish(
 ) {
     let mut finished_any = false;
     for (entity, mut task) in &mut tasks {
-        let Some(result) = task.task.poll() else {
+        let Some(result) = task.task.next() else {
             continue;
         };
         finished_any = true;

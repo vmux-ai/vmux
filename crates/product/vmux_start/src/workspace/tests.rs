@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use vmux_ecs::{OperationBundle, OperationTarget, OperationTargetRevision, UiEvent};
 use vmux_git::worktree;
-use vmux_git::worktree::{PreparedCheckout, SelectBranchCheckout};
+use vmux_git::worktree::{PreparedCheckout, SelectBranchCheckout, WorktreeRegistration};
 use vmux_store::Save;
 use vmux_store::snapshot::SaveEntity;
 use vmux_test::{Driver, TempDir, TestCorePlugins};
@@ -326,8 +326,7 @@ fn a_pending_worktree_lease_suspends_the_launcher_io_task_until_ready() {
         })
         .expect("held checkout was not prepared");
     let repository = worktree::CheckoutInfo::try_from(composers.original.path()).unwrap();
-    let checkout = repository
-        .worktree_registrations()
+    let checkout = Vec::<WorktreeRegistration>::try_from(&repository)
         .unwrap()
         .into_iter()
         .find(|registration| registration.branch.as_deref() == Some("held"))
@@ -393,10 +392,10 @@ fn an_unheld_branch_prepares_a_checkout_without_changing_the_other_composer() {
     assert!(!published.pending);
     assert!(published.error.is_empty(), "{}", published.error);
     let selected = worktree::CheckoutInfo::try_from(composers.cwd(composers.first)).unwrap();
-    assert_eq!(selected.head_ref().unwrap(), "feature/selected");
+    assert_eq!(String::try_from(&selected).unwrap(), "feature/selected");
     let original = worktree::CheckoutInfo::try_from(composers.original.path()).unwrap();
     assert_eq!(selected.common_dir, original.common_dir);
-    assert_eq!(original.head_ref().unwrap(), "main");
+    assert_eq!(String::try_from(&original).unwrap(), "main");
     assert_eq!(composers.cwd(composers.second), composers.original.path());
 }
 

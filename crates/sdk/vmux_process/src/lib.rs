@@ -3,9 +3,12 @@ pub use capture::CaptureOptions;
 pub use login_shell::{IsolatedConfiguration, LoginShellEnvironment};
 pub use plugin::ProcessPlugin;
 pub use pty::PtyInputWriter;
+#[cfg(any(test, debug_assertions))]
+pub use runtime::FeedOutput;
 pub use runtime::{
-    Created, Launch, ProcessRuntimeError, Runtime, RuntimeControl, RuntimeHandle, RuntimeQueries,
-    RuntimeSelection,
+    Created, EnterCopyMode, ExitCopyMode, ExtendSelection, KillProcess, Launch, OutputText,
+    ProcessRuntimeError, RemoveProcess, ResizeProcess, Runtime, RuntimeBundle, RuntimeCall,
+    RuntimeHandle, SelectWord, SelectionText, TranscriptText,
 };
 pub use service::Service;
 pub use signal::{Liveness, ProcessSignalError, Signal, SignalDelivery, SignalKind};

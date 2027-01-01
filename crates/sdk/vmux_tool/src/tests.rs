@@ -32,7 +32,7 @@ impl TaskFixture {
         app.update();
         let store = app
             .world_mut()
-            .spawn(Store::new(directory.path(), directory.path()))
+            .spawn(Store::from((directory.path(), directory.path())))
             .id();
         Self {
             app,
@@ -94,11 +94,11 @@ impl TaskFixture {
 
     fn writing(&mut self) -> (Entity, SyncSender<()>, Receiver<()>) {
         let store = self.app.world().get::<Store>(self.store).unwrap().clone();
-        let lease = store.execution.lease().unwrap();
-        let path = store.paths.manifest_path();
+        let lease = crate::Lease::try_from(&store.execution).unwrap();
+        let path = store.paths.config_dir.join("tools.ron");
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         let mut manifest = ToolsManifest::default();
-        manifest = mem::take(&mut manifest).with_package("npm", "first", true);
+        manifest = ToolsManifest::from((mem::take(&mut manifest), "npm", "first", true));
         let bytes = String::try_from(&manifest).unwrap();
         let (started_tx, started_rx) = mpsc::sync_channel(1);
         let (release_tx, release_rx) = mpsc::sync_channel(1);
@@ -148,8 +148,8 @@ fn canceled_requests_never_start_adapter_writes() {
     let entity = fixture.import(&path, true);
     fixture.settle();
     let store = fixture.app.world().get::<Store>(fixture.store).unwrap();
-    assert!(!store.paths.manifest_path().exists());
-    assert!(!store.execution.is_busy());
+    assert!(!store.paths.config_dir.join("tools.ron").exists());
+    assert!(!bool::from(&store.execution));
     assert_eq!(
         fixture.app.world().get::<OperationState>(entity),
         Some(&OperationState::Canceled)
@@ -169,7 +169,7 @@ fn canceled_blocking_writers_keep_the_store_lease_until_they_finish() {
         .entity_mut(first)
         .insert(OperationState::Canceled);
     fixture.settle();
-    let fresh_store = Store::new(fixture._directory.path(), fixture._directory.path());
+    let fresh_store = Store::from((fixture._directory.path(), fixture._directory.path()));
     fixture.store = fixture.app.world_mut().spawn(fresh_store).id();
     let second = fixture.import(&path, false);
     fixture.settle();
@@ -181,18 +181,18 @@ fn canceled_blocking_writers_keep_the_store_lease_until_they_finish() {
             .is_none()
     );
     let store = fixture.app.world().get::<Store>(fixture.store).unwrap();
-    assert!(store.execution.is_busy());
-    assert!(!store.paths.manifest_path().exists());
+    assert!(bool::from(&store.execution));
+    assert!(!store.paths.config_dir.join("tools.ron").exists());
     release.send(()).unwrap();
     fixture.finish(second);
     let store = fixture.app.world().get::<Store>(fixture.store).unwrap();
     assert_eq!(
-        ToolsManifest::read(&store.paths.manifest_path())
+        ToolsManifest::try_from(store.paths.config_dir.join("tools.ron").as_path())
             .unwrap()
             .packages["npm"],
         ["first", "second"]
     );
-    assert!(!store.execution.is_busy());
+    assert!(!bool::from(&store.execution));
     assert_eq!(
         fixture.app.world().get::<OperationState>(first),
         Some(&OperationState::Canceled)
@@ -209,7 +209,7 @@ fn helper_imports_complete_without_operation_state() {
         .app
         .world_mut()
         .spawn((
-            npm::ImportNpmManifest::new(path),
+            npm::ImportNpmManifest { path },
             StoreOperation,
             ToolStoreTarget::new(fixture.store),
         ))
@@ -217,7 +217,7 @@ fn helper_imports_complete_without_operation_state() {
     fixture.finish(entity);
     let store = fixture.app.world().get::<Store>(fixture.store).unwrap();
     assert_eq!(
-        ToolsManifest::read(&store.paths.manifest_path())
+        ToolsManifest::try_from(store.paths.config_dir.join("tools.ron").as_path())
             .unwrap()
             .packages["npm"],
         ["typescript"]
@@ -290,10 +290,10 @@ fn manifest_roundtrip_normalizes_packages() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("tools.ron");
     let mut manifest = ToolsManifest::default();
-    manifest = mem::take(&mut manifest).with_package("npm", "typescript", true);
-    manifest = mem::take(&mut manifest).with_package("npm", "eslint", true);
-    manifest = mem::take(&mut manifest).with_package("npm", "typescript", true);
-    manifest = mem::take(&mut manifest).with_dotfile_package("shell", true);
+    manifest = ToolsManifest::from((mem::take(&mut manifest), "npm", "typescript", true));
+    manifest = ToolsManifest::from((mem::take(&mut manifest), "npm", "eslint", true));
+    manifest = ToolsManifest::from((mem::take(&mut manifest), "npm", "typescript", true));
+    manifest = ToolsManifest::from((mem::take(&mut manifest), "shell", true));
     String::try_from(&manifest)
         .and_then(|source| {
             vmux_path::AtomicFile::write(&path, source.as_bytes())
@@ -301,7 +301,7 @@ fn manifest_roundtrip_normalizes_packages() {
         })
         .unwrap();
 
-    let loaded = ToolsManifest::read(&path).unwrap();
+    let loaded = ToolsManifest::try_from(path.as_path()).unwrap();
     assert_eq!(loaded.packages["npm"], ["eslint", "typescript"]);
     assert_eq!(loaded.dotfiles.packages, ["shell"]);
 }
@@ -311,7 +311,7 @@ fn manifest_omits_empty_sections() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("tools.ron");
     let mut manifest = ToolsManifest::default();
-    manifest = mem::take(&mut manifest).with_package("npm", "typescript", true);
+    manifest = ToolsManifest::from((mem::take(&mut manifest), "npm", "typescript", true));
 
     String::try_from(&manifest)
         .and_then(|source| {
@@ -332,7 +332,7 @@ fn unsupported_manifest_versions_are_rejected() {
     let path = temp.path().join("tools.ron");
     fs::write(&path, "(version: 2)\n").unwrap();
     assert_eq!(
-        ToolsManifest::read(&path).unwrap_err(),
+        ToolsManifest::try_from(path.as_path()).unwrap_err(),
         ToolsManifestError::UnsupportedVersion(2)
     );
 }
@@ -361,7 +361,7 @@ fn legacy_tools_toml_migrates_packages_dotfiles_and_mcp_idempotently() {
     )
     .unwrap();
 
-    let manifest = ToolsManifest::read(&config_dir.join("tools.ron")).unwrap();
+    let manifest = ToolsManifest::try_from(config_dir.join("tools.ron").as_path()).unwrap();
     assert_eq!(manifest.packages["homebrew-formula"], ["ripgrep"]);
     assert_eq!(manifest.packages["npm"], ["typescript"]);
     assert_eq!(manifest.dotfiles.packages, ["shell"]);
@@ -374,14 +374,14 @@ fn legacy_tools_toml_migrates_packages_dotfiles_and_mcp_idempotently() {
     assert!(mcp.contains("\"filesystem\""));
 
     let mut updated = manifest.clone();
-    updated = mem::take(&mut updated).with_package("npm", "eslint", true);
+    updated = ToolsManifest::from((mem::take(&mut updated), "npm", "eslint", true));
     String::try_from(&updated)
         .and_then(|source| {
             vmux_path::AtomicFile::write(config_dir.join("tools.ron"), source.as_bytes())
                 .map_err(|error| error.to_string())
         })
         .unwrap();
-    let reloaded = ToolsManifest::read(&config_dir.join("tools.ron")).unwrap();
+    let reloaded = ToolsManifest::try_from(config_dir.join("tools.ron").as_path()).unwrap();
     assert_eq!(reloaded.packages["npm"], ["eslint", "typescript"]);
 }
 
@@ -394,7 +394,7 @@ fn corrupt_legacy_tools_toml_falls_back_to_defaults_without_deleting_legacy_file
     let legacy = tools_dir.join("tools.toml");
     fs::write(&legacy, "version = [broken toml").unwrap();
 
-    let manifest = ToolsManifest::read(&config_dir.join("tools.ron")).unwrap();
+    let manifest = ToolsManifest::try_from(config_dir.join("tools.ron").as_path()).unwrap();
     assert_eq!(manifest, ToolsManifest::default());
     assert!(!config_dir.join("tools.ron").exists());
     assert_eq!(
@@ -439,7 +439,7 @@ fn npm_provider_routes_request_and_updates_the_target_store() {
     let temp = tempfile::tempdir().unwrap();
     let package_json = temp.path().join("package.json");
     fs::write(&package_json, r#"{"dependencies":{"typescript":"^5"}}"#).unwrap();
-    let store = Store::new(temp.path(), temp.path());
+    let store = Store::from((temp.path(), temp.path()));
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
@@ -492,7 +492,7 @@ fn npm_provider_routes_request_and_updates_the_target_store() {
             .is_none()
     );
     assert_eq!(
-        ToolsManifest::read(&store.paths.manifest_path())
+        ToolsManifest::try_from(store.paths.config_dir.join("tools.ron").as_path())
             .unwrap()
             .packages["npm"],
         ["typescript"]
@@ -506,12 +506,12 @@ fn npm_provider_routes_request_and_updates_the_target_store() {
 #[test]
 fn package_imports_merge_without_removing_existing_desired_state() {
     let temp = tempfile::tempdir().unwrap();
-    let store = Store::new(temp.path(), temp.path());
-    let manifest_path = store.paths.manifest_path();
+    let store = Store::from((temp.path(), temp.path()));
+    let manifest_path = store.paths.config_dir.join("tools.ron");
     let brewfile = temp.path().join("Brewfile");
     let package_json = temp.path().join("package.json");
     let mut manifest = ToolsManifest::default();
-    manifest = mem::take(&mut manifest).with_package("npm", "existing", true);
+    manifest = ToolsManifest::from((mem::take(&mut manifest), "npm", "existing", true));
     String::try_from(&manifest)
         .and_then(|source| {
             vmux_path::AtomicFile::write(&manifest_path, source.as_bytes())
@@ -533,7 +533,7 @@ fn package_imports_merge_without_removing_existing_desired_state() {
     let brew = app
         .world_mut()
         .spawn((
-            homebrew::ImportBrewfile::new(brewfile),
+            homebrew::ImportBrewfile { path: brewfile },
             StoreOperation,
             ToolStoreTarget::new(source),
         ))
@@ -546,14 +546,14 @@ fn package_imports_merge_without_removing_existing_desired_state() {
     }
     assert!(app.world().get::<OperationFailed>(brew).is_none());
     assert_eq!(
-        fs::read_to_string(store.paths.brewfile_path()).unwrap(),
+        fs::read_to_string(store.paths.config_dir.join("tools/Brewfile")).unwrap(),
         "tap \"homebrew/cask-fonts\"\n# retained\nbrew \"ripgrep\", link: false\ncask \"ghostty\"\n"
     );
 
     let npm = app
         .world_mut()
         .spawn((
-            npm::ImportNpmManifest::new(package_json),
+            npm::ImportNpmManifest { path: package_json },
             StoreOperation,
             ToolStoreTarget::new(source),
         ))
@@ -565,7 +565,7 @@ fn package_imports_merge_without_removing_existing_desired_state() {
         thread::sleep(Duration::from_millis(2));
     }
     assert!(app.world().get::<OperationFailed>(npm).is_none());
-    let loaded = ToolsManifest::read(&manifest_path).unwrap();
+    let loaded = ToolsManifest::try_from(manifest_path.as_path()).unwrap();
     assert_eq!(loaded.packages["npm"], ["eslint", "existing"]);
     assert_eq!(loaded.packages["homebrew-formula"], ["ripgrep"]);
     assert_eq!(loaded.packages["homebrew-cask"], ["ghostty"]);

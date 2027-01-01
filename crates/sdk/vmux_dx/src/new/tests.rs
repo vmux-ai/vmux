@@ -256,7 +256,7 @@ fn new_app_crate_and_plugin_pass_policy_and_conventions() {
     let app_smoke = fs::read_to_string(app_dir.join("tests/smoke.rs")).unwrap();
     assert_clean_rust_source(&app_dir.join("tests/smoke.rs"), &app_smoke, true);
     let app_ron = fs::read_to_string(app_dir.join("src/vmux.ron")).unwrap();
-    let app_manifest = FeatureManifest::try_parse(&app_ron).unwrap();
+    let app_manifest = FeatureManifest::try_from(&app_ron).unwrap();
     assert_eq!(app_manifest.flags.len(), 1);
     assert_eq!(app_manifest.flags[0].key, "orbit_deck.enabled");
 
@@ -348,7 +348,7 @@ fn new_app_crate_and_plugin_pass_policy_and_conventions() {
     let sdk_tests = fs::read_to_string(sdk_dir.join("src/tests.rs")).unwrap();
     assert_clean_rust_source(&sdk_dir.join("src/tests.rs"), &sdk_tests, true);
     let sdk_ron = fs::read_to_string(sdk_dir.join("src/vmux.ron")).unwrap();
-    let sdk_manifest = FeatureManifest::try_parse(&sdk_ron).unwrap();
+    let sdk_manifest = FeatureManifest::try_from(&sdk_ron).unwrap();
     assert_eq!(sdk_manifest.flags[0].key, "metric.enabled");
 
     let feature_outcome = run_scaffold(
@@ -388,7 +388,7 @@ fn new_app_crate_and_plugin_pass_policy_and_conventions() {
     let feature_tests = fs::read_to_string(feature_dir.join("src/tests.rs")).unwrap();
     assert_clean_rust_source(&feature_dir.join("src/tests.rs"), &feature_tests, true);
     let feature_ron = fs::read_to_string(feature_dir.join("src/vmux.ron")).unwrap();
-    let feature_manifest = FeatureManifest::try_parse(&feature_ron).unwrap();
+    let feature_manifest = FeatureManifest::try_from(&feature_ron).unwrap();
     assert_eq!(feature_manifest.flags[0].key, "notes.enabled");
 
     let plugin_outcome = run_scaffold(

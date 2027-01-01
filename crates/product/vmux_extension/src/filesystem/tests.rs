@@ -188,22 +188,23 @@ impl Host {
     }
 
     fn hold_file_jobs(&mut self) -> (vmux_job::WorkerTask<()>, mpsc::Sender<()>) {
-        self.app.insert_resource(vmux_job::WorkerRuntime::new(
-            vmux_job::WorkerPool::new("test-extension-short", 1, 8),
-            vmux_job::WorkerPool::new("test-extension-long", 1, 8),
-            vmux_job::WorkerPool::new("test-extension-process", 1, 8),
-        ));
+        self.app.insert_resource(vmux_job::WorkerRuntime::from((
+            vmux_job::WorkerPool::from(("test-extension-short", 1, 8)),
+            vmux_job::WorkerPool::from(("test-extension-long", 1, 8)),
+            vmux_job::WorkerPool::from(("test-extension-process", 1, 8)),
+        )));
         let (started, entered) = mpsc::channel();
         let (release, wait) = mpsc::channel();
-        let task = self
-            .app
-            .world()
-            .resource::<vmux_job::WorkerRuntime>()
-            .try_spawn(Lane::Short, None, move || {
+        let task = vmux_job::WorkerTask::try_from((
+            &self.app.world().resource::<vmux_job::WorkerRuntime>().0,
+            Lane::Short,
+            None,
+            move || {
                 started.send(()).unwrap();
                 wait.recv_timeout(Duration::from_secs(5)).unwrap();
-            })
-            .unwrap();
+            },
+        ))
+        .unwrap();
         entered.recv_timeout(Duration::from_secs(2)).unwrap();
         (task, release)
     }

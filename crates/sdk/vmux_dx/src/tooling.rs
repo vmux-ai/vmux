@@ -255,7 +255,7 @@ fn submit<J, V>(
             entity,
             Lane::Process,
             move |cancel: CancelToken| {
-                let result = if cancel.is_canceled() {
+                let result = if bool::from(&cancel) {
                     Err(Failure::from("CLI bootstrap canceled"))
                 } else {
                     Payload::<V>::try_from((job, cancel)).map(|value| value.0)

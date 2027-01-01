@@ -68,44 +68,11 @@ pub struct ObservedTool {
     pub item: Item,
 }
 
-impl ObservedTool {
-    pub fn new(
-        id: String,
-        name: String,
-        version: Option<String>,
-        icon: Option<String>,
-        detail: String,
-        status: StateStatus,
-        operations: Vec<OperationKind>,
-    ) -> Self {
-        Self {
-            id: Id(id),
-            name: Name::new(name),
-            version: Version(version),
-            icon: Icon(icon),
-            detail: Detail(detail),
-            status: Status(status),
-            operations: Operations(operations),
-            item: Item,
-        }
-    }
-}
-
 #[derive(Bundle)]
 pub struct ObservedPackage {
     pub tool: ObservedTool,
     pub removable: Removable,
     pub package: Package,
-}
-
-impl ObservedPackage {
-    pub fn new(tool: ObservedTool, removable: bool) -> Self {
-        Self {
-            tool,
-            removable: Removable(removable),
-            package: Package,
-        }
-    }
 }
 
 impl From<(StateStatus, bool, bool)> for Operations {

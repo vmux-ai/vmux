@@ -74,7 +74,8 @@ impl ProjectionHarness {
     fn new(capacity: usize) -> Self {
         let (stream_tx, stream) = broadcast::channel(capacity);
         let (wake, _) = mpsc::unbounded_channel();
-        let (processes, _process_runtime) = Runtime::new(wake.clone());
+        let _process_runtime = vmux_process::RuntimeBundle::from(wake.clone());
+        let processes = _process_runtime.handle.0.clone();
         let (projection, projection_inboxes) =
             AcpProjectionSenders::open_with_waker(Waker::from(crate::acp::AcpWake(wake)));
         let shared = Arc::new(AcpShared::from((
@@ -474,7 +475,8 @@ async fn cancelling_an_unanswered_initialize_drains_without_publishing_a_session
     fs::write(&script, "import json,os,sys\nrequest=json.loads(sys.stdin.readline())\nassert request['method']=='initialize'\nopen(os.environ['TEST_INIT_FILE'],'w').write('ready')\nfor line in sys.stdin: pass\n").unwrap();
     let (stream, mut events) = broadcast::channel(8);
     let (wake, _) = mpsc::unbounded_channel();
-    let (processes, _process_runtime) = Runtime::new(wake);
+    let _process_runtime = vmux_process::RuntimeBundle::from(wake);
+    let processes = _process_runtime.handle.0.clone();
     let (projection, _receiver, _wake) = AcpProjectionSenders::open_test();
     let shared = Arc::new(AcpShared::from((
         "cancel-initialize".into(),

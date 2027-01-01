@@ -24,7 +24,8 @@ use vmux_ecs::page::PageReady;
 use vmux_ecs::{
     Cwd, EntityTarget, PageMetadata, PageOpenSet, UiIpcEventPlugin, UiState, UiStateWriter,
 };
-use vmux_git::worktree::CheckoutInfo;
+use vmux_git::worktree::{CheckoutInfo, LinkedCheckout};
+use vmux_job::WorkerTask;
 
 pub(super) use self::transition::InlineTransitionSnapshot;
 use super::acp::installed::InstalledSet;
@@ -147,20 +148,17 @@ fn start_workspace_checks(
     let wake = wake.as_deref().map(|wake| wake.0.clone());
     for (entity, request) in &requests {
         let worker_request = request.clone();
-        let Some(task) = runtime
-            .interactive
-            .try_spawn(wake.clone(), move || {
-                let linked = worker_request
-                    .startup_dir
-                    .as_deref()
-                    .map(Path::new)
-                    .and_then(|path| path.canonicalize().ok())
-                    .as_deref()
-                    .is_some_and(CheckoutInfo::is_linked);
-                !linked && CheckoutInfo::try_from(Path::new(&worker_request.project_dir)).is_ok()
-            })
-            .ok()
-        else {
+        let Some(task) = WorkerTask::try_from((&runtime.interactive, wake.clone(), move || {
+            let linked = worker_request
+                .startup_dir
+                .as_deref()
+                .map(Path::new)
+                .and_then(|path| path.canonicalize().ok())
+                .as_deref()
+                .is_some_and(|path| LinkedCheckout::from(path).0);
+            !linked && CheckoutInfo::try_from(Path::new(&worker_request.project_dir)).is_ok()
+        }))
+        .ok() else {
             break;
         };
         commands.entity(entity).insert(WorkspaceCheckTask(task));
@@ -173,7 +171,7 @@ fn poll_workspace_checks(
     mut commands: Commands,
 ) {
     for (entity, check_request, mut task) in &mut tasks {
-        let Some(output) = task.0.poll() else {
+        let Some(output) = task.0.next() else {
             continue;
         };
         let current = tabs

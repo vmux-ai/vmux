@@ -1,3 +1,4 @@
+use std::any::TypeId;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
@@ -6,6 +7,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_contract::agent::SwapStackSession;
 use vmux_ecs::ProcessAnchor;
+use vmux_manifest::manifest::FeatureId;
 use vmux_process::LoginShellEnvironment;
 use vmux_tool::ProviderBinding;
 use vmux_tool::observation::{Handler, PackageProvider};
@@ -50,7 +52,10 @@ impl Plugin for AgentProviderPlugin {
 
 fn spawn_tool_provider(mut commands: Commands) {
     let provider = commands
-        .spawn(ProviderBinding::new::<crate::Feature>(0))
+        .spawn(ProviderBinding {
+            feature: FeatureId(TypeId::of::<crate::Feature>()),
+            index: 0,
+        })
         .id();
     commands.entity(provider).insert((Handler, PackageProvider));
 }

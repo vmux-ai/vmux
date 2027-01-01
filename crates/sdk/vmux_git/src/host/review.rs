@@ -159,12 +159,13 @@ fn on_toggle(
     }
     if should_sync
         && let Some(repo_root) = CanonicalRepoRoot::from(git_states.get(page).ok()).0
-        && let Some(task) = runtime
-            .interactive
-            .try_spawn_with_cancel(wake.as_deref().map(|w| w.0.clone()), move |cancel| {
-                SyncedGitHubPr::try_from((repo_root.as_path(), pr_override, cancel))
-            })
-            .ok()
+        && let Some(task) = GitTask::try_from((
+            &runtime.interactive,
+            wake.as_deref().map(|w| w.0.clone()),
+            move |cancel| SyncedGitHubPr::try_from((repo_root.as_path(), pr_override, cancel)),
+            true,
+        ))
+        .ok()
     {
         commands.spawn(GitReviewSyncTask { page, task });
     } else if should_sync && let Ok(mut state) = states.get_mut(page) {
@@ -211,13 +212,13 @@ fn on_sync(
             ..Default::default()
         });
     }
-    let Some(task) = runtime
-        .interactive
-        .try_spawn_with_cancel(wake.as_deref().map(|w| w.0.clone()), move |cancel| {
-            SyncedGitHubPr::try_from((repo_root.as_path(), pr_override, cancel))
-        })
-        .ok()
-    else {
+    let Some(task) = GitTask::try_from((
+        &runtime.interactive,
+        wake.as_deref().map(|w| w.0.clone()),
+        move |cancel| SyncedGitHubPr::try_from((repo_root.as_path(), pr_override, cancel)),
+        true,
+    ))
+    .ok() else {
         if let Ok(mut state) = states.get_mut(page) {
             state.syncing = false;
             state.error = "Git runtime worker pool is unavailable".to_string();
@@ -348,9 +349,10 @@ fn on_submit(
     };
     let wake = wake.as_deref().map(|wake| wake.0.clone());
     let submit_root = repo_root.clone();
-    let Ok(task) = runtime
-        .interactive
-        .try_spawn_with_cancel(wake, move |cancel| {
+    let Ok(task) = GitTask::try_from((
+        &runtime.interactive,
+        wake,
+        move |cancel| {
             let endpoint = format!("repos/{{owner}}/{{repo}}/pulls/{pr_number}/reviews");
             let mut command =
                 crate::storage::LocalCommand::from(GhExecutable::from(PlatformQuery(())).0).0;
@@ -367,8 +369,9 @@ fn on_submit(
                 &cancel,
             ))
             .map(|_| format!("Submitted GitHub review for PR #{pr_number}"))
-        })
-    else {
+        },
+        true,
+    )) else {
         state.error = "Git runtime worker pool is unavailable".to_string();
         return;
     };
@@ -389,7 +392,7 @@ fn poll_submit_tasks(
     mut commands: Commands,
 ) {
     for (entity, mut submit) in &mut tasks {
-        let Some(result) = submit.task.poll() else {
+        let Some(result) = submit.task.next() else {
             continue;
         };
         let page = submit.page;
@@ -405,7 +408,8 @@ fn poll_submit_tasks(
                     state.comments.clear();
                     state.summary.clear();
                     if !state.syncing
-                        && let Ok(sync_task) = runtime.interactive.try_spawn_with_cancel(
+                        && let Ok(sync_task) = GitTask::try_from((
+                            &runtime.interactive,
                             wake.as_deref().map(|w| w.0.clone()),
                             move |cancel| {
                                 SyncedGitHubPr::try_from((
@@ -414,7 +418,8 @@ fn poll_submit_tasks(
                                     cancel,
                                 ))
                             },
-                        )
+                            true,
+                        ))
                     {
                         state.syncing = true;
                         commands.spawn(GitReviewSyncTask {
@@ -440,7 +445,7 @@ fn poll_sync_tasks(
     mut commands: Commands,
 ) {
     for (entity, mut sync) in &mut tasks {
-        let Some(result) = sync.task.poll() else {
+        let Some(result) = sync.task.next() else {
             continue;
         };
         let page = sync.page;

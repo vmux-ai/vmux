@@ -109,7 +109,7 @@ impl TryFrom<(&Command, &mut File)> for SpoolAppend {
             produce: |remaining| {
                 let output = CommandOutput::try_from(ProcessSpec {
                     command: cloned,
-                    cancel: CancelToken::none(),
+                    cancel: CancelToken::default(),
                     input: None,
                     timeout: PROCESS_TIMEOUT,
                     limit: remaining,
@@ -139,7 +139,7 @@ impl Default for LocalEnvVars {
             command.args(["rev-parse", "--local-env-vars"]);
             let vars = CommandOutput::try_from(ProcessSpec {
                 command,
-                cancel: CancelToken::none(),
+                cancel: CancelToken::default(),
                 input: None,
                 timeout: PROCESS_TIMEOUT,
                 limit: OUTPUT_LIMIT,
@@ -226,7 +226,7 @@ impl TryFrom<(Command, Option<&[u8]>)> for CommandOutput {
     fn try_from((command, input): (Command, Option<&[u8]>)) -> Result<Self, Self::Error> {
         Self::try_from(ProcessSpec {
             command,
-            cancel: CancelToken::none(),
+            cancel: CancelToken::default(),
             input,
             timeout: PROCESS_TIMEOUT,
             limit: OUTPUT_LIMIT,
@@ -245,7 +245,8 @@ impl TryFrom<ProcessSpec<'_>> for CommandOutput {
             stdin: spec.input.map(<[u8]>::to_vec),
             ..BoundedProcessOptions::from((spec.timeout, spec.limit))
         };
-        BoundedProcess::try_from((spec.command, opts, spec.cancel.checker()))
+        let cancel_check = spec.cancel.clone();
+        BoundedProcess::try_from((spec.command, opts, move || bool::from(&cancel_check)))
             .map(|process| Output::from(process.0))
             .map(Self)
             .map_err(GitError::from)
@@ -267,7 +268,7 @@ impl TryFrom<(&Path, &[&str])> for CommandText {
     type Error = GitError;
 
     fn try_from((root, args): (&Path, &[&str])) -> Result<Self, Self::Error> {
-        Self::try_from((root, args, &CancelToken::none()))
+        Self::try_from((root, args, &CancelToken::default()))
     }
 }
 
@@ -277,7 +278,7 @@ impl TryFrom<(&Path, &[&str], Duration)> for CommandText {
     fn try_from((root, args, timeout): (&Path, &[&str], Duration)) -> Result<Self, Self::Error> {
         let mut command = GitCommand::from(root).0;
         command.args(args);
-        Self::try_from((command, CancelToken::none(), timeout))
+        Self::try_from((command, CancelToken::default(), timeout))
     }
 }
 

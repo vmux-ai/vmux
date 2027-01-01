@@ -13,6 +13,7 @@ use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::{PageManifest, PageManifestDocument};
 use vmux_ecs::time;
 use vmux_manifest::command::CommandDefinition;
+use vmux_manifest::manifest::FeatureManifest;
 use vmux_manifest::settings::SettingsSection;
 
 use super::super::lifecycle::SpaceLifecyclePlugin;
@@ -22,7 +23,8 @@ use super::IdentityFixture;
 
 #[test]
 fn space_mcp_definition_dispatches_to_the_typed_request() {
-    let definitions = (crate::Feature::MANIFEST.manifest())
+    let manifest: &'static FeatureManifest = crate::Feature::MANIFEST.into();
+    let definitions = manifest
         .commands
         .iter()
         .cloned()
@@ -32,7 +34,7 @@ fn space_mcp_definition_dispatches_to_the_typed_request() {
         .iter()
         .filter_map(|definition| AgentCommandTool::try_from(definition).ok())
         .filter(|tool| {
-            let invocation = CommandInvocation::new(Entity::PLACEHOLDER, &tool.name);
+            let invocation = CommandInvocation::from((Entity::PLACEHOLDER, &tool.name));
             OpenRequest::try_from(&invocation).is_ok()
         })
         .collect::<Vec<_>>();
@@ -43,8 +45,11 @@ fn space_mcp_definition_dispatches_to_the_typed_request() {
             .collect::<Vec<_>>(),
         ["open_in_new_space"],
     );
-    let invocation = CommandInvocation::new(Entity::PLACEHOLDER, "open_in_new_space")
-        .with_arguments(serde_json::json!({"url": "https://vmux.ai"}));
+    let invocation = CommandInvocation {
+        caller: Entity::PLACEHOLDER,
+        id: "open_in_new_space".into(),
+        arguments: vmux_ecs::JsonArguments(serde_json::json!({"url": "https://vmux.ai"})),
+    };
     assert!(OpenRequest::try_from(&invocation).is_ok());
 }
 

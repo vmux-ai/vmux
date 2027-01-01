@@ -424,6 +424,7 @@ mod tests {
     use crate::ProcessExited;
     use bevy_ecs::message::Messages;
     use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle};
+    use vmux_manifest::command::KeymapTable;
 
     use super::super::tests::process_id;
     use crate::host::input_queue::{InputQueuePlugin, PendingInputProbe};
@@ -578,8 +579,10 @@ mod tests {
             ("Space", vec![b' ']),
             ("Shift+1", vec![b'!']),
         ] {
-            let mut keymap = Keymap::defaults();
-            keymap.leader = KeyCombo::parse(leader_spec);
+            let keymap = Keymap(KeymapTable {
+                leader: (leader_spec).parse::<KeyCombo>().ok(),
+                ..Default::default()
+            });
             let mut app = App::new();
             app.add_plugins((
                 (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),

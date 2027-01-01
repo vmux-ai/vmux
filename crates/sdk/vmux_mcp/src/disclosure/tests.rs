@@ -230,7 +230,8 @@ fn bundled_tool_definitions() -> Vec<vmux_tool::Definition> {
             .collect::<Vec<_>>();
         entries.sort();
         for path in entries {
-            let manifest = FeatureManifest::parse(&fs::read_to_string(&path).unwrap());
+            let manifest =
+                FeatureManifest::try_from(fs::read_to_string(&path).unwrap().as_str()).unwrap();
             if !manifest.tools.is_empty() {
                 manifests.push(manifest);
             }
@@ -239,7 +240,7 @@ fn bundled_tool_definitions() -> Vec<vmux_tool::Definition> {
     let mut definitions = Vec::new();
     for manifest in manifests {
         for tool in manifest.tools {
-            let group = tool.resolved_group();
+            let group = String::from(&tool);
             definitions.push(vmux_tool::Definition {
                 name: tool.name,
                 description: tool.description,

@@ -32,7 +32,7 @@ fn build_keymap(app: &mut App) -> Keymap {
         .iter(app.world())
         .cloned()
         .collect::<Vec<_>>();
-    Keymap::defaults_with(&definitions)
+    Keymap::from(&definitions)
 }
 
 #[test]
@@ -41,9 +41,9 @@ fn git_manifest_registers_scoped_shortcuts_with_zero_conflicts() {
     let keymap = build_keymap(&mut app);
 
     assert!(
-        keymap.conflicts().is_empty(),
+        Vec::<vmux_manifest::command::KeymapConflict>::from(&keymap).is_empty(),
         "default git shortcuts must have zero conflicts: {:?}",
-        keymap.conflicts()
+        Vec::<vmux_manifest::command::KeymapConflict>::from(&keymap)
     );
 
     let git_context: KeyContext = ["page == git"].into_iter().map(str::to_string).collect();
@@ -65,57 +65,75 @@ fn git_manifest_registers_scoped_shortcuts_with_zero_conflicts() {
         .collect();
 
     assert_eq!(
-        keymap
-            .in_context(&git_context)
-            .scoped(&KeyCombo::parse("?").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &git_context)),
+            &("?").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         Some("git_toggle_shortcut_help".to_string())
     );
     assert_eq!(
-        keymap
-            .in_context(&git_context)
-            .scoped(&KeyCombo::parse("2").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &git_context)),
+            &("2").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         Some("git_panel_branches".to_string())
     );
     assert_eq!(
-        keymap
-            .in_context(&files_context)
-            .scoped(&KeyCombo::parse("Space").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &files_context)),
+            &("Space").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         Some("git_toggle_stage".to_string())
     );
     assert_eq!(
-        keymap
-            .in_context(&files_context)
-            .scoped(&KeyCombo::parse("a").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &files_context)),
+            &("a").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         Some("git_stage_all".to_string())
     );
     assert_eq!(
-        keymap
-            .in_context(&files_context)
-            .scoped(&KeyCombo::parse("f").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &files_context)),
+            &("f").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         Some("git_fetch".to_string())
     );
     assert_eq!(
-        keymap
-            .in_context(&branches_context)
-            .scoped(&KeyCombo::parse("f").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &branches_context)),
+            &("f").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         Some("git_fast_forward_branch".to_string())
     );
     assert_eq!(
-        keymap
-            .in_context(&commits_context)
-            .scoped(&KeyCombo::parse("Space").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &commits_context)),
+            &("Space").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         Some("git_checkout_commit".to_string())
     );
     assert_eq!(
-        keymap
-            .in_context(&stash_context)
-            .scoped(&KeyCombo::parse("d").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &stash_context)),
+            &("d").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         Some("git_stash_drop".to_string())
     );
     assert_eq!(
-        keymap
-            .in_context(&KeyContext::default())
-            .scoped(&KeyCombo::parse("a").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &KeyContext::default())),
+            &("a").parse::<KeyCombo>().ok().unwrap(),
+        ))
+        .0,
         None
     );
 }
@@ -137,9 +155,9 @@ fn git_commands_dispatch_panel_help_and_rebound_shortcuts() {
         .id();
 
     app.world_mut()
-        .write_message(CommandInvocation::new(page, "git_panel_branches"));
+        .write_message(CommandInvocation::from((page, "git_panel_branches")));
     app.world_mut()
-        .write_message(CommandInvocation::new(page, "git_toggle_shortcut_help"));
+        .write_message(CommandInvocation::from((page, "git_toggle_shortcut_help")));
     app.update();
 
     let controller = app.world().get::<PageControllerState>(page).unwrap();
@@ -147,9 +165,9 @@ fn git_commands_dispatch_panel_help_and_rebound_shortcuts() {
     assert!(controller.shortcut_help_visible);
 
     app.world_mut()
-        .write_message(CommandInvocation::new(page, "git_dismiss"));
+        .write_message(CommandInvocation::from((page, "git_dismiss")));
     app.world_mut()
-        .write_message(CommandInvocation::new(page, "git_previous_panel"));
+        .write_message(CommandInvocation::from((page, "git_previous_panel")));
     app.update();
 
     let controller = app.world().get::<PageControllerState>(page).unwrap();
@@ -157,33 +175,37 @@ fn git_commands_dispatch_panel_help_and_rebound_shortcuts() {
     assert!(!controller.shortcut_help_visible);
 
     let mut keymap = build_keymap(&mut app);
-    let files_scope = When::parse("page == git && git.files");
+    let files_scope = When::try_from("page == git && git.files").ok();
     keymap
         .bindings
         .retain(|(_, binding)| binding.command != "git_stage_all");
-    keymap.extend(
+    keymap.extend([(
         Source::User,
-        [Binding {
-            shortcut: Shortcut::Direct(KeyCombo::parse("z").unwrap()),
+        Binding {
+            shortcut: Shortcut::Direct(("z").parse::<KeyCombo>().ok().unwrap()),
             command: "git_stage_all".to_string(),
             when: files_scope,
             repeatable: false,
-        }],
-    );
+        },
+    )]);
     let files_context: KeyContext = ["page == git", "git.files"]
         .into_iter()
         .map(str::to_string)
         .collect();
     assert_eq!(
-        keymap
-            .in_context(&files_context)
-            .scoped(&KeyCombo::parse("a").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &files_context)),
+            &("a").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         None
     );
     assert_eq!(
-        keymap
-            .in_context(&files_context)
-            .scoped(&KeyCombo::parse("z").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &files_context)),
+            &("z").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         Some("git_stage_all".to_string())
     );
 }

@@ -149,7 +149,7 @@ fn forward_command_selection(
         let Ok(definition) = definitions.get(target) else {
             continue;
         };
-        invocations.write(CommandInvocation::new(caller, definition.id.clone()));
+        invocations.write(CommandInvocation::from((caller, definition.id.clone())));
     }
 }
 

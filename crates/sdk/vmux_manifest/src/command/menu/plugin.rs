@@ -95,9 +95,9 @@ fn invoke_selection(
         {
             continue;
         }
-        invocations.write(CommandInvocation::new(
+        invocations.write(CommandInvocation::from((
             selection.caller,
             selection.command_id.clone(),
-        ));
+        )));
     }
 }

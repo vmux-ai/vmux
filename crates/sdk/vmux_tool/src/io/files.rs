@@ -102,7 +102,7 @@ fn submit_observe_path(
             Lane::Short,
             move |cancel: CancelToken| {
                 let result = (|| {
-                    if cancel.is_canceled() {
+                    if bool::from(&cancel) {
                         return Err("path observation canceled".into());
                     }
                     let path = if job.path.is_absolute() {
@@ -166,8 +166,10 @@ pub struct FileIdentity {
     revision: Option<(u64, SystemTime)>,
 }
 
-impl FileIdentity {
-    pub fn from_metadata(metadata: &Metadata) -> Result<Self, FileIdentityError> {
+impl TryFrom<&Metadata> for FileIdentity {
+    type Error = FileIdentityError;
+
+    fn try_from(metadata: &Metadata) -> Result<Self, Self::Error> {
         let (device, inode) = DeviceInode::try_from(metadata)
             .map_err(FileIdentityError::Platform)?
             .0;
@@ -225,7 +227,7 @@ fn submit_move_path(
             Lane::Short,
             move |cancel: CancelToken| {
                 let result = (|| {
-                    if cancel.is_canceled() {
+                    if bool::from(&cancel) {
                         return Err("path move canceled".into());
                     }
                     if !job.source.is_absolute() || !job.target.is_absolute() {
@@ -235,14 +237,14 @@ fn submit_move_path(
                         .source
                         .symlink_metadata()
                         .map_err(|error| error.to_string())?;
-                    if !FileIdentity::from_metadata(&metadata)
+                    if !FileIdentity::try_from(&metadata)
                         .is_ok_and(|observed| observed == job.expected)
                     {
                         return Err(format!("move source changed: {}", job.source.display()));
                     }
                     let parent = job.target.parent().ok_or("move target has no parent")?;
                     DirectoryTreeCreated::try_from(parent).map_err(|error| error.to_string())?;
-                    if cancel.is_canceled() {
+                    if bool::from(&cancel) {
                         return Err("path move canceled".into());
                     }
                     let _ = ExclusiveMove::try_from((job.source.as_path(), job.target.as_path()))?;
@@ -296,7 +298,7 @@ fn submit_copy(
             Lane::Long,
             move |cancel: CancelToken| {
                 let result = (|| {
-                    if cancel.is_canceled() {
+                    if bool::from(&cancel) {
                         return Err("file copy canceled".into());
                     }
                     if !job.source.is_absolute() || !job.target.is_absolute() {
@@ -309,7 +311,7 @@ fn submit_copy(
                     .map_err(|error| error.to_string())?;
                     let metadata = source.metadata().map_err(|error| error.to_string())?;
                     if !metadata.is_file()
-                        || !FileIdentity::from_metadata(&metadata)
+                        || !FileIdentity::try_from(&metadata)
                             .is_ok_and(|observed| observed == job.expected)
                     {
                         return Err("copy source is not the accepted regular file".into());
@@ -326,7 +328,7 @@ fn submit_copy(
                     let mut bytes = 0_u64;
                     let mut buffer = [0; 65536];
                     loop {
-                        if cancel.is_canceled() {
+                        if bool::from(&cancel) {
                             drop(target);
                             return Err("file copy canceled".into());
                         }
@@ -347,7 +349,7 @@ fn submit_copy(
                         }
                     }
                     let final_metadata = source.metadata().map_err(|error| error.to_string())?;
-                    if !FileIdentity::from_metadata(&final_metadata)
+                    if !FileIdentity::try_from(&final_metadata)
                         .is_ok_and(|observed| observed == job.expected)
                     {
                         drop(target);
@@ -418,7 +420,7 @@ fn submit_create_directory(
             entity,
             Lane::Short,
             move |cancel: CancelToken| {
-                let result = if cancel.is_canceled() {
+                let result = if bool::from(&cancel) {
                     Err("directory creation canceled".into())
                 } else {
                     DirectoryTreeCreated::try_from(path.as_path())
@@ -500,7 +502,7 @@ mod tests {
         let source = fixture.directory.path().join("source");
         let target = fixture.directory.path().join("target");
         fs::write(&source, [0, 1, 255, 13, 10]).unwrap();
-        let identity = FileIdentity::from_metadata(&source.metadata().unwrap()).unwrap();
+        let identity = FileIdentity::try_from(&source.metadata().unwrap()).unwrap();
         fixture
             .run::<CopyFile, CopyFileOutcome>(CopyFile {
                 source: source.clone(),
@@ -544,7 +546,7 @@ mod tests {
         let target = fixture.directory.path().join("target");
         fs::write(&source, b"original").unwrap();
         fs::write(&target, b"foreign").unwrap();
-        let identity = FileIdentity::from_metadata(&source.metadata().unwrap()).unwrap();
+        let identity = FileIdentity::try_from(&source.metadata().unwrap()).unwrap();
         let receipt = PathReceipt::default();
         assert!(
             fixture

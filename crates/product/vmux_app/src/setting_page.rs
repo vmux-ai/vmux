@@ -142,7 +142,7 @@ mod tests {
         let caller = app.world_mut().spawn_empty().id();
         for _ in 0..3 {
             app.world_mut()
-                .write_message(CommandInvocation::new(caller, "open_settings"));
+                .write_message(CommandInvocation::from((caller, "open_settings")));
         }
         app.update();
 

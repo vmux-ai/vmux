@@ -10,7 +10,7 @@ use vmux_tool::state::{
     ToolsUiState, ToolsViewModeRequest, UninstallRequest, UnlinkRequest, UpdateRequest,
 };
 use vmux_tool::tool_inventory::InventorySet;
-use vmux_tool::{Store, ToolTaskSet};
+use vmux_tool::{BoundStoreWaker, Store, ToolTaskSet};
 
 mod mcp;
 mod operation;
@@ -76,7 +76,7 @@ fn wake(
     stores: Query<&Store>,
 ) {
     for store in &stores {
-        store.execution.bind_waker(notification.0.clone());
+        let _ = BoundStoreWaker::from((&store.execution, notification.0.clone()));
     }
     for mut waker in &mut tasks {
         if waker.0.is_none() {
@@ -99,7 +99,7 @@ mod tests {
     #[test]
     fn unclaimed_external_operation_is_refused_without_a_worker() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::new(directory.path(), directory.path());
+        let store = Store::from((directory.path(), directory.path()));
         let mut app = App::new();
         app.add_plugins((
             TimePlugin,
@@ -139,7 +139,7 @@ mod tests {
                 .get::<ExternalToolOperation>(operation)
                 .is_none()
         );
-        assert!(store.execution.lease().is_some());
+        assert!(vmux_tool::Lease::try_from(&store.execution).is_ok());
     }
 
     #[test]

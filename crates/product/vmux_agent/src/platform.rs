@@ -47,6 +47,7 @@ pub(crate) struct CredentialStorageSupport(pub(crate) bool);
 pub(crate) struct CredentialPresence(pub(crate) bool);
 
 #[cfg(feature = "host")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct CredentialRead(pub(crate) Option<String>);
 
 #[cfg(feature = "host")]

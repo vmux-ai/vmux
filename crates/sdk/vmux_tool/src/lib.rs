@@ -11,9 +11,12 @@ pub use homebrew::{BrewfileImport, HomebrewToolPlugin, ImportBrewfile, ImportedB
 pub use input::ToolInputPlugin;
 #[cfg(feature = "host")]
 pub(crate) use manifest::BrewPackageNames;
+#[cfg(all(feature = "host", any(not(target_os = "ios"), test)))]
+pub use manifest::{BoundStoreWaker, LeaseAcquire};
 #[cfg(feature = "host")]
 pub use manifest::{
-    DotfilesManifest, Lease, Store, StoreExecution, StorePaths, ToolsManifest, ToolsManifestError,
+    DotfilesManifest, Lease, ManifestWrite, Store, StoreExecution, StorePaths, ToolsManifest,
+    ToolsManifestError,
 };
 #[cfg(feature = "host")]
 pub use npm::{

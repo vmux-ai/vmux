@@ -24,7 +24,7 @@ fn ui_events_are_declared_in_the_owning_feature_page_manifest() {
                 }
             };
             let source = fs::read_to_string(&manifest_path).expect("read feature manifest");
-            let manifest = FeatureManifest::try_parse(&source).expect("parse feature manifest");
+            let manifest = FeatureManifest::try_from(&source).expect("parse feature manifest");
             if manifest.pages.is_empty() {
                 continue;
             }

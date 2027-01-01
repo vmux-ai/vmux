@@ -307,10 +307,10 @@ fn retained_credentials_do_not_replace_the_profile_during_commit() {
             },
             Credentials(credentials),
             server,
-            Store::new(
+            Store::from((
                 directory.path().join("config"),
                 directory.path().join("home"),
-            ),
+            )),
             OriginalManifest(Some(crate::mcp_config::ConfigFile::default())),
             AuthorizationServer {
                 authorization_endpoint: "https://auth.example/authorize".into(),
@@ -592,10 +592,10 @@ fn missing_native_issuer_refuses_authentication_before_http_registration() {
 fn failed_manifest_write_restores_the_original_before_releasing_the_transaction() {
     IoTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(2).build());
     let directory = tempfile::tempdir().unwrap();
-    let store = Store::new(
+    let store = Store::from((
         directory.path().join("config"),
         directory.path().join("home"),
-    );
+    ));
     let mut original = crate::mcp_config::ConfigFile::default();
     original.servers.insert(
         "preserved".into(),
@@ -610,12 +610,12 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
             disclosure: crate::Disclosure::Compact,
         }),
     );
-    crate::mcp_config::McpConfigStore::from(store.paths.config_dir())
+    crate::mcp_config::McpConfigStore::from(store.paths.config_dir.as_path())
         .write(&original)
         .unwrap();
     let access = McpCredentialAccess::default();
     let transaction = future::block_on(McpCredentialTransactionFuture::from(&access)).unwrap();
-    let store_lease = future::block_on(store.execution.lease_async());
+    let store_lease = future::block_on(vmux_tool::LeaseAcquire::from(&store.execution));
     let mut app = App::new();
     app.add_plugins((
         TimePlugin,
@@ -683,7 +683,7 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
             disclosure: crate::Disclosure::Compact,
         }),
     );
-    crate::mcp_config::McpConfigStore::from(store.paths.config_dir())
+    crate::mcp_config::McpConfigStore::from(store.paths.config_dir.as_path())
         .write(&partial)
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -694,7 +694,7 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
     }
     assert_eq!(
         crate::ConfigFile::try_from(&crate::mcp_config::McpConfigStore::from(
-            store.paths.config_dir()
+            store.paths.config_dir.as_path(),
         ))
         .unwrap()
         .servers,
@@ -727,7 +727,7 @@ fn cancellation_during_acquire_completes_without_writing_credentials() {
         super::super::McpConnectionPlugin,
     ));
     let temp = tempfile::tempdir().unwrap();
-    let store = Store::new(temp.path().join("config"), temp.path().join("home"));
+    let store = Store::from((temp.path().join("config"), temp.path().join("home")));
     let access = McpCredentialAccess::default();
     let profile = vmux_profile::Profile::named("cancel-acquire-contract");
     let credentials = McpCredentials {

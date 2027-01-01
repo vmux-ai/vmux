@@ -90,7 +90,7 @@ fn headless_git_host_provisions_watches_and_diffs_without_ui() {
         repo_dir.canonicalize().expect("canonical target")
     );
     let checkout = CheckoutInfo::try_from(repo_dir.as_path()).expect("checkout info");
-    assert_eq!(checkout.head_ref().expect("head ref"), "main");
+    assert_eq!(String::try_from(&checkout).expect("head ref"), "main");
 
     let file = repo_dir.join("lib.rs");
     fs::write(&file, "pub fn answer() -> u32 { 42 }\n").expect("write file");

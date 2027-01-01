@@ -44,10 +44,8 @@ fn a_worktree_is_named_for_its_repository_not_its_directory() {
     );
 
     let checkout = repo.path().join("wt");
-    CheckoutInfo::try_from(repo.path())
-        .unwrap()
-        .add_worktree(&checkout, "feature", "HEAD")
-        .unwrap();
+    let repo_checkout = CheckoutInfo::try_from(repo.path()).unwrap();
+    WorktreeInfo::try_from((&repo_checkout, checkout.as_path(), "feature", "HEAD")).unwrap();
     let info = RepoInfo::try_from(checkout.as_path()).unwrap();
 
     assert_eq!(info.branch, "feature");
@@ -65,11 +63,11 @@ fn add_creates_worktree_on_new_branch_and_lists_it() {
     let wt = repo.path().join(".worktrees/feat");
 
     let checkout = CheckoutInfo::try_from(repo.path()).unwrap();
-    let info = checkout.add_worktree(&wt, "vmux/feat", "main").unwrap();
+    let info = WorktreeInfo::try_from((&checkout, wt.as_path(), "vmux/feat", "main")).unwrap();
     assert_eq!(info.branch, "vmux/feat");
     assert!(wt.is_dir(), "worktree checkout created");
 
-    let listed = checkout.worktrees().unwrap();
+    let listed = Vec::<PathBuf>::try_from(&checkout).unwrap();
     assert!(
         listed
             .iter()
@@ -110,11 +108,11 @@ fn remove_deletes_worktree_and_branch() {
     commit_initial(repo.path());
     let wt = repo.path().join(".worktrees/feat");
     let checkout = CheckoutInfo::try_from(repo.path()).unwrap();
-    checkout.add_worktree(&wt, "vmux/feat", "main").unwrap();
+    WorktreeInfo::try_from((&checkout, wt.as_path(), "vmux/feat", "main")).unwrap();
 
     checkout.remove_worktree(&wt, "vmux/feat", false).unwrap();
     assert!(!wt.exists(), "worktree checkout removed");
-    let listed = checkout.worktrees().unwrap();
+    let listed = Vec::<PathBuf>::try_from(&checkout).unwrap();
     assert!(
         !listed
             .iter()
@@ -135,7 +133,7 @@ fn discard_preserves_a_dirty_worktree() {
     commit_initial(repo.path());
     let wt = repo.path().join(".worktrees/feat");
     let checkout = CheckoutInfo::try_from(repo.path()).unwrap();
-    checkout.add_worktree(&wt, "vmux/feat", "main").unwrap();
+    WorktreeInfo::try_from((&checkout, wt.as_path(), "vmux/feat", "main")).unwrap();
     test_repo::write(&wt, "dirty.txt", "keep\n");
 
     let error = checkout
@@ -145,10 +143,7 @@ fn discard_preserves_a_dirty_worktree() {
     assert!(!error.0.is_empty());
     assert!(wt.join("dirty.txt").is_file());
     assert_eq!(
-        CheckoutInfo::try_from(wt.as_path())
-            .unwrap()
-            .head_ref()
-            .unwrap(),
+        String::try_from(&CheckoutInfo::try_from(wt.as_path()).unwrap()).unwrap(),
         "vmux/feat"
     );
 }
@@ -162,7 +157,7 @@ fn discard_preserves_ignored_files() {
     test_repo::run(repo.path(), &["commit", "-qm", "ignore cache"]);
     let wt = repo.path().join(".worktrees/feat");
     let checkout = CheckoutInfo::try_from(repo.path()).unwrap();
-    checkout.add_worktree(&wt, "vmux/feat", "main").unwrap();
+    WorktreeInfo::try_from((&checkout, wt.as_path(), "vmux/feat", "main")).unwrap();
     fs::create_dir_all(wt.join(".cache")).unwrap();
     test_repo::write(&wt, ".cache/secret.txt", "keep\n");
 
@@ -180,7 +175,7 @@ fn discard_rejects_a_repurposed_worktree() {
     commit_initial(repo.path());
     let wt = repo.path().join(".worktrees/feat");
     let checkout = CheckoutInfo::try_from(repo.path()).unwrap();
-    checkout.add_worktree(&wt, "vmux/feat", "main").unwrap();
+    WorktreeInfo::try_from((&checkout, wt.as_path(), "vmux/feat", "main")).unwrap();
     test_repo::run(&wt, &["checkout", "-qb", "replacement"]);
 
     let error = checkout
@@ -190,10 +185,7 @@ fn discard_rejects_a_repurposed_worktree() {
     assert!(error.0.contains("branch changed"));
     assert!(wt.is_dir());
     assert_eq!(
-        CheckoutInfo::try_from(wt.as_path())
-            .unwrap()
-            .head_ref()
-            .unwrap(),
+        String::try_from(&CheckoutInfo::try_from(wt.as_path()).unwrap()).unwrap(),
         "replacement"
     );
 }
@@ -204,7 +196,7 @@ fn discard_rejects_a_detached_worktree() {
     commit_initial(repo.path());
     let wt = repo.path().join(".worktrees/feat");
     let checkout = CheckoutInfo::try_from(repo.path()).unwrap();
-    checkout.add_worktree(&wt, "vmux/feat", "main").unwrap();
+    WorktreeInfo::try_from((&checkout, wt.as_path(), "vmux/feat", "main")).unwrap();
     test_repo::run(&wt, &["checkout", "--detach", "-q"]);
 
     let error = checkout
@@ -220,10 +212,7 @@ fn head_ref_and_checkout_root() {
     let repo = test_repo::init();
     commit_initial(repo.path());
     assert_eq!(
-        CheckoutInfo::try_from(repo.path())
-            .unwrap()
-            .head_ref()
-            .unwrap(),
+        String::try_from(&CheckoutInfo::try_from(repo.path()).unwrap()).unwrap(),
         "main"
     );
     assert_eq!(
@@ -240,13 +229,11 @@ fn head_ref_and_checkout_root() {
 fn detects_linked_worktree() {
     let repo = test_repo::init();
     commit_initial(repo.path());
-    assert!(!CheckoutInfo::is_linked(repo.path()), "main worktree");
+    assert!(!LinkedCheckout::from(repo.path()).0, "main worktree");
     let wt = repo.path().join(".worktrees/feat");
-    CheckoutInfo::try_from(repo.path())
-        .unwrap()
-        .add_worktree(&wt, "vmux/feat", "main")
-        .unwrap();
-    assert!(CheckoutInfo::is_linked(&wt), "linked worktree");
+    let checkout = CheckoutInfo::try_from(repo.path()).unwrap();
+    WorktreeInfo::try_from((&checkout, wt.as_path(), "vmux/feat", "main")).unwrap();
+    assert!(LinkedCheckout::from(wt.as_path()).0, "linked worktree");
 }
 
 #[test]
@@ -276,7 +263,7 @@ fn add_existing_recovers_only_the_same_stale_registration() {
     commit_initial(repo.path());
     let wt = repo.path().join(".worktrees/feat");
     let checkout = CheckoutInfo::try_from(repo.path()).unwrap();
-    checkout.add_worktree(&wt, "vmux/feat", "main").unwrap();
+    WorktreeInfo::try_from((&checkout, wt.as_path(), "vmux/feat", "main")).unwrap();
     fs::remove_dir_all(&wt).unwrap();
 
     let recovered = checkout
@@ -285,10 +272,7 @@ fn add_existing_recovers_only_the_same_stale_registration() {
 
     assert!(recovered.path.is_dir());
     assert_eq!(
-        CheckoutInfo::try_from(recovered.path.as_path())
-            .unwrap()
-            .head_ref()
-            .unwrap(),
+        String::try_from(&CheckoutInfo::try_from(recovered.path.as_path()).unwrap()).unwrap(),
         "vmux/feat"
     );
 }
@@ -300,7 +284,7 @@ fn add_existing_rejects_branch_registered_elsewhere() {
     let first = repo.path().join(".worktrees/first");
     let second = repo.path().join(".worktrees/second");
     let checkout = CheckoutInfo::try_from(repo.path()).unwrap();
-    checkout.add_worktree(&first, "vmux/feat", "main").unwrap();
+    WorktreeInfo::try_from((&checkout, first.as_path(), "vmux/feat", "main")).unwrap();
     fs::create_dir_all(second.parent().unwrap()).unwrap();
 
     let error = checkout
@@ -326,10 +310,8 @@ fn repo_info_reports_branch_and_dirtiness() {
     assert_eq!(RepoInfo::try_from(repo.path()).unwrap().uncommitted, 1);
 
     let wt = repo.path().join(".worktrees/feat");
-    CheckoutInfo::try_from(repo.path())
-        .unwrap()
-        .add_worktree(&wt, "vmux/feat", "main")
-        .unwrap();
+    let repo_checkout = CheckoutInfo::try_from(repo.path()).unwrap();
+    WorktreeInfo::try_from((&repo_checkout, wt.as_path(), "vmux/feat", "main")).unwrap();
     let wt_info = RepoInfo::try_from(wt.as_path()).expect("worktree is a repo");
     assert!(wt_info.is_worktree);
     assert_eq!(wt_info.branch, "vmux/feat");
@@ -339,7 +321,7 @@ fn repo_info_reports_branch_and_dirtiness() {
 fn repository_init_makes_the_selected_directory_a_checkout() {
     let workspace = tempfile::tempdir().unwrap();
 
-    let checkout = CheckoutInfo::initialize(workspace.path()).unwrap();
+    let checkout = CheckoutInfo::try_from(InitCheckout(workspace.path())).unwrap();
 
     assert_eq!(checkout.root, workspace.path().canonicalize().unwrap());
     assert!(workspace.path().join(".git").is_dir());
@@ -348,11 +330,11 @@ fn repository_init_makes_the_selected_directory_a_checkout() {
 #[test]
 fn initial_snapshot_commits_existing_files_once() {
     let repository = tempfile::tempdir().unwrap();
-    let checkout = CheckoutInfo::initialize(repository.path()).unwrap();
+    let checkout = CheckoutInfo::try_from(InitCheckout(repository.path())).unwrap();
     fs::write(repository.path().join("note.md"), "# Note\n").unwrap();
 
-    checkout.ensure_initial_snapshot("Initialize").unwrap();
-    checkout.ensure_initial_snapshot("Ignored").unwrap();
+    <()>::try_from(InitialSnapshot(&checkout, "Initialize")).unwrap();
+    <()>::try_from(InitialSnapshot(&checkout, "Ignored")).unwrap();
 
     let (count, _, ok) = CommandText::try_from((
         repository.path(),
@@ -376,7 +358,7 @@ fn branch_holders_name_the_checkout_that_has_each_branch() {
     commit_initial(repo.path());
     let wt = repo.path().join(".worktrees/feat");
     let checkout = CheckoutInfo::try_from(repo.path()).unwrap();
-    checkout.add_worktree(&wt, "vmux/feat", "main").unwrap();
+    WorktreeInfo::try_from((&checkout, wt.as_path(), "vmux/feat", "main")).unwrap();
     test_repo::run(repo.path(), &["branch", "spare", "main"]);
 
     let holders = Vec::<BranchHolder>::try_from(&checkout).unwrap();
@@ -407,7 +389,7 @@ fn branch_holders_ignore_deleted_worktree_checkouts() {
     commit_initial(repo.path());
     let wt = repo.path().join(".worktrees/feat");
     let checkout = CheckoutInfo::try_from(repo.path()).unwrap();
-    checkout.add_worktree(&wt, "vmux/feat", "main").unwrap();
+    WorktreeInfo::try_from((&checkout, wt.as_path(), "vmux/feat", "main")).unwrap();
     fs::remove_dir_all(&wt).unwrap();
 
     let holder = Vec::<BranchHolder>::try_from(&checkout)
@@ -434,7 +416,7 @@ fn a_held_branch_reports_what_it_changed_since_the_base() {
     commit_initial(repo.path());
     let wt = repo.path().join(".worktrees/feat");
     let checkout = CheckoutInfo::try_from(repo.path()).unwrap();
-    checkout.add_worktree(&wt, "vmux/feat", "main").unwrap();
+    WorktreeInfo::try_from((&checkout, wt.as_path(), "vmux/feat", "main")).unwrap();
     test_repo::write(&wt, "added.txt", "one\ntwo\nthree\n");
     test_repo::write(&wt, "seed.txt", "");
     test_repo::run(&wt, &["add", "added.txt", "seed.txt"]);
@@ -472,7 +454,7 @@ fn a_worktree_counts_the_work_it_has_not_committed_yet() {
     commit_initial(repo.path());
     let wt = repo.path().join(".worktrees/feat");
     let checkout = CheckoutInfo::try_from(repo.path()).unwrap();
-    checkout.add_worktree(&wt, "vmux/feat", "main").unwrap();
+    WorktreeInfo::try_from((&checkout, wt.as_path(), "vmux/feat", "main")).unwrap();
     test_repo::write(&wt, "seed.txt", "seed\nscratch\n");
 
     assert_eq!(
@@ -523,7 +505,7 @@ fn local_branches_lists_main_and_worktree_branches() {
     );
     let wt = repo.path().join(".worktrees/feat");
     let checkout = CheckoutInfo::try_from(repo.path()).unwrap();
-    checkout.add_worktree(&wt, "vmux/feat", "main").unwrap();
+    WorktreeInfo::try_from((&checkout, wt.as_path(), "vmux/feat", "main")).unwrap();
     assert!(
         Vec::<String>::try_from(&checkout)
             .unwrap()
@@ -541,7 +523,7 @@ fn info_exclude_path_shared_across_main_and_linked_worktree() {
     let main_excl = checkout.exclude_path().expect("main exclude");
     assert!(main_excl.ends_with("info/exclude"), "{main_excl:?}");
     let wt = repo.path().join(".worktrees/feat");
-    checkout.add_worktree(&wt, "vmux/feat", "main").unwrap();
+    WorktreeInfo::try_from((&checkout, wt.as_path(), "vmux/feat", "main")).unwrap();
     let wt_excl = CheckoutInfo::try_from(wt.as_path())
         .unwrap()
         .exclude_path()
@@ -557,10 +539,8 @@ fn common_dir_identifies_repository_across_worktrees() {
     let repo = test_repo::init();
     commit_initial(repo.path());
     let wt = repo.path().join(".worktrees/feat");
-    CheckoutInfo::try_from(repo.path())
-        .unwrap()
-        .add_worktree(&wt, "vmux/feat", "main")
-        .unwrap();
+    let repo_checkout = CheckoutInfo::try_from(repo.path()).unwrap();
+    WorktreeInfo::try_from((&repo_checkout, wt.as_path(), "vmux/feat", "main")).unwrap();
 
     let other = test_repo::init();
     commit_initial(other.path());
@@ -584,11 +564,9 @@ fn worktree_mutation_lock_is_shared_across_checkouts() {
     let repo = test_repo::init();
     commit_initial(repo.path());
     let wt = repo.path().join(".worktrees/feat");
-    CheckoutInfo::try_from(repo.path())
-        .unwrap()
-        .add_worktree(&wt, "vmux/feat", "main")
-        .unwrap();
-    let lock = RepositoryWorktreeLock::acquire(repo.path()).unwrap();
+    let repo_checkout = CheckoutInfo::try_from(repo.path()).unwrap();
+    WorktreeInfo::try_from((&repo_checkout, wt.as_path(), "vmux/feat", "main")).unwrap();
+    let lock = WorktreeFileLockGuard::acquire(repo.path()).unwrap();
     let competing = OpenOptions::new()
         .create(true)
         .read(true)
@@ -659,10 +637,8 @@ fn checkout_info_reports_root_and_shared_common_dir() {
     let repo = test_repo::init();
     commit_initial(repo.path());
     let wt = repo.path().join(".worktrees/feat");
-    CheckoutInfo::try_from(repo.path())
-        .unwrap()
-        .add_worktree(&wt, "vmux/feat", "main")
-        .unwrap();
+    let repo_checkout = CheckoutInfo::try_from(repo.path()).unwrap();
+    WorktreeInfo::try_from((&repo_checkout, wt.as_path(), "vmux/feat", "main")).unwrap();
 
     let main = CheckoutInfo::try_from(repo.path()).unwrap();
     let linked = CheckoutInfo::try_from(wt.as_path()).unwrap();

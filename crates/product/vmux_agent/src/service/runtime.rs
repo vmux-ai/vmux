@@ -5,12 +5,13 @@ use std::sync::Arc;
 use bevy_ecs::prelude::Component;
 use tokio::sync::{broadcast, mpsc, oneshot};
 use vmux_api::protocol::{
-    AgentPayload, AgentProcessCommandExit, AgentProcessRunCompletion, AgentQueryResult,
-    AgentReadProcessOutput, AgentReadProcessTranscript, AgentRequest, AgentRequestId,
-    AgentResolveTarget, ClientMessage, ProcessId, ResolvedTarget, ServiceMessage,
+    AgentCommandExit, AgentPayload, AgentProcessCommandExit, AgentProcessRunCompletion,
+    AgentQueryResult, AgentReadProcessOutput, AgentReadProcessTranscript, AgentRequest,
+    AgentRequestId, AgentResolveTarget, AgentRunCompletion, ClientMessage, ProcessId, ProcessInfo,
+    ResolvedTarget, ServiceMessage,
 };
 use vmux_api::target::TargetSpec;
-use vmux_process::{CaptureOptions, Runtime};
+use vmux_process::{CaptureOptions, OutputText, Runtime, RuntimeCall, TranscriptText};
 use vmux_transport::service::{
     ServiceProtocolConnection, ServiceProtocolHandle, StatelessProtocol,
 };
@@ -101,7 +102,8 @@ impl IntoFuture for TargetResolver {
                     if spec.window.is_none()
                         && spec.pane.is_none()
                         && let Some(key) = spec.session.as_deref()
-                        && let Ok(processes) = self.processes.list().await
+                        && let Ok(processes) =
+                            RuntimeCall::<Vec<ProcessInfo>>::from(&self.processes).await
                     {
                         if let Ok(pid) = key.parse::<u32>()
                             && let Some(found) = processes.iter().find(|proc| proc.pid == pid)
@@ -168,13 +170,11 @@ impl<'a> IntoFuture for ProcessQuery<'a> {
                                 join_lines: request.join_lines,
                                 alternate_screen: request.alternate_screen,
                             };
-                            self.processes
-                                .capture(process_id, opts)
+                            RuntimeCall::<String>::from((&self.processes, process_id, opts))
                                 .await
                                 .map_err(|e| e.to_string())
                         } else {
-                            self.processes
-                                .output(process_id)
+                            RuntimeCall::<String>::from((&self.processes, OutputText(process_id)))
                                 .await
                                 .map_err(|e| e.to_string())
                         }
@@ -188,11 +188,12 @@ impl<'a> IntoFuture for ProcessQuery<'a> {
             if let Some(request) =
                 AgentPayload::<Option<AgentReadProcessTranscript>>::try_from(request)?.0
             {
-                let res = self
-                    .processes
-                    .transcript(request.process_id)
-                    .await
-                    .map_err(|e| e.to_string());
+                let res = RuntimeCall::<String>::from((
+                    &self.processes,
+                    TranscriptText(request.process_id),
+                ))
+                .await
+                .map_err(|e| e.to_string());
                 return Ok(Some(ServiceMessage::AgentQueryResult(
                     AgentQueryResult::from((request_id, res)),
                 )));
@@ -200,15 +201,14 @@ impl<'a> IntoFuture for ProcessQuery<'a> {
             if let Some(request) =
                 AgentPayload::<Option<AgentProcessCommandExit>>::try_from(request)?.0
             {
-                let result = self
-                    .processes
-                    .command_exit(request.process_id)
-                    .await
-                    .map(|r| {
-                        let exit = r.exit.map_or_else(|| "null".to_string(), |c| c.to_string());
-                        format!("{{\"seq\":{},\"exit\":{exit}}}", r.sequence)
-                    })
-                    .map_err(|e| e.to_string());
+                let result =
+                    RuntimeCall::<AgentCommandExit>::from((&self.processes, request.process_id))
+                        .await
+                        .map(|r| {
+                            let exit = r.exit.map_or_else(|| "null".to_string(), |c| c.to_string());
+                            format!("{{\"seq\":{},\"exit\":{exit}}}", r.sequence)
+                        })
+                        .map_err(|e| e.to_string());
                 return Ok(Some(ServiceMessage::AgentQueryResult(
                     AgentQueryResult::from((request_id, result)),
                 )));
@@ -216,12 +216,11 @@ impl<'a> IntoFuture for ProcessQuery<'a> {
             if let Some(request) =
                 AgentPayload::<Option<AgentProcessRunCompletion>>::try_from(request)?.0
             {
-                let result = self
-                    .processes
-                    .run_completion(request.process_id)
-                    .await
-                    .map(|r| serde_json::json!({"token": r.token, "exit": r.exit}).to_string())
-                    .map_err(|e| e.to_string());
+                let result =
+                    RuntimeCall::<AgentRunCompletion>::from((&self.processes, request.process_id))
+                        .await
+                        .map(|r| serde_json::json!({"token": r.token, "exit": r.exit}).to_string())
+                        .map_err(|e| e.to_string());
                 return Ok(Some(ServiceMessage::AgentQueryResult(
                     AgentQueryResult::from((request_id, result)),
                 )));
@@ -243,6 +242,7 @@ mod tests {
     use tokio::io;
     use tokio::runtime::Handle;
     use tokio::task;
+    use vmux_process::RuntimeBundle;
     use vmux_transport::service::{
         ServiceClientRead, ServiceClientWrite, ServiceCodec, ServiceMessageRead,
         ServiceMessageWrite,
@@ -251,7 +251,8 @@ mod tests {
     #[tokio::test]
     async fn checked_rebind_reports_a_correlated_failure_from_the_native_runtime() {
         let (wake, _wake_receiver) = mpsc::unbounded_channel();
-        let (processes, _process_runtime) = Runtime::new(wake.clone());
+        let _process_runtime = RuntimeBundle::from(wake.clone());
+        let processes = _process_runtime.handle.0.clone();
         let waker = Waker::from(AcpWake(wake));
         let (sessions, receivers) = AcpSessions::open_with_waker(waker.clone());
         let native = (

@@ -180,7 +180,9 @@ fn project(
             }
         }
         roots.sort_by_key(|(_, _, _, order, _)| order.0);
-        let mut feature = FeatureManifest::parse("()");
+        let Ok(mut feature) = FeatureManifest::try_from("()") else {
+            continue;
+        };
         let Ok(mut cli) = ron::Options::default()
             .with_default_extension(Extensions::IMPLICIT_SOME)
             .from_str::<CliManifest>("(commands: [])")

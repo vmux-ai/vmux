@@ -12,7 +12,8 @@ use vmux_ecs::input::{
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use vmux_ecs::{Active, BypassKeymap, CascadeRemovePlugin, CommandCaller, DomainSet};
 use vmux_manifest::command::{
-    ChordLookup, ChordMatch, CommandInvocation, KeyCombo, Keymap, Modifiers,
+    BareEscape, ChordLookup, ChordMatch, CommandInvocation, DirectCommand, HasChordPrefix,
+    KeyCombo, Keymap, Modifiers,
 };
 
 use super::PendingPrefix;
@@ -307,7 +308,7 @@ fn emit_pending(
             unmatched.write(UnmatchedCombos(just_pressed.clone()));
             continue;
         };
-        if just_pressed.iter().any(KeyCombo::is_bare_escape) {
+        if just_pressed.iter().any(|combo| BareEscape::from(combo).0) {
             pending.accepted = None;
             pending.repeating = false;
             continue;
@@ -340,7 +341,7 @@ fn emit_pending(
                 continue;
             }
             if !broke && let Some(matched) = matched_repeat {
-                invocations.write(CommandInvocation::new(caller, matched.command));
+                invocations.write(CommandInvocation::from((caller, matched.command)));
                 pending.accepted = Some((prefix, now));
                 pending.repeating = true;
                 continue;
@@ -354,7 +355,7 @@ fn emit_pending(
             .iter()
             .find_map(|pressed| ChordLookup::from((*keymap, prefix_combo, *pressed)).0)
         {
-            invocations.write(CommandInvocation::new(caller, matched.command));
+            invocations.write(CommandInvocation::from((caller, matched.command)));
             if matched.repeatable && keymap.repeat_timeout_ms > 0 {
                 pending.accepted = Some((prefix, now));
                 pending.repeating = true;
@@ -397,12 +398,12 @@ fn emit_direct(
             });
             if !claimed
                 && (has_modifier || !text_entry)
-                && let Some(cmd) = keymap.direct(pressed)
+                && let Some(cmd) = DirectCommand::from((*keymap, pressed)).0
             {
-                invocations.write(CommandInvocation::new(caller, cmd));
+                invocations.write(CommandInvocation::from((caller, cmd)));
                 break;
             }
-            if !text_entry && keymap.has_chord_prefix(pressed) {
+            if !text_entry && HasChordPrefix::from((*keymap, pressed)).0 {
                 let native = NativeKey {
                     key: pressed.key,
                     modifiers: KeyModifiers {
@@ -417,7 +418,7 @@ fn emit_direct(
                         .then(|| ChordLookup::from((*keymap, *pressed, *second)).0)
                         .flatten()
                 }) {
-                    invocations.write(CommandInvocation::new(caller, matched.command));
+                    invocations.write(CommandInvocation::from((caller, matched.command)));
                     if matched.repeatable && keymap.repeat_timeout_ms > 0 {
                         pending.accepted = Some((native, now));
                         pending.repeating = true;

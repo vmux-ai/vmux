@@ -75,9 +75,7 @@ fn install<R: Clone + Send + Sync + 'static>(
     for req in &requests {
         let provider_entity = Entity::from(*req.provider);
         if !matches!(req.state, OperationState::Pending | OperationState::Running)
-            || !providers
-                .get(provider_entity)
-                .is_ok_and(|p| p.0.id() == "lsp")
+            || !providers.get(provider_entity).is_ok_and(|p| p.0.0 == "lsp")
         {
             continue;
         }
@@ -86,7 +84,7 @@ fn install<R: Clone + Send + Sync + 'static>(
             .remove::<ExternalToolOperation>()
             .insert(StoreOperation);
         let key = OperationKey::from(req.spec.0.clone());
-        if key.provider.id() != "lsp" {
+        if key.provider.0 != "lsp" {
             commands.entity(req.entity).insert((
                 OperationFailed("tool provider does not match request".into()),
                 OperationFinished,
@@ -173,9 +171,7 @@ fn uninstall(
     for req in &requests {
         let provider_entity = Entity::from(*req.provider);
         if !matches!(req.state, OperationState::Pending | OperationState::Running)
-            || !providers
-                .get(provider_entity)
-                .is_ok_and(|p| p.0.id() == "lsp")
+            || !providers.get(provider_entity).is_ok_and(|p| p.0.0 == "lsp")
         {
             continue;
         }
@@ -183,7 +179,7 @@ fn uninstall(
             .entity(req.entity)
             .remove::<ExternalToolOperation>()
             .insert(StoreOperation);
-        if req.spec.0.provider.id() != "lsp" {
+        if req.spec.0.provider.0 != "lsp" {
             commands.entity(req.entity).insert((
                 OperationFailed("tool provider does not match request".into()),
                 OperationFinished,

@@ -201,7 +201,7 @@ mod tests {
 
     #[test]
     fn seed_from_manifests_sorts_bookmarked_pages_by_order() {
-        let manifest = FeatureManifest::parse(
+        let manifest = FeatureManifest::try_from(
             r#"(
                 pages: [
                     (name: "b", url: "vmux://b/", title: "B", bookmark: Some(20)),
@@ -209,7 +209,8 @@ mod tests {
                     (name: "c", url: "vmux://c/", title: "C"),
                 ],
             )"#,
-        );
+        )
+        .unwrap();
         let mut settings = BrowserSettings::default();
         settings.seed_from_manifests(&[&manifest]);
         assert_eq!(settings.bookmarks, vec!["vmux://a/", "vmux://b/"]);

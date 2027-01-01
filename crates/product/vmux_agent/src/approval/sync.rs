@@ -330,7 +330,7 @@ fn flush(world: &mut World) {
         if Instant::now() >= deadline {
             break;
         }
-        match ResolvedScope::try_from((&ScopeJob(path), &vmux_job::CancelToken::none())) {
+        match ResolvedScope::try_from((&ScopeJob(path), &vmux_job::CancelToken::default())) {
             Ok(ResolvedScope {
                 repository,
                 directory,
@@ -452,7 +452,7 @@ impl Command for FlushFile {
         let (fingerprint, result, state) = match Content::try_from((
             &FileJob::from((path, bytes, fingerprint)),
             deadline,
-            &vmux_job::CancelToken::none(),
+            &vmux_job::CancelToken::default(),
         )) {
             Ok(Content::Written(fp)) => (Some(fp), Ok(()), OperationState::Succeeded),
             Err(error) => {

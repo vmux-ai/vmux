@@ -40,7 +40,7 @@ fn executable_copy_enforces_the_limit_while_reading_instead_of_trusting_metadata
             BoundedCopy::try_from((
                 &mut source,
                 &mut destination,
-                &CancelToken::none(),
+                &CancelToken::default(),
                 64 * 1024 * 1024,
             ))
             .is_ok(),
@@ -61,7 +61,7 @@ fn canceling_a_running_lock_job_drains_while_the_native_holder_remains_locked() 
             .0
             .is_none()
     );
-    let pool = WorkerPool::new("lock-cancellation", 1, 1);
+    let pool = WorkerPool::from(("lock-cancellation", 1, 1));
     let complete = Arc::new(AtomicBool::new(false));
     let flight = Flight(complete.clone());
     let guard = Arc::new(Guard::from((
@@ -76,22 +76,25 @@ fn canceling_a_running_lock_job_drains_while_the_native_holder_remains_locked() 
         target: target.clone(),
     };
     let (started, ready) = mpsc::channel();
-    let running = pool
-        .try_spawn_with_cancel(None, move |cancel| {
+    let running = vmux_job::WorkerTask::try_from((
+        &pool,
+        None,
+        move |cancel| {
             started.send(()).unwrap();
             let result = Payload::<Arc<TargetLock>>::try_from((job, cancel, guard.clone()))
                 .map(|value| value.0);
             (result, guard)
-        })
-        .unwrap();
+        },
+        true,
+    ))
+    .unwrap();
     ready
         .recv_timeout(Duration::from_secs(1))
         .expect("lock worker did not start");
     drop(running);
     let (completed, drained) = mpsc::channel();
-    let sentinel = pool
-        .try_spawn(None, move || completed.send(()).unwrap())
-        .unwrap();
+    let sentinel =
+        vmux_job::WorkerTask::try_from((&pool, None, move || completed.send(()).unwrap())).unwrap();
     drained
         .recv_timeout(Duration::from_secs(1))
         .expect("canceled lock worker still blocks its lane");
@@ -125,7 +128,7 @@ fn staging_rejects_existing_files_and_links_without_changing_them() {
         assert!(
             Payload::<Arc<Pending>>::try_from((
                 WriteFile(path.to_owned(), b"replacement".to_vec()),
-                CancelToken::none(),
+                CancelToken::default(),
                 dummy_guard(),
             ))
             .is_err()
@@ -147,7 +150,7 @@ fn staging_refuses_a_fifo_without_waiting_for_a_reader() {
             .send(
                 Payload::<Arc<Pending>>::try_from((
                     WriteFile(path, b"replacement".to_vec()),
-                    CancelToken::none(),
+                    CancelToken::default(),
                     dummy_guard(),
                 ))
                 .is_err(),
@@ -178,7 +181,7 @@ fn failed_partial_staging_write_removes_the_owned_file() {
         assert!(
             Payload::<Arc<Pending>>::try_from((
                 WriteFile(path.clone(), b"more than one byte".to_vec()),
-                CancelToken::none(),
+                CancelToken::default(),
                 dummy_guard(),
             ))
             .is_err()
@@ -188,7 +191,7 @@ fn failed_partial_staging_write_removes_the_owned_file() {
         assert!(
             Payload::<()>::try_from((
                 CloneExecutable(source.clone(), path.clone()),
-                CancelToken::none(),
+                CancelToken::default(),
                 dummy_guard(),
             ))
             .is_err()
@@ -270,7 +273,7 @@ fn discarded_process_result_keeps_its_loan_until_worker_cleanup_finishes() {
     )));
     drop(temporary);
     let report = (
-        Payload::<Arc<Process>>::try_from((process, CancelToken::none(), guard.clone())),
+        Payload::<Arc<Process>>::try_from((process, CancelToken::default(), guard.clone())),
         guard,
     );
     assert!(report.0.is_ok());
@@ -283,16 +286,15 @@ fn discarded_process_result_keeps_its_loan_until_worker_cleanup_finishes() {
         .try_recv()
         .expect("discarded process must request cleanup");
     let request = PendingReap::from(data);
-    let pool = WorkerPool::new("cleanup-fixture", 1, 1);
+    let pool = WorkerPool::from(("cleanup-fixture", 1, 1));
     let state = Arc::clone(&request.data);
-    let mut running = pool
-        .try_spawn(None, move || {
-            drop(state.try_recv());
-        })
-        .unwrap();
+    let mut running = vmux_job::WorkerTask::try_from((&pool, None, move || {
+        drop(state.try_recv());
+    }))
+    .unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
-        if let Some(result) = running.poll() {
+        if let Some(result) = running.next() {
             assert!(result.is_ok());
             break;
         }
@@ -326,7 +328,7 @@ fn native_result_cleanup_finishes_before_the_completion_notification() {
     let report = (
         Payload::<Arc<Pending>>::try_from((
             WriteFile(path.clone(), b"temporary result".to_vec()),
-            CancelToken::none(),
+            CancelToken::default(),
             guard.clone(),
         )),
         guard,

@@ -9,11 +9,11 @@ pub(crate) use branches::SubmoduleCheckout;
 pub(crate) use branches::SubmoduleCheckouts;
 pub use branches::{BaseRef, BranchChange, BranchHolder};
 pub use checkout_query::{
-    LinkedWorkspaceError, ValidatedLinkedWorkspace, WorktreeCommand, WorktreeInfo,
+    LinkedCheckout, LinkedWorkspaceError, ValidatedLinkedWorkspace, WorktreeCommand, WorktreeInfo,
     WorktreeRegistration,
 };
 use info::MainWorktreeRoot;
-pub use info::{RepoInfo, RepoLabel, RepoName};
+pub use info::{InitCheckout, InitialSnapshot, RepoInfo, RepoLabel, RepoName};
 
 mod branches;
 mod checkout_query;
@@ -94,41 +94,47 @@ impl Drop for WorktreeFileLockGuard {
     }
 }
 
-struct RepositoryWorktreeLock {
-    _guard: WorktreeFileLockGuard,
-}
-
-impl TryFrom<&Path> for RepositoryWorktreeLock {
+impl TryFrom<&Path> for WorktreeFileLockGuard {
     type Error = GitError;
 
     fn try_from(root: &Path) -> Result<Self, Self::Error> {
         let path = CheckoutInfo::try_from(root)?
             .common_dir
             .join("vmux-worktrees.lock");
-        Ok(Self {
-            _guard: WorktreeFileLockGuard(OpenedWorktreeLock::try_from(path.as_path())?.0),
-        })
+        Ok(Self(OpenedWorktreeLock::try_from(path.as_path())?.0))
     }
 }
 
 #[cfg(test)]
-impl RepositoryWorktreeLock {
+impl WorktreeFileLockGuard {
     fn acquire(root: &Path) -> Result<Self, GitError> {
         Self::try_from(root)
     }
 }
 
-struct ValidatedDiscard(PathBuf);
+struct RolledBackWorktree;
 
-impl TryFrom<(&CheckoutInfo, &Path, &str)> for ValidatedDiscard {
+impl TryFrom<(&CheckoutInfo, &Path, &str, bool)> for RolledBackWorktree {
     type Error = GitError;
 
     fn try_from(
-        (checkout, path, branch): (&CheckoutInfo, &Path, &str),
+        (checkout, path, branch, delete_branch): (&CheckoutInfo, &Path, &str, bool),
     ) -> Result<Self, Self::Error> {
-        let path = NormalizedWorktreePath::try_from(path)?.0;
-        let registration = checkout
-            .worktree_registrations()?
+        let path = if path.is_dir() {
+            path.canonicalize()
+                .map_err(|error| GitError(format!("invalid worktree path: {error}")))?
+        } else {
+            let parent = path
+                .parent()
+                .ok_or_else(|| GitError("worktree path has no parent".to_string()))?
+                .canonicalize()
+                .map_err(|error| GitError(format!("invalid worktree parent: {error}")))?;
+            let name = path
+                .file_name()
+                .ok_or_else(|| GitError("worktree path has no file name".to_string()))?;
+            parent.join(name)
+        };
+        let registration = Vec::<WorktreeRegistration>::try_from(checkout)?
             .into_iter()
             .find(|registration| registration.path == path)
             .ok_or_else(|| {
@@ -143,7 +149,7 @@ impl TryFrom<(&CheckoutInfo, &Path, &str)> for ValidatedDiscard {
                 path.display()
             )));
         }
-        let current = CheckoutInfo::try_from(path.as_path())?.head_ref()?;
+        let current = String::try_from(&CheckoutInfo::try_from(path.as_path())?)?;
         if current != branch {
             return Err(GitError(format!(
                 "worktree no longer owns branch {branch}: {}",
@@ -170,19 +176,6 @@ impl TryFrom<(&CheckoutInfo, &Path, &str)> for ValidatedDiscard {
                 path.display()
             )));
         }
-        Ok(Self(path))
-    }
-}
-
-struct RolledBackWorktree;
-
-impl TryFrom<(&CheckoutInfo, &Path, &str, bool)> for RolledBackWorktree {
-    type Error = GitError;
-
-    fn try_from(
-        (checkout, path, branch, delete_branch): (&CheckoutInfo, &Path, &str, bool),
-    ) -> Result<Self, Self::Error> {
-        let path = ValidatedDiscard::try_from((checkout, path, branch))?.0;
         let path = path.to_string_lossy();
         let args = ["worktree", "remove", "--", path.as_ref()];
         let (stdout, stderr, removed) =
@@ -233,30 +226,6 @@ impl TryFrom<(&CheckoutInfo, &Path, &str, &str, bool)> for RecordedBranchBase {
     }
 }
 
-pub(super) struct NormalizedWorktreePath(pub(super) PathBuf);
-
-impl TryFrom<&Path> for NormalizedWorktreePath {
-    type Error = GitError;
-
-    fn try_from(path: &Path) -> Result<Self, Self::Error> {
-        if path.is_dir() {
-            return path
-                .canonicalize()
-                .map(Self)
-                .map_err(|error| GitError(format!("invalid worktree path: {error}")));
-        }
-        let parent = path
-            .parent()
-            .ok_or_else(|| GitError("worktree path has no parent".to_string()))?
-            .canonicalize()
-            .map_err(|error| GitError(format!("invalid worktree parent: {error}")))?;
-        let name = path
-            .file_name()
-            .ok_or_else(|| GitError("worktree path has no file name".to_string()))?;
-        Ok(Self(parent.join(name)))
-    }
-}
-
 pub(super) struct RevParsePath(pub(super) PathBuf);
 
 impl TryFrom<(&Path, &str, &str)> for RevParsePath {
@@ -282,21 +251,20 @@ impl TryFrom<(&Path, &str, &str)> for RevParsePath {
     }
 }
 
-impl CheckoutInfo {
-    pub fn add_worktree(
-        &self,
-        path: &Path,
-        branch: &str,
-        base: &str,
-    ) -> Result<WorktreeInfo, GitError> {
-        let _lock = RepositoryWorktreeLock::try_from(self.root.as_path())?;
+impl TryFrom<(&CheckoutInfo, &Path, &str, &str)> for WorktreeInfo {
+    type Error = GitError;
+
+    fn try_from(
+        (checkout, path, branch, base): (&CheckoutInfo, &Path, &str, &str),
+    ) -> Result<Self, Self::Error> {
+        let _lock = WorktreeFileLockGuard::try_from(checkout.root.as_path())?;
         if branch.is_empty() || branch.starts_with('-') || base.is_empty() || base.starts_with('-')
         {
             return Err(GitError("invalid worktree branch or base ref".into()));
         }
         let path_str = path.to_string_lossy();
         let (stdout, stderr, ok) = CommandText::try_from((
-            self.root.as_path(),
+            checkout.root.as_path(),
             [
                 "worktree",
                 "add",
@@ -312,12 +280,12 @@ impl CheckoutInfo {
         if !ok {
             return Err(GitError::from((stdout.as_str(), stderr.as_str())));
         }
-        let _ = RecordedBranchBase::try_from((self, path, branch, base, true))?;
-        Ok(WorktreeInfo {
+        let _ = RecordedBranchBase::try_from((checkout, path, branch, base, true))?;
+        Ok(Self {
             path: path.to_path_buf(),
             branch: branch.to_string(),
             base_ref: base.to_string(),
-            repo_root: self.root.clone(),
+            repo_root: checkout.root.clone(),
         })
     }
 }
@@ -330,15 +298,28 @@ impl CheckoutInfo {
         branch: &str,
         base_ref: &str,
     ) -> Result<WorktreeInfo, GitError> {
-        let _lock = RepositoryWorktreeLock::try_from(self.root.as_path())?;
+        let _lock = WorktreeFileLockGuard::try_from(self.root.as_path())?;
         if path.symlink_metadata().is_ok() {
             return Err(GitError(format!(
                 "worktree recovery path already exists: {}",
                 path.display()
             )));
         }
-        let normalized_path = NormalizedWorktreePath::try_from(path)?.0;
-        let registrations = self.worktree_registrations()?;
+        let normalized_path = if path.is_dir() {
+            path.canonicalize()
+                .map_err(|error| GitError(format!("invalid worktree path: {error}")))?
+        } else {
+            let parent = path
+                .parent()
+                .ok_or_else(|| GitError("worktree path has no parent".to_string()))?
+                .canonicalize()
+                .map_err(|error| GitError(format!("invalid worktree parent: {error}")))?;
+            let name = path
+                .file_name()
+                .ok_or_else(|| GitError("worktree path has no file name".to_string()))?;
+            parent.join(name)
+        };
+        let registrations = Vec::<WorktreeRegistration>::try_from(self)?;
         let target_registration = registrations
             .iter()
             .find(|registration| registration.path == normalized_path);
@@ -368,10 +349,14 @@ impl CheckoutInfo {
             if !ok {
                 return Err(GitError::from((stdout.as_str(), stderr.as_str())));
             }
-            if let Some(registration) = self.worktree_registrations()?.iter().find(|registration| {
-                registration.branch.as_deref() == Some(branch)
-                    && registration.path != normalized_path
-            }) {
+            if let Some(registration) =
+                Vec::<WorktreeRegistration>::try_from(self)?
+                    .iter()
+                    .find(|registration| {
+                        registration.branch.as_deref() == Some(branch)
+                            && registration.path != normalized_path
+                    })
+            {
                 return Err(GitError(format!(
                     "branch {branch} is registered to another worktree: {}",
                     registration.path.display()
@@ -406,7 +391,7 @@ impl CheckoutInfo {
     }
 
     pub fn remove_worktree(&self, path: &Path, branch: &str, force: bool) -> Result<(), GitError> {
-        let _lock = RepositoryWorktreeLock::try_from(self.root.as_path())?;
+        let _lock = WorktreeFileLockGuard::try_from(self.root.as_path())?;
         let path_str = path.to_string_lossy();
         let mut args = vec!["worktree", "remove"];
         if force {
@@ -433,7 +418,7 @@ impl CheckoutInfo {
         branch: &str,
         delete_branch: bool,
     ) -> Result<(), GitError> {
-        let _lock = RepositoryWorktreeLock::try_from(self.root.as_path())?;
+        let _lock = WorktreeFileLockGuard::try_from(self.root.as_path())?;
         let _ = RolledBackWorktree::try_from((self, path, branch, delete_branch))?;
         Ok(())
     }

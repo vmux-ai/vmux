@@ -15,7 +15,9 @@ use vmux_tool::io::{
     ReadFileOutcome,
 };
 use vmux_tool::observation::{
-    Accepted, Finished, Observation, ObserveProviderRequest, ObservedPackage, ObservedTool,
+    Accepted, Detail, Finished, Icon, Id, Item, Observation, ObserveProviderRequest,
+    ObservedPackage, ObservedTool, Operations, Package as ObservedPackageMarker, Removable,
+    Status as ObservedStatus, Version,
 };
 use vmux_tool::state::Status;
 
@@ -92,7 +94,7 @@ fn observe(
     let request = trigger.event();
     if !providers
         .get(request.entity)
-        .is_ok_and(|provider| provider.0.id() == "lsp")
+        .is_ok_and(|provider| provider.0.0 == "lsp")
         || observations.get(request.observation).ok() != Some(&OperationState::Running)
     {
         return;
@@ -384,18 +386,20 @@ fn publish_receipts(
                 .filter(|description| !description.is_empty())
                 .unwrap_or_else(|| "Vmux-managed language tool".into());
             commands.spawn((
-                ObservedPackage::new(
-                    ObservedTool::new(
-                        receipt.name.to_string(),
-                        receipt.name.to_string(),
-                        receipt.version.clone(),
-                        None,
-                        detail,
-                        status,
-                        Vec::new(),
-                    ),
-                    true,
-                ),
+                ObservedPackage {
+                    tool: ObservedTool {
+                        id: Id(receipt.name.to_string()),
+                        name: Name::new(receipt.name.to_string()),
+                        version: Version(receipt.version.clone()),
+                        icon: Icon(None),
+                        detail: Detail(detail),
+                        status: ObservedStatus(status),
+                        operations: Operations(Vec::new()),
+                        item: Item,
+                    },
+                    removable: Removable(true),
+                    package: ObservedPackageMarker,
+                },
                 ChildOf(entity),
             ));
         }
@@ -463,18 +467,20 @@ fn publish(
                 Status::Available
             };
             commands.spawn((
-                ObservedPackage::new(
-                    ObservedTool::new(
-                        package.name.to_string(),
-                        package.name.to_string(),
-                        source.and_then(|source| source.version),
-                        None,
-                        detail,
-                        status,
-                        Vec::new(),
-                    ),
-                    false,
-                ),
+                ObservedPackage {
+                    tool: ObservedTool {
+                        id: Id(package.name.to_string()),
+                        name: Name::new(package.name.to_string()),
+                        version: Version(source.and_then(|source| source.version)),
+                        icon: Icon(None),
+                        detail: Detail(detail),
+                        status: ObservedStatus(status),
+                        operations: Operations(Vec::new()),
+                        item: Item,
+                    },
+                    removable: Removable(false),
+                    package: ObservedPackageMarker,
+                },
                 ChildOf(entity),
             ));
         }

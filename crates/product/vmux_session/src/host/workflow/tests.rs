@@ -14,7 +14,7 @@ fn pane_contexts_and_tool_pane_actions_filter_and_dispatch_by_active_url() {
 
     let mut app = App::new();
     app.add_plugins((crate::QueuePlugin, WorkflowRunPlugin));
-    let manifest = FeatureManifest::parse(
+    let manifest = FeatureManifest::try_from(
         r#"(
             tools: [
                 (
@@ -30,7 +30,8 @@ fn pane_contexts_and_tool_pane_actions_filter_and_dispatch_by_active_url() {
                 ),
             ],
         )"#,
-    );
+    )
+    .unwrap();
     assert!(
         PaneContextMatch::from((
             manifest.tools[0].pane_action.as_ref().unwrap(),
@@ -76,7 +77,7 @@ fn pane_contexts_and_tool_pane_actions_filter_and_dispatch_by_active_url() {
 fn workflow_run_spawns_background_start_request_and_tracks_open_and_cancel() {
     let mut app = App::new();
     app.add_plugins((crate::QueuePlugin, WorkflowRunPlugin));
-    let manifest = FeatureManifest::parse(
+    let manifest = FeatureManifest::try_from(
         r#"(
             workflows: [
                 (
@@ -93,7 +94,8 @@ fn workflow_run_spawns_background_start_request_and_tracks_open_and_cancel() {
                 ),
             ],
         )"#,
-    );
+    )
+    .unwrap();
     app.world_mut().spawn(manifest);
     app.update();
 
@@ -164,7 +166,7 @@ fn workflow_run_spawns_background_start_request_and_tracks_open_and_cancel() {
         .clone();
     assert!(active.is_none());
 
-    let manifests = [FeatureManifest::parse(
+    let manifests = [FeatureManifest::try_from(
         r#"(
             workflows: [
                 (
@@ -177,7 +179,8 @@ fn workflow_run_spawns_background_start_request_and_tracks_open_and_cancel() {
                 ),
             ],
         )"#,
-    )];
+    )
+    .unwrap()];
     let expanded = String::try_from(WorkflowPrompt {
         manifests: manifests.iter(),
         raw: "/note keep quotes",

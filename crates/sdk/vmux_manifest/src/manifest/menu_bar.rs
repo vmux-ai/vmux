@@ -169,7 +169,7 @@ mod tests {
 
     #[test]
     fn parses_valid_menu_bar_declarations() {
-        let manifest = FeatureManifest::try_parse(
+        let manifest = FeatureManifest::try_from(
             r#"(
                 menu_bar: [
                     App(
@@ -236,7 +236,7 @@ mod tests {
             r#"(menu_bar: [Submenu(label: "File", items: [Submenu(label: "", items: [])])])"#,
             r#"(menu_bar: [Submenu(label: "File", items: [Submenu(label: "More", items: [Command(" ")])])])"#,
         ] {
-            assert!(FeatureManifest::try_parse(invalid).is_err(), "{invalid}");
+            assert!(FeatureManifest::try_from(invalid).is_err(), "{invalid}");
         }
     }
 }

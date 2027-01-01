@@ -73,7 +73,7 @@ impl From<(&'static EnvironmentCache, &str, &CancelToken)> for LoginShellEnviron
             return Self { entries: values };
         }
         let _capture = loop {
-            if cancel.is_canceled() {
+            if bool::from(cancel) {
                 return Self { entries: &[] };
             }
             match cache.capture.try_lock() {
@@ -129,7 +129,7 @@ impl From<(&'static EnvironmentCache, &str, &CancelToken)> for LoginShellEnviron
         let Some(values) = values else {
             return Self { entries: &[] };
         };
-        if cancel.is_canceled() {
+        if bool::from(cancel) {
             return Self { entries: &[] };
         }
         let _ = cache.values.set(values);
@@ -285,7 +285,7 @@ pub struct LoginShellEnvironment {
 
 impl From<&str> for LoginShellEnvironment {
     fn from(shell: &str) -> Self {
-        Self::from((&CACHE, shell, &CancelToken::none()))
+        Self::from((&CACHE, shell, &CancelToken::default()))
     }
 }
 
@@ -374,7 +374,7 @@ impl LoginShellEnvironment {
     }
 
     fn nu_config_paths(shell: &str) -> Option<(String, String)> {
-        NuConfigPaths::from((shell, &CancelToken::none())).0
+        NuConfigPaths::from((shell, &CancelToken::default())).0
     }
 }
 

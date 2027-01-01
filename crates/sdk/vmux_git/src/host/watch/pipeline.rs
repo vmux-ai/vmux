@@ -453,10 +453,9 @@ fn start_relevance_tasks(
     for (entity, pending) in &pending {
         let batch = pending.0.clone();
         let fallback = GitWatchRelevanceOutput::from(&batch);
-        let Ok(task) = runtime
-            .interactive
-            .try_spawn(wake.clone(), move || GitWatchRelevanceOutput::from(batch))
-        else {
+        let Ok(task) = GitTask::try_from((&runtime.interactive, wake.clone(), move || {
+            GitWatchRelevanceOutput::from(batch)
+        })) else {
             break;
         };
         commands
@@ -474,7 +473,7 @@ fn poll_relevance_tasks(
     mut commands: Commands,
 ) {
     for (task_entity, mut task) in &mut tasks {
-        let Some(output) = task.task.poll() else {
+        let Some(output) = task.task.next() else {
             continue;
         };
         commands.entity(task_entity).despawn();

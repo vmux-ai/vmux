@@ -191,7 +191,7 @@ impl From<u32> for TestProcessIdentity {
 #[cfg(all(target_os = "linux", test))]
 impl From<(u32, &Option<String>)> for TestProcessAlive {
     fn from((pid, identity): (u32, &Option<String>)) -> Self {
-        if !Signal::is_alive(pid) {
+        if !bool::from(Signal::from(pid)) {
             return Self(false);
         }
         let stat = test_proc::ProcStat(pid);

@@ -177,7 +177,7 @@ fn reconcile(
             snapshot
                 .0
                 .error
-                .push_str(&format!("{}: {error}", provider.id.id()));
+                .push_str(&format!("{}: {error}", provider.id.0));
             commands.entity(entity).insert(Observed);
             continue;
         }
@@ -186,12 +186,19 @@ fn reconcile(
                 continue;
             }
             if package && matches!(status.0, Status::Installed | Status::Outdated) {
-                manifest.desired =
-                    mem::take(&mut manifest.desired).with_package(provider.id.id(), &id.0, true);
+                manifest.desired = crate::ToolsManifest::from((
+                    mem::take(&mut manifest.desired),
+                    provider.id.0.as_str(),
+                    id.0.as_str(),
+                    true,
+                ));
             }
             if dotfile && discovered {
-                manifest.desired =
-                    mem::take(&mut manifest.desired).with_dotfile_package(&id.0, true);
+                manifest.desired = crate::ToolsManifest::from((
+                    mem::take(&mut manifest.desired),
+                    id.0.as_str(),
+                    true,
+                ));
             }
         }
         commands.entity(entity).insert(Reconciled);
@@ -251,13 +258,13 @@ fn project(
             if owner.parent() != entity {
                 continue;
             }
-            let managed = match provider.id.id() {
+            let managed = match provider.id.0.as_str() {
                 "dotfiles" => manifest.desired.dotfiles.packages.contains(&id.0),
                 "mcp" => observed_managed,
                 _ => manifest
                     .desired
                     .packages
-                    .get(provider.id.id())
+                    .get(provider.id.0.as_str())
                     .is_some_and(|packages| packages.iter().any(|package| package == &id.0)),
             };
             let operations = if package {
@@ -321,7 +328,7 @@ fn publish(
             let managed = manifest
                 .desired
                 .packages
-                .get(category.0.provider.id())
+                .get(category.0.provider.0.as_str())
                 .into_iter()
                 .flatten()
                 .cloned()

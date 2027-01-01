@@ -62,7 +62,7 @@ fn observe_roots(
             continue;
         }
         let path = match work.path.strip_prefix("~") {
-            Ok(relative) => store.paths.home().join(relative),
+            Ok(relative) => store.paths.home.join(relative),
             Err(_) => work.path.clone(),
         };
         commands.spawn((
@@ -80,7 +80,7 @@ fn observe_roots(
             ChildOf(entity),
             OutputRoot,
             ObservePath {
-                path: store.paths.dotfiles_dir(),
+                path: store.paths.config_dir.join("tools/dotfiles"),
             },
         ));
         commands.entity(entity).insert(Observing);
@@ -469,7 +469,7 @@ fn file_observed(
                 .insert(Failure("import file is no longer regular".into()));
             continue;
         };
-        match FileIdentity::from_metadata(metadata) {
+        match FileIdentity::try_from(metadata) {
             Ok(identity) => {
                 commands.entity(entity).insert(identity);
             }

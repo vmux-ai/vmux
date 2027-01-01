@@ -99,7 +99,7 @@ fn config_edit_request(
         .unwrap_or(PageOpenTarget::ActiveStack);
     let repo_root = PathBuf::from(trigger.event().payload.repo_root.clone());
     let wake = wake.as_deref().map(|wake| wake.0.clone());
-    let Ok(task) = runtime.interactive.try_spawn(wake, move || {
+    let Ok(task) = GitTask::try_from((&runtime.interactive, wake, move || {
         let (stdout, stderr, ok) = CommandText::from(CommandOutput::try_from((
             repo_root.as_path(),
             [
@@ -119,7 +119,7 @@ fn config_edit_request(
             return Err(GitError("git config path is empty".to_string()));
         }
         Ok(PathBuf::from(path))
-    }) else {
+    })) else {
         return;
     };
     commands.spawn(GitConfigOpenTask { target, task });
@@ -137,7 +137,7 @@ fn poll_config_edits(
     mut commands: Commands,
 ) {
     for (entity, mut open) in &mut tasks {
-        let Some(result) = open.task.poll() else {
+        let Some(result) = open.task.next() else {
             continue;
         };
         commands.entity(entity).despawn();

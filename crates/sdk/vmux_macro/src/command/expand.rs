@@ -100,7 +100,7 @@ fn registration_tokens(
             pub const COMMAND_MESSAGE: ::vmux_manifest::command::CommandMessageRegistration =
                 ::vmux_manifest::command::CommandMessageRegistration {
                     type_id: ::core::any::TypeId::of::<#ident>,
-                    owner: ::vmux_manifest::manifest::FeatureId::of::<#owner>,
+                    owner: || ::vmux_manifest::manifest::FeatureId(::core::any::TypeId::of::<#owner>()),
                     ids: ::core::option::Option::Some(&[#(#ids),*]),
                     attach: |entity, _, commands| {
                         commands.entity(entity).insert(
@@ -203,7 +203,7 @@ pub(super) fn expand_unit_binding(
                 ::vmux_manifest::command::CommandBindingRegistration {
                     type_id: ::core::any::TypeId::of::<Self>,
                     feature: ::vmux_manifest::CommandBindingRegistration {
-                        owner: ::vmux_manifest::manifest::FeatureId::of::<#owner>,
+                        owner: || ::vmux_manifest::manifest::FeatureId(::core::any::TypeId::of::<#owner>()),
                         source: #owner::MANIFEST.source,
                         cache: #owner::MANIFEST.cache,
                         selector: ::core::option::Option::Some(#id),

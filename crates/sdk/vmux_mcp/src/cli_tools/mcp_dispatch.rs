@@ -30,7 +30,7 @@ fn route_read(
     mut commands: Commands,
 ) {
     for (entity, invocation, store) in &invocations {
-        let store = store.cloned().unwrap_or_else(Store::current);
+        let store = store.cloned().unwrap_or_default();
         let profile_dir = vmux_profile::Paths::current().profile();
         let mut target = commands.entity(entity);
         match invocation.command.as_str() {
@@ -42,7 +42,7 @@ fn route_read(
                 target.insert((
                     WaitingMcpList,
                     crate::PendingMcpResolve {
-                        config_dir: store.paths.config_dir().to_path_buf(),
+                        config_dir: store.paths.config_dir.to_path_buf(),
                         profile_dir,
                         cwd,
                         agent_id: None,
@@ -65,7 +65,7 @@ fn route_read(
                         trust_path: profile_dir.join("mcp-trust.ron"),
                     },
                     crate::PendingMcpResolve {
-                        config_dir: store.paths.config_dir().to_path_buf(),
+                        config_dir: store.paths.config_dir.to_path_buf(),
                         profile_dir,
                         cwd,
                         agent_id: None,
@@ -143,7 +143,7 @@ fn route_write(
     mut commands: Commands,
 ) {
     for (entity, invocation, store) in &invocations {
-        let store = store.cloned().unwrap_or_else(Store::current);
+        let store = store.cloned().unwrap_or_default();
         let value = |id: &str| CliArgValue::from((invocation, id)).0;
         let value_os = |id: &str| CliArgOsValue::from((invocation, id)).0;
         let target_path = if let Some(dir) = value_os("local") {
@@ -163,7 +163,7 @@ fn route_write(
                 .join(".vmux")
                 .join("mcp.ron")
         } else {
-            store.paths.config_dir().join("mcp.ron")
+            store.paths.config_dir.join("mcp.ron")
         };
         let mut target = commands.entity(entity);
         match invocation.command.as_str() {
@@ -239,7 +239,7 @@ fn route_auth(
     mut commands: Commands,
 ) {
     for (entity, invocation, store) in &invocations {
-        let store = store.cloned().unwrap_or_else(Store::current);
+        let store = store.cloned().unwrap_or_default();
         let paths = vmux_profile::Paths::current();
         let profile = vmux_profile::Profile::current();
         let profile_dir = paths.profile();
@@ -261,7 +261,7 @@ fn route_auth(
                         paths,
                     },
                     crate::PendingMcpResolve {
-                        config_dir: store.paths.config_dir().to_path_buf(),
+                        config_dir: store.paths.config_dir.to_path_buf(),
                         profile_dir,
                         cwd,
                         agent_id: None,
@@ -293,7 +293,7 @@ fn route_ops(
     mut commands: Commands,
 ) {
     for (entity, invocation, store) in &invocations {
-        let store = store.cloned().unwrap_or_else(Store::current);
+        let store = store.cloned().unwrap_or_default();
         let paths = vmux_profile::Paths::current();
         let profile = vmux_profile::Profile::current();
         let profile_dir = paths.profile();
@@ -307,12 +307,12 @@ fn route_ops(
                     .or_else(|| env::current_dir().ok());
                 target.insert((
                     WaitingMcpDoctor {
-                        home: store.paths.home().to_path_buf(),
+                        home: store.paths.home.to_path_buf(),
                         profile,
                         paths,
                     },
                     crate::PendingMcpResolve {
-                        config_dir: store.paths.config_dir().to_path_buf(),
+                        config_dir: store.paths.config_dir.to_path_buf(),
                         profile_dir,
                         cwd,
                         agent_id: None,
@@ -338,13 +338,13 @@ fn route_ops(
                 target.insert((
                     WaitingMcpSync {
                         agent,
-                        home: store.paths.home().to_path_buf(),
+                        home: store.paths.home.to_path_buf(),
                         profile_name,
                         cwd: cwd.clone(),
                         dry_run: CliFlag::from((invocation, "dry_run")).0,
                     },
                     crate::PendingMcpResolve {
-                        config_dir: store.paths.config_dir().to_path_buf(),
+                        config_dir: store.paths.config_dir.to_path_buf(),
                         profile_dir,
                         cwd,
                         agent_id: None,

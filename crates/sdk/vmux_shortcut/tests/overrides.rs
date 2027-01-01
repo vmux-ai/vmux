@@ -52,8 +52,34 @@ impl Drop for TempTestDir {
 struct OverridesFixture;
 
 impl OverridesFixture {
+    fn direct_def(
+        id: &str,
+        label: &str,
+        group: &str,
+        key: &str,
+        when: Option<&str>,
+    ) -> CommandDefinition {
+        CommandDefinition {
+            id: id.into(),
+            label: label.into(),
+            group: group.into(),
+            shortcuts: vec![CommandShortcut {
+                chord: false,
+                key: key.into(),
+                when: when.map(str::to_string),
+                repeatable: false,
+            }],
+            ..Default::default()
+        }
+    }
+
     fn definitions() -> Vec<CommandDefinition> {
-        let mut close_pane = CommandDefinition::new("close_pane", "Close Pane", "Layout > Pane");
+        let mut close_pane = CommandDefinition {
+            id: "close_pane".into(),
+            label: "Close Pane".into(),
+            group: "Layout > Pane".into(),
+            ..Default::default()
+        };
         close_pane.shortcuts.push(CommandShortcut {
             chord: true,
             key: "Ctrl+b, x".into(),
@@ -62,12 +88,27 @@ impl OverridesFixture {
         });
         vec![
             close_pane,
-            CommandDefinition::new("open_in_new_tab", "Open in New Tab", "Layout > Tab")
-                .direct("Super+t"),
-            CommandDefinition::new("editor_action", "Editor Action", "Editor")
-                .direct_when("Super+k", Some("editor")),
-            CommandDefinition::new("terminal_action", "Terminal Action", "Terminal")
-                .direct_when("Super+k", Some("terminal")),
+            Self::direct_def(
+                "open_in_new_tab",
+                "Open in New Tab",
+                "Layout > Tab",
+                "Super+t",
+                None,
+            ),
+            Self::direct_def(
+                "editor_action",
+                "Editor Action",
+                "Editor",
+                "Super+k",
+                Some("editor"),
+            ),
+            Self::direct_def(
+                "terminal_action",
+                "Terminal Action",
+                "Terminal",
+                "Super+k",
+                Some("terminal"),
+            ),
         ]
     }
 
@@ -198,10 +239,13 @@ fn rebind_updates_live_keymap_in_same_frame_and_persists_across_reload() {
         modifiers: Modifiers::default(),
     };
     assert_eq!(
-        keymap.direct(&rebound_combo),
+        vmux_manifest::command::DirectCommand::from((&keymap, &rebound_combo)).0,
         Some("close_pane".to_string())
     );
-    assert_eq!(keymap.chord(&old_prefix, &old_second), None);
+    assert_eq!(
+        vmux_manifest::command::ChordLookup::from((&keymap, old_prefix, old_second)).0,
+        None
+    );
 
     let state = OverridesFixture::latest_state(&app, view);
     assert_eq!(state.customized_count, 1);
@@ -226,10 +270,13 @@ fn rebind_updates_live_keymap_in_same_frame_and_persists_across_reload() {
 
     let reloaded_keymap = OverridesFixture::keymap(&mut reloaded_app);
     assert_eq!(
-        reloaded_keymap.direct(&rebound_combo),
+        vmux_manifest::command::DirectCommand::from((&reloaded_keymap, &rebound_combo)).0,
         Some("close_pane".to_string())
     );
-    assert_eq!(reloaded_keymap.chord(&old_prefix, &old_second), None);
+    assert_eq!(
+        vmux_manifest::command::ChordLookup::from((&reloaded_keymap, old_prefix, old_second)).0,
+        None
+    );
 
     let reloaded_state = OverridesFixture::latest_state(&reloaded_app, reloaded_view);
     assert_eq!(reloaded_state.customized_count, 1);
@@ -260,7 +307,10 @@ fn corrupt_overrides_file_recovers_with_backup_and_keeps_defaults() {
             ..Default::default()
         },
     };
-    assert_eq!(keymap.direct(&super_t), Some("open_in_new_tab".to_string()));
+    assert_eq!(
+        vmux_manifest::command::DirectCommand::from((&keymap, &super_t)).0,
+        Some("open_in_new_tab".to_string())
+    );
 }
 
 #[test]
@@ -434,26 +484,34 @@ fn rebind_recording_target_projects_to_snapshot_and_clears_on_commit() {
 #[test]
 fn global_hotkey_bindings_project_live_rebinds_clears_and_cross_scope_conflicts() {
     let (mut app, view) = OverridesFixture::app(None);
-    app.world_mut().spawn(
-        CommandDefinition::new(
-            "vmux.desktop.inspect_overlay.toggle",
-            "Toggle Inspect Overlay",
-            "Global",
-        )
-        .direct_when("Ctrl+Alt+F12", Some(GLOBAL_HOTKEY_SCOPE)),
-    );
-    app.world_mut().spawn(
-        CommandDefinition::new("git_refresh", "Refresh Repository", "Git > Files")
-            .direct_when("r", Some("page == git")),
-    );
-    app.world_mut().spawn(
-        CommandDefinition::new("vault_refresh", "Refresh Vault", "Vault")
-            .direct_when("r", Some("page == vault")),
-    );
-    app.world_mut().spawn(
-        CommandDefinition::new("global_launcher", "Global Launcher", "Global")
-            .direct_when("Alt+Space", Some(GLOBAL_HOTKEY_SCOPE)),
-    );
+    app.world_mut().spawn(OverridesFixture::direct_def(
+        "vmux.desktop.inspect_overlay.toggle",
+        "Toggle Inspect Overlay",
+        "Global",
+        "Ctrl+Alt+F12",
+        Some(GLOBAL_HOTKEY_SCOPE),
+    ));
+    app.world_mut().spawn(OverridesFixture::direct_def(
+        "git_refresh",
+        "Refresh Repository",
+        "Git > Files",
+        "r",
+        Some("page == git"),
+    ));
+    app.world_mut().spawn(OverridesFixture::direct_def(
+        "vault_refresh",
+        "Refresh Vault",
+        "Vault",
+        "r",
+        Some("page == vault"),
+    ));
+    app.world_mut().spawn(OverridesFixture::direct_def(
+        "global_launcher",
+        "Global Launcher",
+        "Global",
+        "Alt+Space",
+        Some(GLOBAL_HOTKEY_SCOPE),
+    ));
     app.update();
 
     let initial_globals = app

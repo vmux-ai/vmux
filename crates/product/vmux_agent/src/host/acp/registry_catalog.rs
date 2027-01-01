@@ -11,7 +11,7 @@ use vmux_ecs::{
     DomainSet, OperationBundle, OperationRetained, OperationState, OperationTarget, PipelinePlugin,
 };
 use vmux_job::WorkerTaskFailed;
-use vmux_manifest::manifest::{FeatureManifest, FeatureManifestOwner};
+use vmux_manifest::manifest::{FeatureManifest, FeatureManifestOwner, ParsedManifestSection};
 use vmux_os::installer::http::{Get, GetOutcome};
 use vmux_profile::{ActiveProfile, Paths, ProfileDirectories};
 use vmux_store::{
@@ -426,7 +426,9 @@ fn load_policy(
     mut commands: Commands,
 ) {
     for (entity, manifest) in &manifests {
-        let Ok(policies) = manifest.policies.parse::<AgentPolicies>() else {
+        let Ok(ParsedManifestSection(policies)) =
+            ParsedManifestSection::<AgentPolicies>::try_from(&manifest.policies)
+        else {
             tracing::error!("agent feature manifest contains invalid policies");
             continue;
         };

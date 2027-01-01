@@ -45,11 +45,11 @@ impl ArchiveEditorFixture {
             .add_plugins(ArchiveTestHarnessPlugin)
             .add_message::<vmux_contract::ColorSchemeChanged>()
             .insert_non_send(Browsers::default())
-            .insert_resource(vmux_job::WorkerRuntime::new(
-                vmux_job::WorkerPool::new("archive-files", 1, 1),
-                vmux_job::WorkerPool::new("archive-long", 0, 0),
-                vmux_job::WorkerPool::new("archive-process", 0, 0),
-            ))
+            .insert_resource(vmux_job::WorkerRuntime::from((
+                vmux_job::WorkerPool::from(("archive-files", 1, 1)),
+                vmux_job::WorkerPool::from(("archive-long", 0, 0)),
+                vmux_job::WorkerPool::from(("archive-process", 0, 0)),
+            )))
             .add_plugins(PageManifestPlugin::new(
                 vmux_shell::LayoutRuntimePlugin::manifest(),
             ))
@@ -297,10 +297,10 @@ impl ArchiveEditorFixture {
             .count();
         self.app
             .world_mut()
-            .write_message(vmux_command::CommandInvocation::new(
+            .write_message(vmux_command::CommandInvocation::from((
                 self.window,
                 "stack_reopen",
-            ));
+            )));
         self.app.update();
         self.app.update();
         let requests = cursor

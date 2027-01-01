@@ -301,7 +301,10 @@ fn dismiss(
         return;
     };
     input.close_revision = input.close_revision.wrapping_add(1).max(1);
-    commands.trigger(CommandBarDismiss::new(target, true));
+    commands.trigger(CommandBarDismiss {
+        webview: target,
+        restore_keyboard: true,
+    });
 }
 
 fn submit(

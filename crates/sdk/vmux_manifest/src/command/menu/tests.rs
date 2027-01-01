@@ -9,9 +9,18 @@ use vmux_i18n::Locale;
 
 use super::*;
 use crate::command::{
-    Binding, CommandDefinition, CommandInvocation, CommandRuntimePlugin, KeyCombo, KeyContext,
-    Keymap, Modifiers, ResolvedLocale, Shortcut, Source, When,
+    Binding, CommandDefinition, CommandInvocation, CommandRuntimePlugin, CommandShortcut, KeyCombo,
+    KeyContext, Keymap, Modifiers, ResolvedLocale, Shortcut, Source, When,
 };
+
+fn definition(id: &str, label: &str, group: &str) -> CommandDefinition {
+    CommandDefinition {
+        id: id.to_string(),
+        label: label.to_string(),
+        group: group.to_string(),
+        ..Default::default()
+    }
+}
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 struct ToggleBookmarkMessage;
@@ -44,9 +53,9 @@ fn section(group: &str, order: i32) -> MenuSection {
 
 #[test]
 fn when_clauses_filter_items_and_collapse_empty_sections_and_separators() {
-    let open = CommandDefinition::new("item_open", "Open", "Item");
-    let move_root = CommandDefinition::new("item_move_root", "Move to Root", "Item");
-    let remove = CommandDefinition::new("item_remove", "Remove", "Item");
+    let open = definition("item_open", "Open", "Item");
+    let move_root = definition("item_move_root", "Move to Root", "Item");
+    let remove = definition("item_remove", "Remove", "Item");
 
     let c_open = MenuContribution {
         section: section("primary", 0),
@@ -56,13 +65,13 @@ fn when_clauses_filter_items_and_collapse_empty_sections_and_separators() {
     let c_move = MenuContribution {
         section: section("move", 10),
         order: 0,
-        when: When::parse("item.nested && !item.locked"),
+        when: When::try_from("item.nested && !item.locked").ok(),
         ..contribution(MenuSurface::ContextMenu, "item", "item_move_root")
     };
     let c_remove = MenuContribution {
         section: section("danger", 20),
         order: 0,
-        when: When::parse("!item.readonly"),
+        when: When::try_from("!item.readonly").ok(),
         ..contribution(MenuSurface::ContextMenu, "item", "item_remove")
     };
 
@@ -146,8 +155,8 @@ fn when_clauses_filter_items_and_collapse_empty_sections_and_separators() {
 
 #[test]
 fn section_ordering_and_item_ordering_are_deterministic_and_deduplicate_by_specificity() {
-    let alpha = CommandDefinition::new("cmd_alpha", "Alpha", "Test");
-    let beta = CommandDefinition::new("cmd_beta", "Beta", "Test");
+    let alpha = definition("cmd_alpha", "Alpha", "Test");
+    let beta = definition("cmd_beta", "Beta", "Test");
 
     let c_beta = MenuContribution {
         section: section("second", 20),
@@ -164,7 +173,7 @@ fn section_ordering_and_item_ordering_are_deterministic_and_deduplicate_by_speci
         section: section("first", 10),
         order: 0,
         label_override: Some("Specific Alpha".to_string()),
-        when: When::parse("pane.focused"),
+        when: When::try_from("pane.focused").ok(),
         ..contribution(MenuSurface::ContextMenu, "ctx", "cmd_alpha")
     };
 
@@ -197,17 +206,22 @@ fn keymap_overrides_attach_accelerators_and_shortcut_labels_and_respect_when() {
     let mut def = CommandDefinition {
         native_menu: true,
         accelerator: Some("super+r".to_string()),
-        ..CommandDefinition::new("browser_reload", "Reload", "Browser")
-    }
-    .direct("Super+r");
+        shortcuts: vec![CommandShortcut {
+            chord: false,
+            key: "Super+r".to_string(),
+            when: None,
+            repeatable: false,
+        }],
+        ..definition("browser_reload", "Reload", "Browser")
+    };
     def.toolbar = Some(crate::command::CommandToolbar {
         icon: BuiltinIcon::Planet,
         rank: 1,
     });
-    let mut keymap = Keymap::defaults_with(slice::from_ref(&def));
-    keymap.extend(
+    let mut keymap = Keymap::from(slice::from_ref(&def));
+    keymap.extend([(
         Source::Settings,
-        [Binding {
+        Binding {
             shortcut: Shortcut::Direct(KeyCombo {
                 key: KeyCode::KeyR,
                 modifiers: Modifiers {
@@ -218,10 +232,10 @@ fn keymap_overrides_attach_accelerators_and_shortcut_labels_and_respect_when() {
                 },
             }),
             command: "browser_reload".to_string(),
-            when: When::parse("browser.focused"),
+            when: When::try_from("browser.focused").ok(),
             repeatable: false,
-        }],
-    );
+        },
+    )]);
 
     let definitions = [&def];
     let locale = Locale::from("en-US");
@@ -269,16 +283,16 @@ fn keymap_overrides_attach_accelerators_and_shortcut_labels_and_respect_when() {
 
 #[test]
 fn disabled_and_checked_flags_evaluate_from_when_clauses_and_context_overrides() {
-    let toggle = CommandDefinition::new("view_wrap", "Word Wrap", "View");
-    let save = CommandDefinition::new("file_save", "Save", "File");
+    let toggle = definition("view_wrap", "Word Wrap", "View");
+    let save = definition("file_save", "Save", "File");
 
     let c_toggle = MenuContribution {
-        checked_when: When::parse("editor.wrap"),
+        checked_when: When::try_from("editor.wrap").ok(),
         checkable: true,
         ..contribution(MenuSurface::ContextMenu, "editor", "view_wrap")
     };
     let c_save = MenuContribution {
-        disabled_when: When::parse("!editor.dirty"),
+        disabled_when: When::try_from("!editor.dirty").ok(),
         ..contribution(MenuSurface::ContextMenu, "editor", "file_save")
     };
 
@@ -334,16 +348,24 @@ fn ecs_plugin_syncs_resolved_menu_and_dispatches_enabled_command_round_trip() {
         .spawn((Name::new("Locale"), ResolvedLocale(Locale::from("en-US"))));
 
     app.world_mut().spawn((
-        CommandDefinition::new("bookmark_toggle", "Toggle Bookmark", "Bookmark").direct("Super+d"),
+        CommandDefinition {
+            shortcuts: vec![CommandShortcut {
+                chord: false,
+                key: "Super+d".to_string(),
+                when: None,
+                repeatable: false,
+            }],
+            ..definition("bookmark_toggle", "Toggle Bookmark", "Bookmark")
+        },
         crate::command::CommandMessageBinding::<ToggleBookmarkMessage>::default(),
     ));
     app.world_mut().spawn(MenuContribution {
         surface: MenuSurface::ContextMenu,
         scope: "page".to_string(),
         command_id: "bookmark_toggle".to_string(),
-        when: When::parse("page.ready"),
-        disabled_when: When::parse("page.readonly"),
-        checked_when: When::parse("page.bookmarked"),
+        when: When::try_from("page.ready").ok(),
+        disabled_when: When::try_from("page.readonly").ok(),
+        checked_when: When::try_from("page.bookmarked").ok(),
         checkable: true,
         ..Default::default()
     });

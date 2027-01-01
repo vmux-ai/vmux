@@ -154,7 +154,7 @@ fn submit_open(
                 let runtime = Arc::new(SingleWorkerRuntime::default());
                 let opened = runtime.block_on(async {
                     let canceled = async {
-                        while !cancel.is_canceled() {
+                        while !bool::from(&cancel) {
                             sleep(Duration::from_millis(10)).await;
                         }
                     };
@@ -224,7 +224,7 @@ fn submit_round_trip(
             move |cancel: CancelToken| {
                 let result = job.runtime.block_on(async {
                     let canceled = async {
-                        while !cancel.is_canceled() {
+                        while !bool::from(&cancel) {
                             sleep(Duration::from_millis(10)).await;
                         }
                     };

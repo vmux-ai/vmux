@@ -22,8 +22,17 @@ use crate::settings::{BindingConfig, BindingDef, KeyComboDef, Settings};
 struct ShortcutFixture;
 
 impl ShortcutFixture {
+    fn def(id: &str, name: &str, group: &str) -> CommandDefinition {
+        CommandDefinition {
+            id: id.into(),
+            label: name.into(),
+            group: group.into(),
+            ..Default::default()
+        }
+    }
+
     fn chord_command(id: &str, name: &str, key: &str, repeatable: bool) -> CommandDefinition {
-        let mut def = CommandDefinition::new(id, name, "Layout");
+        let mut def = Self::def(id, name, "Layout");
         def.shortcuts.push(CommandShortcut {
             chord: true,
             key: key.to_string(),
@@ -59,12 +68,12 @@ impl ShortcutFixture {
             Self::chord_command("rotate_forward", "Rotate Forward", "Ctrl+b, r", false),
             Self::chord_command("mirror_panes", "Mirror Panes", "Ctrl+b, m", false),
             Self::chord_command("close_pane", "Close Pane", "Ctrl+b, x", false),
-            CommandDefinition::new("split_v", "Split Right", "Layout"),
-            CommandDefinition::new("split_h", "Split Down", "Layout"),
-            CommandDefinition::new("toggle_pane", "Next Pane", "Layout"),
-            CommandDefinition::new("open_in_new_tab", "Open in New Tab", "Layout"),
-            CommandDefinition::new("next_tab", "Next Tab", "Layout"),
-            CommandDefinition::new("prev_tab", "Previous Tab", "Layout"),
+            Self::def("split_v", "Split Right", "Layout"),
+            Self::def("split_h", "Split Down", "Layout"),
+            Self::def("toggle_pane", "Next Pane", "Layout"),
+            Self::def("open_in_new_tab", "Open in New Tab", "Layout"),
+            Self::def("next_tab", "Next Tab", "Layout"),
+            Self::def("prev_tab", "Previous Tab", "Layout"),
         ]
     }
 

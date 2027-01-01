@@ -77,9 +77,9 @@ fn start_loads(mut repo_info: Single<&mut RepoInfoCache>, runtime: Res<Runtime>)
                 .map(|info| info.branches.clone())
         };
         let task_path = path.clone();
-        let Ok(task) = runtime.background.try_spawn(wake, move || {
+        let Ok(task) = crate::GitTask::try_from((&runtime.background, wake, move || {
             RepoInfo::try_from((task_path.as_path(), cached_branches)).ok()
-        }) else {
+        })) else {
             repo_info.store.dirty.insert(path);
             continue;
         };
@@ -111,7 +111,7 @@ fn poll_loads(mut repo_info: Single<&mut RepoInfoCache>) {
                 repo_info.store.pending.remove(&path);
                 continue;
             };
-            let Some(output) = task.poll() else {
+            let Some(output) = task.next() else {
                 continue;
             };
             completed = true;

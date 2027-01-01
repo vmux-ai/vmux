@@ -74,7 +74,7 @@ fn request(
         catalog.providers = metadata.clone();
         catalog.revision = catalog.revision.wrapping_add(1);
     }
-    let Some(lease) = store.execution.lease() else {
+    let Ok(lease) = crate::Lease::try_from(&store.execution) else {
         return;
     };
     let scan = commands
@@ -92,7 +92,12 @@ fn request(
             },
             ScanSnapshot(ToolsSnapshot {
                 loaded: true,
-                root: store.paths.root().to_string_lossy().into_owned(),
+                root: store
+                    .paths
+                    .config_dir
+                    .join("tools")
+                    .to_string_lossy()
+                    .into_owned(),
                 providers: metadata,
                 ..Default::default()
             }),
@@ -100,7 +105,7 @@ fn request(
         .id();
     for (entity, id) in &providers {
         commands.spawn((
-            Name::new(format!("Observe {}", id.0.id())),
+            Name::new(format!("Observe {}", id.0.0)),
             ChildOf(scan),
             ToolProviderTarget::new(entity),
             ScanProvider { id: id.0.clone() },

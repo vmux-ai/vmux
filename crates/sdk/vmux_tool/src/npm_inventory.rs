@@ -213,18 +213,20 @@ fn publish(
                     .and_then(Value::as_str)
                     .map(str::to_string);
                 commands.spawn((
-                    ObservedPackage::new(
-                        ObservedTool::new(
-                            id.clone(),
-                            id.clone(),
-                            version,
-                            None,
-                            "Global NPM package".into(),
-                            status,
-                            Vec::new(),
-                        ),
-                        true,
-                    ),
+                    ObservedPackage {
+                        tool: ObservedTool {
+                            id: crate::observation::Id(id.clone()),
+                            name: Name::new(id.clone()),
+                            version: crate::observation::Version(version),
+                            icon: crate::observation::Icon(None),
+                            detail: crate::observation::Detail("Global NPM package".into()),
+                            status: crate::observation::Status(status),
+                            operations: crate::observation::Operations(Vec::new()),
+                            item: crate::observation::Item,
+                        },
+                        removable: crate::observation::Removable(true),
+                        package: crate::observation::Package,
+                    },
                     ChildOf(entity),
                 ));
             }
@@ -293,10 +295,10 @@ mod tests {
     #[test]
     fn native_npm_observations_reconcile_updates_and_preserve_unobserved_declarations() {
         let directory = tempfile::tempdir().unwrap();
-        let store = crate::Store::new(directory.path(), directory.path());
+        let store = crate::Store::from((directory.path(), directory.path()));
         let mut manifest = crate::ToolsManifest::default();
-        manifest = mem::take(&mut manifest).with_package("npm", "declared", true);
-        store.paths.write_manifest(&manifest).unwrap();
+        manifest = crate::ToolsManifest::from((mem::take(&mut manifest), "npm", "declared", true));
+        <()>::try_from(crate::ManifestWrite(&store.paths, &manifest)).unwrap();
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
@@ -380,11 +382,13 @@ mod tests {
         assert_eq!(items[3].status, Status::Missing);
         assert!(items.iter().all(|item| item.managed));
         assert_eq!(snapshot.updates, 2);
-        let saved = crate::ToolsManifest::read(&store.paths.manifest_path()).unwrap();
+        let saved =
+            crate::ToolsManifest::try_from(store.paths.config_dir.join("tools.ron").as_path())
+                .unwrap();
         assert_eq!(
             saved.packages["npm"],
             ["@scope/tool", "alpha", "beta", "declared"]
         );
-        assert!(store.execution.lease().is_some());
+        assert!(crate::Lease::try_from(&store.execution).is_ok());
     }
 }

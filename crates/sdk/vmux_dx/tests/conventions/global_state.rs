@@ -66,7 +66,7 @@ fn global_state_detects_thread_local_and_mutable_statics_and_ignores_clean_and_t
 
         static RUNTIME: OnceLock<AsyncRuntime> = OnceLock::new();
 
-        static POOL: LazyLock<WorkerPool> = LazyLock::new(|| WorkerPool::new());
+        static POOL: LazyLock<WorkerPool> = LazyLock::new(|| WorkerPool::from(()));
 
         static TREE: LazyLock<RwLock<BTreeMap<u32, BTreeSet<u32>>>> =
             LazyLock::new(|| RwLock::new(BTreeMap::new()));

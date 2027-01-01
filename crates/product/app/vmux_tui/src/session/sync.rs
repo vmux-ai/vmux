@@ -140,8 +140,10 @@ fn apply_leader_key_display(
         match byte {
             b'd' => display.exit = Some(Ok(())),
             b'b' => {
-                command_invocations
-                    .write(CommandInvocation::new(Entity::PLACEHOLDER, "toggle_layout"));
+                command_invocations.write(CommandInvocation::from((
+                    Entity::PLACEHOLDER,
+                    "toggle_layout",
+                )));
                 display.full_clear = true;
             }
             b'u' => {
@@ -162,8 +164,10 @@ fn apply_leader_key_display(
                 display.full_clear = true;
             }
             b']' => {
-                command_invocations
-                    .write(CommandInvocation::new(Entity::PLACEHOLDER, "paste_buffer"));
+                command_invocations.write(CommandInvocation::from((
+                    Entity::PLACEHOLDER,
+                    "paste_buffer",
+                )));
                 display.full_clear = true;
             }
             _ => {}

@@ -2,8 +2,8 @@ use std::path::Path;
 
 pub struct BrowserCommand(String);
 
-impl BrowserCommand {
-    pub fn for_launch(binary: &Path, source: &str, anchor: vmux_api::ProcessId) -> Self {
+impl From<(&Path, &str, vmux_api::ProcessId)> for BrowserCommand {
+    fn from((binary, source, anchor): (&Path, &str, vmux_api::ProcessId)) -> Self {
         let binary = binary.to_string_lossy().replace('\'', "'\\''");
         let source = source.replace('\'', "'\\''");
         let anchor = anchor.to_string().replace('\'', "'\\''");
@@ -46,7 +46,7 @@ mod tests {
             .arg(url)
             .env(
                 "BROWSER",
-                String::from(BrowserCommand::for_launch(&binary, source, anchor)),
+                String::from(BrowserCommand::from((binary.as_path(), source, anchor))),
             )
             .env("VMUX_BROWSER_TEST_ARGS", &output)
             .status()

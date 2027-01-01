@@ -204,9 +204,13 @@ impl LegacyToolsMigration<'_> {
     const LEGACY_TOOLS_FILE: &'static str = "tools.toml";
     const LEGACY_REGISTRY_FILE: &'static str = "registry.toml";
     const MAX_LEGACY_BYTES: u64 = 2 * 1024 * 1024;
+}
 
-    pub fn migrate(&self) -> Result<(), LegacyMigrationError> {
-        Migrated::try_from((self, false)).map(|_| ())
+impl TryFrom<&LegacyToolsMigration<'_>> for Migrated {
+    type Error = LegacyMigrationError;
+
+    fn try_from(migration: &LegacyToolsMigration<'_>) -> Result<Self, Self::Error> {
+        Self::try_from((migration, false))
     }
 }
 

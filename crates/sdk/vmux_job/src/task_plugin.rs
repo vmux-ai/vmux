@@ -146,7 +146,7 @@ where
         ),
     ) -> Result<Self, Self::Error> {
         let waker = wake.map(|wake| wake.0.clone());
-        let task = runtime.try_spawn_with_cancel(lane, waker, run)?;
+        let task = WorkerTask::try_from((&runtime.0, lane, waker, run, true))?;
         let canceled = Arc::clone(&task.guard.canceled);
         let finished = Arc::clone(&task.finished);
         let capture = commands
@@ -358,7 +358,7 @@ fn cancel<Out: Component>(
         if !state_terminal && !group_canceled {
             continue;
         }
-        running.task.cancel();
+        let () = (&mut running.task).into();
         commands
             .entity(entity)
             .try_remove::<WorkerTaskRunning<Out>>();
@@ -376,7 +376,7 @@ fn collect<Out: Component>(
 ) {
     for (entity, mut running, state) in &mut tasks {
         if state.is_some_and(|s| !matches!(s, OperationState::Pending | OperationState::Running)) {
-            running.task.cancel();
+            let () = (&mut running.task).into();
             commands
                 .entity(entity)
                 .try_remove::<WorkerTaskRunning<Out>>();
@@ -385,7 +385,7 @@ fn collect<Out: Component>(
         if !bool::from(&running.task) {
             continue;
         }
-        let Some(result) = running.task.poll() else {
+        let Some(result) = running.task.next() else {
             commands.entity(running.capture).try_despawn();
             commands
                 .entity(entity)

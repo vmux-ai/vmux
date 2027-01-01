@@ -5,8 +5,8 @@ use vmux_ecs::CollectionView;
 use vmux_ecs::input::NativeKeyInput;
 use vmux_i18n::Locale;
 use vmux_manifest::command::{
-    Binding, CommandDefinition, KeyCombo, KeyContext, KeyLabel, Keymap, LocalizedCommandName,
-    Modifiers, ResolvedKey, Shortcut,
+    Binding, CommandDefinition, KeyCombo, KeyContext, KeyLabel, Keymap, KeymapConflict, KeymapView,
+    LocalizedCommandName, Modifiers, ResolvedKey, Shortcut, ShortcutResolves,
 };
 
 use super::RebindCapture;
@@ -29,7 +29,7 @@ impl From<&Keymap> for CatalogConflicts {
     fn from(keymap: &Keymap) -> Self {
         let mut unique_all = BTreeSet::new();
         let mut by_command: HashMap<String, Vec<Conflict>> = HashMap::new();
-        for conflict in keymap.conflicts() {
+        for conflict in Vec::<KeymapConflict>::from(keymap) {
             unique_all.insert((
                 conflict.command_id.clone(),
                 conflict.chord.clone(),
@@ -98,9 +98,9 @@ impl
         let mut catalog_conflicts = CatalogConflicts::from(keymap);
         let mut grouped: BTreeMap<String, BTreeMap<(String, String), Vec<BindingView>>> =
             BTreeMap::new();
-        let view = keymap.in_context(context);
+        let view = KeymapView::from((keymap, context));
         let general = locale.translate("shortcuts-general");
-        for binding in keymap.bindings() {
+        for (_, binding) in &keymap.bindings {
             let Some(label) = labels.get(binding.command.as_str()) else {
                 continue;
             };
@@ -114,7 +114,8 @@ impl
                 .entry((name, binding.command.clone()))
                 .or_default();
             let mut shortcut = BindingView::from(&binding.shortcut);
-            shortcut.resolves = view.resolves(&binding.shortcut, &binding.command);
+            shortcut.resolves =
+                ShortcutResolves::from((&view, &binding.shortcut, binding.command.as_str())).0;
             if let Some(when) = binding.when.as_ref() {
                 shortcut.contexts.push(when.to_string());
             }

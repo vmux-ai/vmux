@@ -12,8 +12,8 @@ use vmux_contract::team::{Agent, User};
 use vmux_contract::{Url, VisitCount};
 use vmux_ecs::{JsonArguments, LastVisitedAt, PageMetadata};
 use vmux_manifest::command::{
-    CommandBarOpenRequest, CommandBarVisitedUrl, CommandDefinition, CommandInvocation,
-    WriteCommandBarSnapshots,
+    CommandBarOpenRequest, CommandBarVisitedUrl, CommandCaller, CommandDefinition,
+    CommandInvocation, WriteCommandBarSnapshots,
 };
 
 use super::command_tool::{AgentInvokeCommand, CommandToolPlugin};
@@ -42,7 +42,7 @@ fn on_deep_link(
     mut command_bar: MessageWriter<CommandBarOpenRequest>,
 ) {
     if let DeepLinkIntent::RunPrompt { prompt, .. } = &trigger.0 {
-        command_bar.write(CommandBarOpenRequest::query(prompt.clone()));
+        command_bar.write(CommandBarOpenRequest::from(prompt.clone()));
     }
 }
 
@@ -140,11 +140,12 @@ fn invoke(
             )));
             continue;
         };
-        let result = if matches!(request.origin, CommandOrigin::Agent { .. }) {
-            CommandInvocation::for_agent(definition, caller, args)
+        let kind = if matches!(request.origin, CommandOrigin::Agent { .. }) {
+            CommandCaller::Agent
         } else {
-            CommandInvocation::for_user(definition, caller, args)
+            CommandCaller::User
         };
+        let result = CommandInvocation::try_from((definition, caller, args, kind));
         match result {
             Ok(invocation) => {
                 emitted_invocations.push(invocation);

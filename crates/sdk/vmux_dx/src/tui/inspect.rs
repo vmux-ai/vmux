@@ -33,7 +33,7 @@ impl TryFrom<(InspectCockpit, CancelToken)> for CockpitFacts {
     type Error = Failure;
 
     fn try_from((job, cancel): (InspectCockpit, CancelToken)) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from(15));
         }
         let canonical = job.root.canonicalize().unwrap_or_else(|_| job.root.clone());

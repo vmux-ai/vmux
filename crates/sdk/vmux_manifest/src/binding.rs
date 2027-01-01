@@ -86,7 +86,7 @@ impl<M: 'static> TryFrom<&PageBinding<M>> for &'static Page {
     type Error = BindingError;
 
     fn try_from(binding: &PageBinding<M>) -> Result<Self, Self::Error> {
-        let manifest = binding.declaration.manifest();
+        let manifest = <&FeatureManifest>::from(binding.declaration);
         let Some(selector) = binding.selector else {
             return manifest.pages.first().ok_or(BindingError::NoPages {
                 feature: type_name::<M>(),
@@ -193,8 +193,10 @@ impl TryFrom<&CommandBindingRegistration> for ValidCommandBinding {
         let Some(selector) = registration.selector else {
             return Ok(Self);
         };
-        let manifest =
-            (registration.cache)().get_or_init(|| FeatureManifest::parse(registration.source));
+        let manifest = (registration.cache)().get_or_init(|| {
+            FeatureManifest::try_from(registration.source)
+                .unwrap_or_else(|error| panic!("invalid embedded feature manifest: {error}"))
+        });
         let mut matches = 0;
         for command in &manifest.commands {
             if command.id == selector {
@@ -266,8 +268,11 @@ impl bevy_app::Plugin for BindingPlugin {
         for registration in &self.pages {
             let materialized = RegisteredPageBinding {
                 owner: (registration.owner)(),
-                manifest: (registration.cache)()
-                    .get_or_init(|| FeatureManifest::parse(registration.source)),
+                manifest: (registration.cache)().get_or_init(|| {
+                    FeatureManifest::try_from(registration.source).unwrap_or_else(|error| {
+                        panic!("invalid embedded feature manifest: {error}")
+                    })
+                }),
                 type_name: (registration.type_name)(),
                 selector: registration.selector,
                 states: registration.states,
@@ -288,8 +293,11 @@ impl bevy_app::Plugin for BindingPlugin {
         for registration in &self.commands {
             let materialized = RegisteredCommandBinding {
                 owner: (registration.owner)(),
-                manifest: (registration.cache)()
-                    .get_or_init(|| FeatureManifest::parse(registration.source)),
+                manifest: (registration.cache)().get_or_init(|| {
+                    FeatureManifest::try_from(registration.source).unwrap_or_else(|error| {
+                        panic!("invalid embedded feature manifest: {error}")
+                    })
+                }),
                 selector: registration.selector,
             };
             let already_registered = app
@@ -308,6 +316,7 @@ impl bevy_app::Plugin for BindingPlugin {
 
 #[cfg(test)]
 mod tests {
+    use std::marker::PhantomData;
     use std::ptr;
 
     use super::*;
@@ -316,29 +325,33 @@ mod tests {
     struct Ambiguous;
 
     impl Feature {
-        const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(
-            r#"(pages: [
+        const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration {
+            source: r#"(pages: [
                 (name: "main", url: "vmux://example/", title: "Example", permissions: ["Allowed"]),
                 (name: "detail", url: "vmux://example/detail", title: "Detail", permissions: ["Detail"]),
             ])"#,
-            || {
+            cache: || {
                 static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
                 &CACHE
             },
-        );
+            cli_commands: &[],
+            marker: PhantomData,
+        };
     }
 
     impl Ambiguous {
-        const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(
-            r#"(pages: [
+        const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration {
+            source: r#"(pages: [
                 (name: "main", url: "vmux://one/", title: "One"),
                 (name: "main", url: "vmux://two/", title: "Two"),
             ])"#,
-            || {
+            cache: || {
                 static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
                 &CACHE
             },
-        );
+            cli_commands: &[],
+            marker: PhantomData,
+        };
     }
 
     #[test]
@@ -350,7 +363,7 @@ mod tests {
         ValidPageBinding::try_from((&binding, &["Detail"][..])).unwrap();
         assert!(ptr::eq(
             <&'static Page>::try_from(&binding).unwrap(),
-            &Feature::MANIFEST.manifest().pages[1]
+            &<&FeatureManifest>::from(Feature::MANIFEST).pages[1]
         ));
         assert!(ValidPageBinding::try_from((&binding, &["Allowed"][..])).is_err());
         assert!(

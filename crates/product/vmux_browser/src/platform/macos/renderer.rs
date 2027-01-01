@@ -85,7 +85,7 @@ impl Default for PageRenderer {
             retired: Vec::new(),
             retirement_wake_pending: Arc::new(AtomicBool::new(false)),
             retirement_wake_task: None,
-            retirement_wake_pool: WorkerPool::new("vmux-retired-wake", 1, 8),
+            retirement_wake_pool: WorkerPool::from(("vmux-retired-wake", 1, 8)),
         }
     }
 }
@@ -123,7 +123,7 @@ fn collect_retired(
     renderer.retired.retain(|surface| surface.expires_at > now);
     let _ = renderer
         .retirement_wake_task
-        .take_if(|task| task.is_finished());
+        .take_if(|task| bool::from(&*task));
     let (Some(proxy), Some(deadline)) = (
         proxy.as_deref(),
         renderer
@@ -144,15 +144,18 @@ fn collect_retired(
     let delay = deadline.saturating_duration_since(now);
     let pending = renderer.retirement_wake_pending.clone();
     let proxy: EventLoopProxy<WinitUserEvent> = (**proxy).clone();
-    match renderer
-        .retirement_wake_pool
-        .try_spawn_with_cancel(None, move |cancel| {
+    match WorkerTask::try_from((
+        &renderer.retirement_wake_pool,
+        None,
+        move |cancel| {
             thread::sleep(delay);
             pending.store(false, Ordering::Release);
-            if !cancel.is_canceled() {
+            if !bool::from(&cancel) {
                 let _ = proxy.send_event(WinitUserEvent::WakeUp);
             }
-        }) {
+        },
+        true,
+    )) {
         Ok(task) => renderer.retirement_wake_task = Some(task),
         Err(_) => renderer
             .retirement_wake_pending

@@ -88,7 +88,7 @@ pub(crate) struct ProcessKilled(pub(crate) ());
 #[cfg(not(target_os = "windows"))]
 impl From<i32> for ProcessAlive {
     fn from(pid: i32) -> Self {
-        Self(u32::try_from(pid).is_ok_and(Signal::is_alive))
+        Self(u32::try_from(pid).is_ok_and(|pid| bool::from(Signal::from(pid))))
     }
 }
 

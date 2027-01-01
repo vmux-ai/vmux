@@ -359,7 +359,7 @@ mod tests {
     fn search_engines_are_ordered_by_most_recent_visit() {
         let mut app = App::new();
         app.add_plugins(WorkSnapshotPlugin);
-        app.world_mut().spawn(FeatureManifest::parse(
+        app.world_mut().spawn(FeatureManifest::try_from(
             r#"(
                 search_engines: [
                     (id: "google", name: "Google", hosts: ["google.com"], query_url: "https://www.google.com/search?q={query}"),
@@ -369,7 +369,7 @@ mod tests {
                     (id: "kagi", name: "Kagi", hosts: ["kagi.com"], query_url: "https://kagi.com/search?q={query}"),
                 ],
             )"#,
-        ));
+        ).unwrap());
         for (url, visited) in [
             ("https://www.google.com/search?q=old", 1000),
             ("https://kagi.com/search?q=new", 3000),

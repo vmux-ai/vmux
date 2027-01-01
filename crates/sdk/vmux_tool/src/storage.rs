@@ -7,6 +7,7 @@ use vmux_ecs::{AsyncIoTask, AsyncIoTaskPlugin, AsyncIoTaskSet, JobWake, TaskErro
 use vmux_path::BoundedFile;
 
 use crate::{Store, ToolsManifest};
+pub use io::Migrated;
 pub use legacy::{LegacyMigrationError, LegacyToolsMigration};
 pub(crate) use local_fs::IoFs;
 pub use local_fs::MAX_CONFIG_READ_BYTES;
@@ -28,7 +29,7 @@ impl Plugin for StoragePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             AsyncIoTaskPlugin::<StoreLease>::default(),
-            AsyncIoTaskPlugin::<io::Migrated>::default(),
+            AsyncIoTaskPlugin::<Migrated>::default(),
             AsyncIoTaskPlugin::<io::ManifestBytes>::default(),
             AsyncIoTaskPlugin::<io::Brewfile>::default(),
             AsyncIoTaskPlugin::<io::ManifestWritten>::default(),
@@ -83,7 +84,7 @@ struct RetainedHere;
 #[derive(QueryFilter)]
 struct Idle {
     _store_lease: Without<AsyncIoTask<StoreLease>>,
-    _migrated: Without<AsyncIoTask<io::Migrated>>,
+    _migrated: Without<AsyncIoTask<Migrated>>,
     _manifest_bytes: Without<AsyncIoTask<io::ManifestBytes>>,
     _brewfile: Without<AsyncIoTask<io::Brewfile>>,
     _manifest_written: Without<AsyncIoTask<io::ManifestWritten>>,

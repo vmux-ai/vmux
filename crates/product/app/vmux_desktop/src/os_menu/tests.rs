@@ -116,8 +116,12 @@ fn menu_bar_has_exact_curated_top_level_menus_and_excludes_feature_groups() {
         ("annotate_toggle", "Toggle Annotate Mode", "Workspace"),
         ("meta_probe", "Meta Probe", "meta"),
     ] {
-        app.world_mut()
-            .spawn(CommandDefinition::new(id, label, group));
+        app.world_mut().spawn(CommandDefinition {
+            id: id.into(),
+            label: label.into(),
+            group: group.into(),
+            ..Default::default()
+        });
     }
     app.world_mut().run_schedule(Startup);
 
@@ -300,11 +304,12 @@ fn command_menu_selection_emits_command_invocation() {
     app.world_mut().run_schedule(PreStartup);
     let command = app
         .world_mut()
-        .spawn(CommandDefinition::new(
-            "terminal_next",
-            "Next Terminal",
-            "Terminal",
-        ))
+        .spawn(CommandDefinition {
+            id: "terminal_next".into(),
+            label: "Next Terminal".into(),
+            group: "Terminal".into(),
+            ..Default::default()
+        })
         .id();
 
     app.world_mut().write_message(Selection(command));
@@ -317,7 +322,10 @@ fn command_menu_selection_emits_command_invocation() {
         .collect::<Vec<_>>();
     assert_eq!(
         invocations,
-        vec![CommandInvocation::new(Entity::PLACEHOLDER, "terminal_next")]
+        vec![CommandInvocation::from((
+            Entity::PLACEHOLDER,
+            "terminal_next"
+        ))]
     );
 }
 
@@ -327,11 +335,12 @@ fn startup_menu_bar_routes_command_events_and_wakes_job_wake() {
     let (job_wake, wakes) = JobWake::channel(16);
     app.insert_resource(job_wake);
     app.world_mut().run_schedule(PreStartup);
-    app.world_mut().spawn(CommandDefinition::new(
-        "browser_reload",
-        "Reload",
-        "Browser > Navigation",
-    ));
+    app.world_mut().spawn(CommandDefinition {
+        id: "browser_reload".into(),
+        label: "Reload".into(),
+        group: "Browser > Navigation".into(),
+        ..Default::default()
+    });
     app.world_mut().run_schedule(Startup);
     app.world_mut().run_schedule(PreUpdate);
     app.world_mut().run_schedule(PreUpdate);
@@ -344,10 +353,10 @@ fn startup_menu_bar_routes_command_events_and_wakes_job_wake() {
     let invocations = Driver(&mut app).drain_messages::<CommandInvocation>();
     assert_eq!(
         invocations,
-        vec![CommandInvocation::new(
+        vec![CommandInvocation::from((
             Entity::PLACEHOLDER,
             "browser_reload"
-        )]
+        ))]
     );
     let world = app.world_mut();
     let state = world.query::<&OsMenuState>().single(world).unwrap();

@@ -116,14 +116,14 @@ fn cancel<R: Clone + Send + Sync + 'static>(
     for (selection, request, store, provider, mut state, preparation, removal) in &mut operations {
         let valid_request = request.is_some_and(|request| {
             let key = OperationKey::from(request.0.clone());
-            key.item_id.trim() == selection.id && key.provider.id() == "acp"
+            key.item_id.trim() == selection.id && key.provider.0 == "acp"
         });
         let base_valid = store.is_some_and(|store| Entity::from(*store) == selection.store_entity)
             && provider.is_some_and(|provider| Entity::from(*provider) == selection.provider)
             && stores.get(selection.store_entity).ok() == Some(&selection.store)
             && providers
                 .get(selection.provider)
-                .is_ok_and(|provider| provider.0.id() == "acp")
+                .is_ok_and(|provider| provider.0.0 == "acp")
             && current.as_ref().map(|profile| profile.entity) == Some(selection.profile)
             && current
                 .as_ref()

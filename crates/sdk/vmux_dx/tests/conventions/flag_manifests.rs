@@ -35,7 +35,7 @@ fn workspace_flag_declarations_references_and_catalog_are_valid() {
                     continue;
                 }
             };
-            let manifest = match FeatureManifest::try_parse(&source) {
+            let manifest = match FeatureManifest::try_from(&source) {
                 Ok(manifest) => manifest,
                 Err(error) => {
                     violations.push(format!("invalid {}: {error}", manifest_path.display()));
@@ -66,7 +66,7 @@ fn workspace_flag_declarations_references_and_catalog_are_valid() {
 
 #[test]
 fn flag_manifest_audit_catches_duplicates_unknown_refs_and_cycles() {
-    let valid_a = FeatureManifest::try_parse(
+    let valid_a = FeatureManifest::try_from(
         r#"(
             name: "alpha",
             flag: Some("alpha.root"),
@@ -84,7 +84,7 @@ fn flag_manifest_audit_catches_duplicates_unknown_refs_and_cycles() {
         )"#,
     )
     .unwrap();
-    let valid_b = FeatureManifest::try_parse(
+    let valid_b = FeatureManifest::try_from(
         r#"(
             name: "beta",
             flags: [
@@ -113,7 +113,7 @@ fn flag_manifest_audit_catches_duplicates_unknown_refs_and_cycles() {
     let decoded: Vec<Declaration> = serde_json::from_str(&encoded).unwrap();
     assert_eq!(decoded, catalog);
 
-    let dup_b = FeatureManifest::try_parse(
+    let dup_b = FeatureManifest::try_from(
         r#"(
             flags: [
                 (key: "alpha.root", type: Boolean, class: Release, default: Boolean(false)),
@@ -131,7 +131,7 @@ fn flag_manifest_audit_catches_duplicates_unknown_refs_and_cycles() {
             .any(|error| error.contains("duplicate flag `alpha.root`"))
     );
 
-    let bad_refs = FeatureManifest::try_parse(
+    let bad_refs = FeatureManifest::try_from(
         r#"(
             flag: Some("missing.root"),
             flags: [
@@ -157,7 +157,7 @@ fn flag_manifest_audit_catches_duplicates_unknown_refs_and_cycles() {
         );
     }
 
-    let cycle_a = FeatureManifest::try_parse(
+    let cycle_a = FeatureManifest::try_from(
         r#"(
             flags: [
                 (key: "cycle.a", type: Boolean, class: Release, default: Boolean(true), requires: ["cycle.b"]),
@@ -165,7 +165,7 @@ fn flag_manifest_audit_catches_duplicates_unknown_refs_and_cycles() {
         )"#,
     )
     .unwrap();
-    let cycle_b = FeatureManifest::try_parse(
+    let cycle_b = FeatureManifest::try_from(
         r#"(
             flags: [
                 (key: "cycle.b", type: Boolean, class: Release, default: Boolean(true), requires: ["cycle.a"]),

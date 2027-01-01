@@ -80,8 +80,8 @@ fn accept(
     let Ok(url) = url::Url::from_file_path(&path) else {
         return;
     };
-    let mcp_config = path == store.paths.config_dir().join("mcp.ron");
-    if path != store.paths.brewfile_path() && !mcp_config {
+    let mcp_config = path == store.paths.config_dir.join("mcp.ron");
+    if path != store.paths.config_dir.join("tools/Brewfile") && !mcp_config {
         requests.write(PageOpenRequest {
             target: PageOpenTarget::NewStack,
             url: url.to_string(),
@@ -222,7 +222,7 @@ fn submit_create_empty_file(
             Lane::Short,
             move |cancel: CancelToken| {
                 let result = (|| {
-                    if cancel.is_canceled() {
+                    if bool::from(&cancel) {
                         return Err("file creation canceled".into());
                     }
                     if !job.path.is_absolute() {
@@ -230,7 +230,7 @@ fn submit_create_empty_file(
                     }
                     let parent = job.path.parent().ok_or("file path has no parent")?;
                     <()>::try_from(CreateDirectory(parent)).map_err(|error| error.to_string())?;
-                    if cancel.is_canceled() {
+                    if bool::from(&cancel) {
                         return Err("file creation canceled".into());
                     }
                     match File::try_from(NewFile(&job.path)) {
@@ -284,7 +284,7 @@ mod tests {
     fn opening_the_managed_brewfile_creates_only_missing_files_and_preserves_foreign_contents() {
         let mut fixture = Fixture::new();
         let page = fixture.page("vmux://tools/homebrew");
-        let path = fixture.store.paths.brewfile_path();
+        let path = fixture.store.paths.config_dir.join("tools/Brewfile");
         for existing in [false, true] {
             if existing {
                 fs::write(&path, b"# existing native configuration\n").unwrap();
@@ -343,7 +343,7 @@ mod tests {
         for interruption in ["page", "store"] {
             let mut fixture = Fixture::new();
             let page = fixture.page("vmux://tools/homebrew");
-            let path = fixture.store.paths.brewfile_path();
+            let path = fixture.store.paths.config_dir.join("tools/Brewfile");
             fixture.app.world_mut().trigger(UiEvent {
                 page,
                 payload: OpenRequest {
@@ -362,10 +362,10 @@ mod tests {
                     .app
                     .world_mut()
                     .entity_mut(fixture.registry)
-                    .insert(Store::new(
+                    .insert(Store::from((
                         fixture.directory.path().join("replacement"),
-                        fixture.store.paths.home(),
-                    ));
+                        fixture.store.paths.home,
+                    )));
             }
             let deadline = Instant::now() + Duration::from_secs(5);
             loop {

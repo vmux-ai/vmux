@@ -21,7 +21,7 @@ use vmux_tool::io::{
     LinkPath, LinkPathOutcome, PathReceipt, PathReceiptStatus, UnlinkPath, UnlinkPathOutcome,
 };
 use vmux_tool::storage::{ManifestOnly, ManifestReceipt, WriteOutcome, WriteSpec};
-use vmux_tool::{OperationFailed, OperationFinished};
+use vmux_tool::{OperationFailed, OperationFinished, ToolsManifest};
 
 pub(super) struct ApplyPlugin;
 
@@ -402,7 +402,7 @@ fn save(
         }
         let mut desired = before.0.clone();
         for name in &names.0 {
-            desired = mem::take(&mut desired).with_dotfile_package(name, enable);
+            desired = ToolsManifest::from((mem::take(&mut desired), name.as_str(), enable));
         }
         commands.entity(entity).insert((
             Saving,

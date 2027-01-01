@@ -388,7 +388,7 @@ fn palette_key_commands_update_host_selection_and_menu_state() {
     app.update();
     app.world_mut()
         .resource_mut::<Messages<CommandInvocation>>()
-        .write(CommandInvocation::new(page, "command_bar_next"));
+        .write(CommandInvocation::from((page, "command_bar_next")));
     app.update();
 
     let input = app.world().get::<PaletteDraftInput>(page).unwrap();
@@ -420,7 +420,7 @@ fn palette_key_commands_update_host_selection_and_menu_state() {
         .insert((AgentMenuOpen, PaletteMenuCursor(0)));
     app.world_mut()
         .resource_mut::<Messages<CommandInvocation>>()
-        .write(CommandInvocation::new(page, "command_bar_menu_next"));
+        .write(CommandInvocation::from((page, "command_bar_menu_next")));
     app.update();
 
     assert!(app.world().get::<AgentMenuOpen>(page).is_some());

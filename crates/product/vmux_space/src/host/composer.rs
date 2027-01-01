@@ -281,40 +281,37 @@ fn chat_branches_request(
     ));
     let root = PathBuf::from(&project);
     let wake = wake.as_deref().map(|wake| wake.0.clone());
-    let Some(task) = runtime
-        .interactive
-        .try_spawn(wake, move || {
-            let Ok(checkout) = CheckoutInfo::try_from(root.as_path()) else {
-                return Vec::new();
-            };
-            let Ok(holders) = Vec::<BranchHolder>::try_from(&checkout) else {
-                return Vec::new();
-            };
-            let mut branches = Vec::with_capacity(holders.len());
-            for holder in holders {
-                let checkout = holder
-                    .checkout
-                    .as_deref()
-                    .map(|path| path.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                let label = holder
-                    .checkout
-                    .as_deref()
-                    .and_then(Path::file_name)
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                branches.push(ChatBranch {
-                    branch: holder.branch,
-                    checkout,
-                    label,
-                    insertions: holder.change.insertions,
-                    deletions: holder.change.deletions,
-                });
-            }
-            branches
-        })
-        .ok()
-    else {
+    let Some(task) = GitTask::try_from((&runtime.interactive, wake, move || {
+        let Ok(checkout) = CheckoutInfo::try_from(root.as_path()) else {
+            return Vec::new();
+        };
+        let Ok(holders) = Vec::<BranchHolder>::try_from(&checkout) else {
+            return Vec::new();
+        };
+        let mut branches = Vec::with_capacity(holders.len());
+        for holder in holders {
+            let checkout = holder
+                .checkout
+                .as_deref()
+                .map(|path| path.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let label = holder
+                .checkout
+                .as_deref()
+                .and_then(Path::file_name)
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            branches.push(ChatBranch {
+                branch: holder.branch,
+                checkout,
+                label,
+                insertions: holder.change.insertions,
+                deletions: holder.change.deletions,
+            });
+        }
+        branches
+    }))
+    .ok() else {
         if projection.0.request_id == request_id && projection.0.project == project {
             projection.0.branches.clear();
             projection.0.loading = false;
@@ -340,7 +337,7 @@ fn drain_branch_reads(
     mut commands: Commands,
 ) {
     for (entity, mut read) in &mut reads {
-        let Some(branches) = read.task.poll() else {
+        let Some(branches) = read.task.next() else {
             continue;
         };
         commands.entity(entity).despawn();

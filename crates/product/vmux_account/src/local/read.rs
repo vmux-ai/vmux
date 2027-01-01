@@ -38,7 +38,7 @@ impl TryFrom<(&Path, &CancelToken)> for Loaded {
     type Error = String;
 
     fn try_from((data, cancel): (&Path, &CancelToken)) -> Result<Self, Self::Error> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err("account IO canceled".into());
         }
         let storage = LocalAccountStorage(data, cancel);
@@ -60,7 +60,7 @@ impl TryFrom<(&Path, &CancelToken)> for Loaded {
         let mut records = Vec::new();
         let mut bytes = 0usize;
         while let Some(row) = rows.next().map_err(|error| error.to_string())? {
-            if cancel.is_canceled() {
+            if bool::from(&cancel) {
                 return Err("account IO canceled".into());
             }
             let value: String = row.get(0).map_err(|error| error.to_string())?;

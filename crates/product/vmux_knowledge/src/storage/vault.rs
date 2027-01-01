@@ -4,7 +4,7 @@ use std::fs;
 use std::io;
 use std::path::{Component as PathComponent, Path, PathBuf};
 #[cfg(feature = "host")]
-use vmux_git::worktree::CheckoutInfo;
+use vmux_git::worktree::{CheckoutInfo, InitCheckout, InitialSnapshot};
 
 pub use super::memories::MemoriesDir;
 use crate::outline::{NotePatcher, PatchApplyFn};
@@ -75,11 +75,10 @@ impl TryFrom<VaultIo<'_>> for EnsuredVaultRepository {
 
     fn try_from(io: VaultIo<'_>) -> Result<Self, Self::Error> {
         if fs::metadata(io.0.join(".git")).is_err() {
-            CheckoutInfo::initialize(io.0).map_err(|error| error.0)?;
+            CheckoutInfo::try_from(InitCheckout(io.0)).map_err(|error| error.0)?;
         }
-        CheckoutInfo::try_from(io.0)
-            .map_err(|error| error.0)?
-            .ensure_initial_snapshot("Initialize Knowledge vault")
+        let checkout = CheckoutInfo::try_from(io.0).map_err(|error| error.0)?;
+        <()>::try_from(InitialSnapshot(&checkout, "Initialize Knowledge vault"))
             .map_err(|error| error.0)?;
         Ok(Self)
     }

@@ -78,7 +78,9 @@ fn execute_homebrew_import(
         .try_remove::<PendingHomebrewImport>()
         .try_insert((
             WaitingBrewfile,
-            ImportBrewfile::new(request.0.clone()),
+            ImportBrewfile {
+                path: request.0.clone(),
+            },
             ToolStoreTarget::new(store),
         ));
 }
@@ -98,7 +100,9 @@ fn execute_npm_import(
         .try_remove::<PendingNpmImport>()
         .try_insert((
             WaitingNpm,
-            ImportNpmManifest::new(request.0.clone()),
+            ImportNpmManifest {
+                path: request.0.clone(),
+            },
             ToolStoreTarget::new(store),
         ));
 }

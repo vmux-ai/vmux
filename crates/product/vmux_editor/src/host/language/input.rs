@@ -146,10 +146,10 @@ fn open_command_palette(
     trigger: On<UiEvent<FileEditorCommandPaletteRequest>>,
     mut command_invocations: MessageWriter<CommandInvocation>,
 ) {
-    command_invocations.write(CommandInvocation::new(
+    command_invocations.write(CommandInvocation::from((
         trigger.event().page,
         "command_bar_open",
-    ));
+    )));
 }
 
 fn request_code_action(trigger: On<UiEvent<FileEditorCodeActionRequest>>, mut commands: Commands) {

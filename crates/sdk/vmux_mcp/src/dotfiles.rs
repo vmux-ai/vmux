@@ -1,9 +1,11 @@
+use std::any::TypeId;
 use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::{Added, Commands, Component as EcsComponent, Entity, Query, With, Without};
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use serde::{Deserialize, Serialize};
+use vmux_manifest::manifest::FeatureId;
 #[cfg(feature = "host")]
 use vmux_tool::observation::Handler;
 use vmux_tool::state::{
@@ -60,7 +62,13 @@ impl Plugin for DotfileToolPlugin {
 
 fn spawn_provider(mut commands: Commands) {
     let provider = commands
-        .spawn((ProviderBinding::new::<crate::Feature>(1), DotfileProvider))
+        .spawn((
+            ProviderBinding {
+                feature: FeatureId(TypeId::of::<crate::Feature>()),
+                index: 1,
+            },
+            DotfileProvider,
+        ))
         .id();
     #[cfg(feature = "host")]
     commands.entity(provider).insert(Handler);

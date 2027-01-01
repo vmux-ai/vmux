@@ -58,13 +58,7 @@ struct PendingDirectoryLoad {
 #[derive(Component)]
 struct DirectoryLoadTask {
     revision: u64,
-    task: GitTask<DirectoryLoadOutput>,
-}
-
-struct DirectoryLoadOutput {
-    listing: DirectoryListing,
-    selected: usize,
-    preview: Option<DirectoryListing>,
+    task: GitTask<(DirectoryListing, usize, Option<DirectoryListing>)>,
 }
 
 #[derive(Component, Clone)]
@@ -147,31 +141,24 @@ fn start_loads(
     for (entity, pending) in &pending {
         let request = pending.clone();
         let revision = request.revision;
-        let Some(task) = runtime
-            .interactive
-            .try_spawn(wake.clone(), move || {
-                let listing = DirectoryListing::from(request.path.as_path());
-                let entries: Vec<_> = listing
-                    .entries
-                    .iter()
-                    .filter(|entry| request.show_hidden || !entry.name.starts_with('.'))
-                    .collect();
-                let selected = entries
-                    .iter()
-                    .position(|entry| entry.path == request.came_from)
-                    .unwrap_or(0);
-                let preview = entries
-                    .get(selected)
-                    .filter(|entry| entry.is_dir)
-                    .map(|entry| DirectoryListing::from(Path::new(&entry.path)));
-                DirectoryLoadOutput {
-                    listing,
-                    selected,
-                    preview,
-                }
-            })
-            .ok()
-        else {
+        let Some(task) = GitTask::try_from((&runtime.interactive, wake.clone(), move || {
+            let listing = DirectoryListing::from(request.path.as_path());
+            let entries: Vec<_> = listing
+                .entries
+                .iter()
+                .filter(|entry| request.show_hidden || !entry.name.starts_with('.'))
+                .collect();
+            let selected = entries
+                .iter()
+                .position(|entry| entry.path == request.came_from)
+                .unwrap_or(0);
+            let preview = entries
+                .get(selected)
+                .filter(|entry| entry.is_dir)
+                .map(|entry| DirectoryListing::from(Path::new(&entry.path)));
+            (listing, selected, preview)
+        }))
+        .ok() else {
             continue;
         };
         commands
@@ -190,11 +177,11 @@ fn poll_loads(
 ) {
     let routes = routes.iter().next().copied().unwrap_or_default();
     for (entity, mut task, mut navigation) in &mut tasks {
-        let Some(output) = task.task.poll() else {
+        let Some(output) = task.task.next() else {
             continue;
         };
         commands.entity(entity).remove::<DirectoryLoadTask>();
-        let Ok(output) = output else {
+        let Ok((listing, selected, preview)) = output else {
             if let Ok((mut state, _)) = states.get_mut(entity) {
                 state.snapshot.repository = None;
                 state.snapshot.loading = false;
@@ -205,13 +192,12 @@ fn poll_loads(
         if navigation.load_revision != task.revision {
             continue;
         }
-        let listing = output.listing;
         if let Ok((mut state, mut load_revision)) = states.get_mut(entity) {
             let _ =
                 DirectoryStarted::from((&mut *state, &mut *load_revision, listing.path.as_path()));
         }
-        navigation.selected = output.selected;
-        navigation.preview = output.preview;
+        navigation.selected = selected;
+        navigation.preview = preview;
         if let Ok(mut page) = pages.get_mut(entity)
             && crate::RouteMatch::from((routes, page.url.as_str())).0
         {
@@ -254,11 +240,10 @@ fn start_previews(
     for (entity, pending) in &pending {
         let path = pending.path.clone();
         let revision = pending.revision;
-        let Some(task) = runtime
-            .interactive
-            .try_spawn(wake.clone(), move || DirectoryListing::from(path.as_path()))
-            .ok()
-        else {
+        let Some(task) = GitTask::try_from((&runtime.interactive, wake.clone(), move || {
+            DirectoryListing::from(path.as_path())
+        }))
+        .ok() else {
             continue;
         };
         commands
@@ -277,7 +262,7 @@ fn poll_previews(
     mut commands: Commands,
 ) {
     for (entity, mut task, mut navigation) in &mut tasks {
-        let Some(output) = task.task.poll() else {
+        let Some(output) = task.task.next() else {
             continue;
         };
         commands.entity(entity).remove::<DirectoryPreviewTask>();

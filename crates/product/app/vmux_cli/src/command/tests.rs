@@ -19,9 +19,10 @@ impl Parsed {
     fn new(arguments: &[&str]) -> Self {
         let mut app = App::new();
         app.add_plugins(CliRuntimePlugin);
-        app.world_mut().spawn(FeatureManifest::parse(include_str!(
-            "../../../../../sdk/vmux_dx/src/vmux.ron"
-        )));
+        app.world_mut().spawn(
+            FeatureManifest::try_from(include_str!("../../../../../sdk/vmux_dx/src/vmux.ron"))
+                .unwrap(),
+        );
         let entity = app
             .world_mut()
             .spawn(CliArguments(arguments.iter().map(OsString::from).collect()))
@@ -230,7 +231,7 @@ fn post_mortem_capture_defers_app_exit_until_ecs_schedules_complete() {
 #[test]
 fn missing_mandatory_flags_prompt_interactively_and_fail_without_prompter() {
     let dx_manifest =
-        FeatureManifest::parse(include_str!("../../../../../sdk/vmux_dx/src/vmux.ron"));
+        FeatureManifest::try_from(include_str!("../../../../../sdk/vmux_dx/src/vmux.ron")).unwrap();
     let catalog = CliCatalog {
         default: "dx.help".into(),
         commands: dx_manifest.cli.unwrap().commands,
@@ -280,7 +281,8 @@ fn missing_mandatory_flags_prompt_interactively_and_fail_without_prompter() {
 
 #[test]
 fn terminal_send_parses_trailing_options_and_double_dash_literals() {
-    let manifest = FeatureManifest::parse(include_str!("../../../../vmux_terminal/src/vmux.ron"));
+    let manifest =
+        FeatureManifest::try_from(include_str!("../../../../vmux_terminal/src/vmux.ron")).unwrap();
     let catalog = CliCatalog {
         default: "dx.help".into(),
         commands: manifest.cli.unwrap().commands,

@@ -64,7 +64,7 @@ mod tests {
         let manifest = super::ProjectsPage::manifest();
         assert_eq!(manifest.url, "vmux://projects/");
         assert!(manifest.owns_subtree);
-        let feature = FeatureManifest::parse(crate::Feature::MANIFEST.source);
+        let feature = FeatureManifest::try_from(crate::Feature::MANIFEST.source).unwrap();
         let page = feature
             .pages
             .iter()

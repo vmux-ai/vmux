@@ -76,7 +76,8 @@ impl RemoteFixture {
         let mut app = App::new();
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), AcpServicePlugin));
         let (wake, wake_rx) = mpsc::unbounded_channel();
-        let (processes, _process_runtime) = Runtime::new(wake.clone());
+        let _process_runtime = vmux_process::RuntimeBundle::from(wake.clone());
+        let processes = _process_runtime.handle.0.clone();
         let waker = Waker::from(AcpWake(wake.clone()));
         let (sessions, receivers) = AcpSessions::open_with_waker(waker.clone());
         let native = (
@@ -208,7 +209,8 @@ impl RemoteFixture {
     fn session(&mut self) {
         let (stream, _stream_rx) = broadcast::channel(4);
         let (wake, _wake_rx) = mpsc::unbounded_channel();
-        let (processes, _process_runtime) = Runtime::new(wake);
+        let _process_runtime = vmux_process::RuntimeBundle::from(wake);
+        let processes = _process_runtime.handle.0.clone();
         let shared = Arc::new(AcpShared::new(
             "remote-session".into(),
             PathBuf::from("/tmp"),
@@ -509,7 +511,8 @@ fn subscriptions_receive_no_empty_snapshot_while_history_is_replaying() {
     let mut app = App::new();
     app.add_plugins(AcpServicePlugin);
     let (wake, _wake_rx) = mpsc::unbounded_channel();
-    let (processes, _process_runtime) = Runtime::new(wake.clone());
+    let _process_runtime = vmux_process::RuntimeBundle::from(wake.clone());
+    let processes = _process_runtime.handle.0.clone();
     let waker = Waker::from(AcpWake(wake));
     let (_sessions, receivers) = AcpSessions::open_with_waker(waker.clone());
     app.world_mut().spawn((
@@ -571,7 +574,8 @@ fn accepted_user_input_is_projected_before_agent_startup() {
     let (prompt_tx, mut prompt_rx) = mpsc::unbounded_channel();
     let (stream_tx, mut stream_rx) = broadcast::channel(4);
     let (wake, _wake_rx) = mpsc::unbounded_channel();
-    let (processes, _process_runtime) = Runtime::new(wake);
+    let _process_runtime = vmux_process::RuntimeBundle::from(wake);
+    let processes = _process_runtime.handle.0.clone();
     let shared = Arc::new(AcpShared::new(
         "s1".into(),
         PathBuf::from("/tmp"),

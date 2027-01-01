@@ -39,7 +39,7 @@ impl From<&Path> for LiveInspectSockets {
             else {
                 continue;
             };
-            if !Signal::is_alive(pid) {
+            if !bool::from(Signal::from(pid)) {
                 let _ = fs::remove_file(&path);
                 continue;
             }

@@ -40,7 +40,7 @@ impl TryFrom<(Hash, CancelToken)> for Payload<String> {
         let mut hash = Sha256::new();
         let mut bytes = [0; 65536];
         loop {
-            if cancel.is_canceled() {
+            if bool::from(&cancel) {
                 return Err(Failure::from("Package hashing canceled"));
             }
             let count = file
@@ -75,7 +75,7 @@ impl TryFrom<(Copy, CancelToken)> for Payload<()> {
     type Error = Failure;
 
     fn try_from((job, cancel): (Copy, CancelToken)) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Package copy canceled"));
         }
         let parent = job
@@ -111,7 +111,7 @@ impl TryFrom<(Copy, CancelToken)> for Payload<()> {
         let mut bytes = [0; 65536];
         let mut size = 0u64;
         loop {
-            if cancel.is_canceled() {
+            if bool::from(&cancel) {
                 return Err(Failure::from("Package copy canceled"));
             }
             let count = source
@@ -134,7 +134,7 @@ impl TryFrom<(Copy, CancelToken)> for Payload<()> {
         destination
             .sync_all()
             .map_err(|error| Failure::from(error.to_string()))?;
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Package copy canceled"));
         }
         fs::rename(staging, job.destination).map_err(|error| Failure::from(error.to_string()))?;
@@ -154,7 +154,7 @@ impl TryFrom<(Write, CancelToken)> for Payload<()> {
     type Error = Failure;
 
     fn try_from((job, cancel): (Write, CancelToken)) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Package write canceled"));
         }
         if job.path.parent().is_none() {
@@ -247,7 +247,7 @@ mod tests {
                                 source,
                                 destination,
                             },
-                            CancelToken::none(),
+                            CancelToken::default(),
                         ))
                         .is_err(),
                     )
@@ -276,7 +276,7 @@ mod tests {
                 source,
                 destination: destination.clone(),
             },
-            CancelToken::none(),
+            CancelToken::default(),
         ))
         .unwrap();
         assert_eq!(fs::read(&destination).unwrap(), b"executable");

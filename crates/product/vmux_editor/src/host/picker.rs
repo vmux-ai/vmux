@@ -98,6 +98,14 @@ impl From<EditorPicks<'_>> for CommandBarOpenRequest {
             String::new()
         };
         let is_goto = picker.as_str() == EditorPicker::GOTO_LINE;
-        CommandBarOpenRequest::picker_with(picker, rows, label, placeholder, is_goto, false)
+        CommandBarOpenRequest {
+            picker: Some(picker),
+            picks: rows,
+            picker_label: label,
+            picker_placeholder: placeholder,
+            picker_typed: is_goto,
+            keep_open: true,
+            ..Default::default()
+        }
     }
 }

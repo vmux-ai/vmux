@@ -10,7 +10,7 @@ use tokio::task;
 use vmux_api::{JsonSchema, JsonSchemaType};
 use vmux_ecs::AsyncRuntime;
 use vmux_ecs::cli::CliWake;
-use vmux_manifest::manifest::ToolDisclosure;
+use vmux_manifest::manifest::{FeatureManifest, ToolDisclosure};
 use vmux_tool::{AsyncToolExecution, Catalog, CatalogQuery, Definition};
 
 use crate::ExternalListOutcome;
@@ -102,9 +102,9 @@ impl From<DisclosureCatalog<'_>> for MetaTools {
             let list = groups.into_iter().collect::<Vec<_>>().join(", ");
             format!("Optional tool group filter (e.g. {list}).")
         });
+        let manifest: &'static FeatureManifest = crate::Feature::MANIFEST.into();
         Self(
-            crate::Feature::MANIFEST
-                .manifest()
+            manifest
                 .tools
                 .iter()
                 .filter(|tool| tool.group.as_deref() == Some("meta"))

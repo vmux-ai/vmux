@@ -1,7 +1,7 @@
 use bevy_ecs::prelude::Component;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use vmux_manifest::manifest::FeatureManifest;
+use vmux_manifest::manifest::{FeatureManifest, ParsedManifestSection};
 
 #[derive(Deserialize)]
 struct BrowserFeaturePolicy {
@@ -44,10 +44,10 @@ impl TryFrom<&FeatureManifest> for CapabilityMatrix {
     type Error = Option<String>;
 
     fn try_from(manifest: &FeatureManifest) -> Result<Self, Self::Error> {
-        let Some(policy) = manifest
-            .policy
-            .parse::<BrowserFeaturePolicy>()
-            .map_err(|error| Some(error.to_string()))?
+        let Some(policy) =
+            ParsedManifestSection::<BrowserFeaturePolicy>::try_from(&manifest.policy)
+                .map_err(|error| Some(error.to_string()))?
+                .0
         else {
             return Err(None);
         };
@@ -84,7 +84,8 @@ impl TryFrom<&FeatureManifest> for CapabilityMatrix {
 #[cfg(test)]
 impl CapabilityMatrix {
     pub fn embedded() -> Result<Self, String> {
-        Self::try_from(crate::Feature::MANIFEST.manifest()).map_err(|error| {
+        let manifest: &'static FeatureManifest = crate::Feature::MANIFEST.into();
+        Self::try_from(manifest).map_err(|error| {
             error.unwrap_or_else(|| "browser feature manifest has no extension policy".to_string())
         })
     }
@@ -151,7 +152,7 @@ mod tests {
 
     #[test]
     fn advertised_entries_require_scenarios() {
-        let manifest = FeatureManifest::parse(
+        let manifest = FeatureManifest::try_from(
             r#"(
                 name: "test",
                 policy: Some((
@@ -171,7 +172,8 @@ mod tests {
                     ),
                 )),
             )"#,
-        );
+        )
+        .unwrap();
         assert_eq!(
             CapabilityMatrix::try_from(&manifest).unwrap_err(),
             Some("runtime.sendMessage on macos is Native without a scenario".to_string())

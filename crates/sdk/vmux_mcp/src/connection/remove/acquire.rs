@@ -8,8 +8,8 @@ use super::super::auth::{Credentials, Source};
 use super::super::{CatalogServerRule, McpCatalogServer};
 use super::{ActiveIdle, Credential, CredentialLease, Failure, Manifest, Phase, PhaseState, Stage};
 use crate::mcp_config::{McpConfigLoaded, McpConfigStore};
-use vmux_tool::Store;
 use vmux_tool::storage::StoreLease;
+use vmux_tool::{LeaseAcquire, Store};
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum AcquirePhase {
@@ -73,7 +73,7 @@ fn store_lock(
                 .entity(entity)
                 .insert(AsyncIoTask::spawn(async move {
                     Ok::<_, String>(StoreLease {
-                        _lease: store.execution.lease_async().await,
+                        _lease: LeaseAcquire::from(&store.execution).await,
                     })
                 }));
         }
@@ -145,7 +145,7 @@ fn read_manifest(
                 PhaseState(Phase::Credential),
             ));
         } else {
-            let config_dir = store.paths.config_dir().to_path_buf();
+            let config_dir = store.paths.config_dir.to_path_buf();
             commands
                 .entity(entity)
                 .insert(AsyncIoTask::spawn(async move {

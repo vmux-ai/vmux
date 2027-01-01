@@ -8,8 +8,8 @@ use vmux_ecs::{
     JobWake, OperationBundle, OperationRetained, OperationState, OperationTarget, PageMetadata,
     UiEvent,
 };
-use vmux_git::worktree::CheckoutInfo;
-use vmux_git::{RepositorySource, Runtime};
+use vmux_git::worktree::{CheckoutInfo, WorktreeRegistration};
+use vmux_git::{GitTask, RepositorySource, Runtime};
 
 use super::BranchPhase;
 use super::bridge::{
@@ -48,8 +48,8 @@ fn poll_task<T: Component>(
     mut commands: Commands,
 ) {
     for (entity, mut task, retired) in &mut tasks {
-        let finished = task.0.is_finished();
-        if let Some(outcome) = task.0.poll() {
+        let finished = bool::from(&task.0);
+        if let Some(outcome) = task.0.next() {
             commands.entity(entity).remove::<BranchTask<T>>();
             if retired {
                 continue;
@@ -131,13 +131,13 @@ fn cancel_retired(
         return;
     };
     if let Some(mut task) = discovery {
-        task.0.cancel();
+        let () = (&mut task.0).into();
     }
     if let Some(mut task) = refs {
-        task.0.cancel();
+        let () = (&mut task.0).into();
     }
     if let Some(mut task) = registrations {
-        task.0.cancel();
+        let () = (&mut task.0).into();
     }
 }
 
@@ -246,11 +246,11 @@ fn read_refs(
     let waker = wake.as_deref().map(|wake| wake.0.clone());
     for (entity, discovered) in &reads {
         let checkout = discovered.checkout.clone();
-        let Ok(task) = runtime.background.try_spawn(waker.clone(), move || {
+        let Ok(task) = GitTask::try_from((&runtime.background, waker.clone(), move || {
             Vec::<String>::try_from(&checkout)
                 .map(RefsOutput)
                 .map_err(|error| error.0)
-        }) else {
+        })) else {
             continue;
         };
         commands.entity(entity).insert(BranchTask(task));
@@ -275,12 +275,11 @@ fn read_registrations(
     let waker = wake.as_deref().map(|wake| wake.0.clone());
     for (entity, discovered) in &reads {
         let checkout = discovered.checkout.clone();
-        let Ok(task) = runtime.background.try_spawn(waker.clone(), move || {
-            checkout
-                .worktree_registrations()
+        let Ok(task) = GitTask::try_from((&runtime.background, waker.clone(), move || {
+            Vec::<WorktreeRegistration>::try_from(&checkout)
                 .map(RegistrationsOutput)
                 .map_err(|error| error.0)
-        }) else {
+        })) else {
             continue;
         };
         commands.entity(entity).insert(BranchTask(task));
@@ -352,7 +351,7 @@ fn start(
         let source = request.source.clone();
         let path = source.as_ref().to_path_buf();
         let started = Instant::now();
-        let Ok(task) = runtime.background.try_spawn(waker.clone(), move || {
+        let Ok(task) = GitTask::try_from((&runtime.background, waker.clone(), move || {
             CheckoutInfo::try_from(path.as_path())
                 .map(|checkout| {
                     let observed = RepositorySource::from(checkout.root.as_path());
@@ -362,7 +361,7 @@ fn start(
                     }
                 })
                 .map_err(|error| error.0)
-        }) else {
+        })) else {
             continue;
         };
         let read = commands

@@ -187,8 +187,12 @@ fn workspace(
             if !keeps_managed {
                 entity.remove::<TabWorktree>().remove::<TabWorktreeReady>();
             } else if let Some(metadata) = managed
-                && let Ok(ready) =
-                    TabWorktreeReady::new(&cwd, &workspace_project_dir, metadata, &checkout)
+                && let Ok(ready) = TabWorktreeReady::try_from((
+                    cwd.as_path(),
+                    workspace_project_dir.as_str(),
+                    metadata,
+                    &checkout,
+                ))
             {
                 entity.insert(ready);
             } else {

@@ -194,7 +194,7 @@ fn publish(
 mod projection_tests {
     use rkyv::rancor::Error as RkyvError;
     use vmux_api::{BinEvent, UiState as UiStateContract, UiStateFrame};
-    use vmux_manifest::manifest::FeatureManifest;
+    use vmux_manifest::manifest::{FeatureManifest, ParsedManifestSection};
 
     use super::*;
     use crate::schema::{FieldSpec, SectionSpec, WidgetKind};
@@ -238,11 +238,10 @@ mod projection_tests {
             },
             AppearanceSettings::default(),
         ));
-        let feature = FeatureManifest::parse(include_str!("../vmux.ron"));
-        let settings = feature
-            .settings
-            .parse::<SettingsManifest>()
+        let feature = FeatureManifest::try_from(include_str!("../vmux.ron")).unwrap();
+        let settings = ParsedManifestSection::<SettingsManifest>::try_from(&feature.settings)
             .unwrap()
+            .0
             .expect("settings manifest");
         app.world_mut().spawn((feature, settings));
         app.world_mut().spawn((
@@ -312,11 +311,10 @@ mod projection_tests {
             .spawn((SettingsDocument::default(), AppearanceSettings::default()));
         let page = app.world_mut().spawn(Settings).id();
         for source in manifests {
-            let feature = FeatureManifest::parse(source);
-            let settings = feature
-                .settings
-                .parse::<SettingsManifest>()
+            let feature = FeatureManifest::try_from(source).unwrap();
+            let settings = ParsedManifestSection::<SettingsManifest>::try_from(&feature.settings)
                 .unwrap()
+                .0
                 .expect("settings manifest");
             app.world_mut().spawn((feature, settings));
         }

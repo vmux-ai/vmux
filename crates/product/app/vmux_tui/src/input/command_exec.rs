@@ -192,7 +192,7 @@ impl PromptExecContext<'_, '_> {
             }
             TuiPromptCommand::RespawnPane { kill } => {
                 RespawnCheck::try_from((projection, &self.exited_terminals, kill))?;
-                cmds.write(CommandInvocation::new(Entity::PLACEHOLDER, "respawn_pane"));
+                cmds.write((Entity::PLACEHOLDER, "respawn_pane").into());
                 Ok(None)
             }
             TuiPromptCommand::SynchronizePanes { state } => {
@@ -201,10 +201,7 @@ impl PromptExecContext<'_, '_> {
                     .is_some_and(|t| self.synced.get(t).unwrap_or(false));
                 let next = state.unwrap_or(!cur);
                 if next != cur {
-                    cmds.write(CommandInvocation::new(
-                        Entity::PLACEHOLDER,
-                        "synchronize_panes",
-                    ));
+                    cmds.write((Entity::PLACEHOLDER, "synchronize_panes").into());
                 }
                 Ok(Some(format!(
                     "synchronize-panes: {}",

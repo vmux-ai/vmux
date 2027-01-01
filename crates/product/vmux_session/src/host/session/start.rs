@@ -401,5 +401,8 @@ fn submit_from_command_bar(
         }
         opened = true;
     }
-    commands.trigger(CommandBarDismiss::new(webview, !opened));
+    commands.trigger(CommandBarDismiss {
+        webview,
+        restore_keyboard: !opened,
+    });
 }

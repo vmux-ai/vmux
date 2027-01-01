@@ -91,25 +91,26 @@ fn replacement_owner_waits_for_started_old_io_before_reading_its_snapshot() {
     let directory = TempDir::new("vmux-ed-fold-replace").unwrap();
     let path = directory.path().canonicalize().unwrap().join("folds.ron");
     let mut host = HostFixture::new(&path);
-    host.app.insert_resource(WorkerRuntime::new(
-        WorkerPool::new("fold-replacement", 1, 1),
-        WorkerPool::new("fold-long", 0, 0),
-        WorkerPool::new("fold-process", 0, 0),
-    ));
+    host.app.insert_resource(WorkerRuntime::from((
+        WorkerPool::from(("fold-replacement", 1, 1)),
+        WorkerPool::from(("fold-long", 0, 0)),
+        WorkerPool::from(("fold-process", 0, 0)),
+    )));
     host.app.update();
     host.awakened_frame();
     let ticket = host.app.world().get::<Scope>(host.root).unwrap().0.clone();
     let (started, running) = mpsc::sync_channel(1);
     let (release, blocked) = mpsc::sync_channel(1);
-    let blocker = host
-        .app
-        .world()
-        .resource::<WorkerRuntime>()
-        .try_spawn(Lane::Short, None, move || {
+    let blocker = vmux_job::WorkerTask::try_from((
+        &host.app.world().resource::<WorkerRuntime>().0,
+        Lane::Short,
+        None,
+        move || {
             started.send(()).unwrap();
             blocked.recv_timeout(Duration::from_secs(5)).unwrap();
-        })
-        .unwrap();
+        },
+    ))
+    .unwrap();
     running.recv_timeout(Duration::from_secs(5)).unwrap();
     host.app.world_mut().write_message(UpdateRequest {
         ticket,
@@ -148,21 +149,20 @@ fn saturated_native_queue_wakes_and_retries_pending_load() {
     let directory = TempDir::new("vmux-ed-fold-queue").unwrap();
     let path = directory.path().canonicalize().unwrap().join("folds.ron");
     fs::write(&path, r#"(files:{"/files/shared.rs":[23]})"#).unwrap();
-    let runtime = WorkerRuntime::new(
-        WorkerPool::new("fold-queue", 1, 1),
-        WorkerPool::new("fold-long", 0, 0),
-        WorkerPool::new("fold-process", 0, 0),
-    );
+    let runtime = WorkerRuntime::from((
+        WorkerPool::from(("fold-queue", 1, 1)),
+        WorkerPool::from(("fold-long", 0, 0)),
+        WorkerPool::from(("fold-process", 0, 0)),
+    ));
     let (started, running) = mpsc::sync_channel(1);
     let (release, blocked) = mpsc::sync_channel(1);
-    let first = runtime
-        .try_spawn(Lane::Short, None, move || {
-            started.send(()).unwrap();
-            blocked.recv_timeout(Duration::from_secs(5)).unwrap();
-        })
-        .unwrap();
+    let first = vmux_job::WorkerTask::try_from((&runtime.0, Lane::Short, None, move || {
+        started.send(()).unwrap();
+        blocked.recv_timeout(Duration::from_secs(5)).unwrap();
+    }))
+    .unwrap();
     running.recv_timeout(Duration::from_secs(5)).unwrap();
-    let second = runtime.try_spawn(Lane::Short, None, || ()).unwrap();
+    let second = vmux_job::WorkerTask::try_from((&runtime.0, Lane::Short, None, || ())).unwrap();
     let mut host = HostFixture::new(&path);
     host.app.insert_resource(runtime);
     host.app.update();
@@ -186,24 +186,23 @@ fn queued_save_for_retired_owner_cannot_overwrite_replacement_snapshot() {
     let path = directory.path().canonicalize().unwrap().join("folds.ron");
     fs::write(&path, r#"(files:{"/files/shared.rs":[7]})"#).unwrap();
     let mut host = HostFixture::new(&path);
-    host.app.insert_resource(WorkerRuntime::new(
-        WorkerPool::new("fold-stale", 1, 1),
-        WorkerPool::new("fold-long", 0, 0),
-        WorkerPool::new("fold-process", 0, 0),
-    ));
+    host.app.insert_resource(WorkerRuntime::from((
+        WorkerPool::from(("fold-stale", 1, 1)),
+        WorkerPool::from(("fold-long", 0, 0)),
+        WorkerPool::from(("fold-process", 0, 0)),
+    )));
     host.app.update();
     host.awakened_frame();
     let (started, running) = mpsc::sync_channel(1);
     let (release, blocked) = mpsc::sync_channel(1);
     let runtime = host.app.world().resource::<WorkerRuntime>();
-    let first = runtime
-        .try_spawn(Lane::Short, None, move || {
-            started.send(()).unwrap();
-            blocked.recv_timeout(Duration::from_secs(5)).unwrap();
-        })
-        .unwrap();
+    let first = vmux_job::WorkerTask::try_from((&runtime.0, Lane::Short, None, move || {
+        started.send(()).unwrap();
+        blocked.recv_timeout(Duration::from_secs(5)).unwrap();
+    }))
+    .unwrap();
     running.recv_timeout(Duration::from_secs(5)).unwrap();
-    let second = runtime.try_spawn(Lane::Short, None, || ()).unwrap();
+    let second = vmux_job::WorkerTask::try_from((&runtime.0, Lane::Short, None, || ())).unwrap();
     let ticket = host.app.world().get::<Scope>(host.root).unwrap().0.clone();
     host.app.world_mut().write_message(UpdateRequest {
         ticket,
@@ -239,11 +238,11 @@ fn unavailable_native_pool_reports_load_failure_without_touching_snapshot() {
     let path = directory.path().canonicalize().unwrap().join("folds.ron");
     let source = r#"(files:{"/files/shared.rs":[29]})"#;
     fs::write(&path, source).unwrap();
-    let runtime = WorkerRuntime::new(
-        WorkerPool::new("fold-short", 0, 0),
-        WorkerPool::new("fold-long", 0, 0),
-        WorkerPool::new("fold-process", 0, 0),
-    );
+    let runtime = WorkerRuntime::from((
+        WorkerPool::from(("fold-short", 0, 0)),
+        WorkerPool::from(("fold-long", 0, 0)),
+        WorkerPool::from(("fold-process", 0, 0)),
+    ));
     let mut host = HostFixture::new(&path);
     host.app.insert_resource(runtime);
     host.app.update();

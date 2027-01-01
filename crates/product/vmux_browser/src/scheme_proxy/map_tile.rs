@@ -41,7 +41,7 @@ impl Plugin for MapTileProxyPlugin {
         app.insert_resource(MapTileProxySender(sender))
             .insert_resource(MapTileProxyReceiver(receiver.0))
             .insert_resource(MapTileProxyRuntime {
-                pool: WorkerPool::new("vmux-map-tile", TILE_WORKER_COUNT, TILE_QUEUE_CAPACITY),
+                pool: WorkerPool::from(("vmux-map-tile", TILE_WORKER_COUNT, TILE_QUEUE_CAPACITY)),
                 client,
             })
             .add_systems(PostUpdate, (complete, drain).chain());
@@ -170,7 +170,7 @@ fn drain(
         let request = envelope.request;
         let client = runtime.client.clone();
         let waker = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-        let task = runtime.pool.spawn(waker, move || {
+        let task = WorkerTask::try_from((&runtime.pool, waker, move || {
             let cache = PathBuf::from(request);
             if let Ok(cached) = BoundedFile::read_regular(&cache, MAX_TILE_BYTES as u64)
                 && cached.starts_with(PNG_MAGIC)
@@ -204,7 +204,8 @@ fn drain(
             }
             let _ = AtomicFile::write(&cache, &bytes);
             bytes
-        });
+        }))
+        .ok();
         if let Some(task) = task {
             commands.spawn(MapTileInFlight {
                 responser: envelope.responser,
@@ -222,10 +223,10 @@ fn drain(
 
 fn complete(mut in_flight: Populated<(Entity, &mut MapTileInFlight)>, mut commands: Commands) {
     for (entity, mut entry) in &mut in_flight {
-        let bytes = match entry.task.poll() {
+        let bytes = match entry.task.next() {
             Some(Ok(bytes)) => bytes,
             Some(Err(_)) => TRANSPARENT_PNG.to_vec(),
-            None if entry.task.is_finished() => TRANSPARENT_PNG.to_vec(),
+            None if bool::from(&entry.task) => TRANSPARENT_PNG.to_vec(),
             None => continue,
         };
         let _ = entry.responser.0.send(SchemeResponse {

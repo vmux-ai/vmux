@@ -6,7 +6,7 @@ use crate::platform::CredentialRead;
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{Commands, Entity, On, Query, Remove, Res, SystemSet, With, Without};
 use vmux_contract::session::{AgentId, Preparation, PreparationPhase, SessionId};
-use vmux_job::worker::{Lane, SpawnError};
+use vmux_job::worker::{Lane, SpawnError, WorkerTask};
 use vmux_os::installer::store::PackageStore;
 use vmux_process::LoginShellEnvironment;
 use vmux_profile::ActiveProfileQuery;
@@ -185,7 +185,7 @@ fn environment(
             .unwrap_or(key.agents.as_path())
             .to_path_buf();
         let shell = key.shell.clone();
-        match workers.try_spawn(Lane::Process, wake.clone(), move || {
+        match WorkerTask::try_from((&workers.0, Lane::Process, wake.clone(), move || {
             let mut login_env = LoginShellEnvironment::from(shell.as_str()).entries.to_vec();
             if let Some(variable) = Option::<&'static str>::from(AgentKey(&agent_id)) {
                 match CredentialRead::try_from((application_data.as_path(), variable))
@@ -197,7 +197,7 @@ fn environment(
                 }
             }
             AcpInstallTaskOutcome { agent, login_env }
-        }) {
+        })) {
             Ok(task) => {
                 job.task = Some(task);
                 commands.entity(entity).remove::<AgentReady>();
@@ -267,8 +267,8 @@ fn poll(
                 }
             }
             if let Some(task) = &mut job.task {
-                task.cancel();
-                if task.is_finished() {
+                let () = (&mut *task).into();
+                if bool::from(&*task) {
                     job.task.take();
                 }
             }
@@ -299,7 +299,7 @@ fn poll(
                 }
             }
         }
-        if let Some(result) = job.task.as_mut().and_then(|task| task.poll()) {
+        if let Some(result) = job.task.as_mut().and_then(|task| task.next()) {
             job.task.take();
             match result {
                 Ok(result) => {

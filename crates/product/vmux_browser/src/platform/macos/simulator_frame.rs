@@ -18,11 +18,11 @@ pub(super) struct SimulatorFramePool(pub(super) Arc<WorkerPool>);
 
 impl Default for SimulatorFramePool {
     fn default() -> Self {
-        Self(Arc::new(WorkerPool::new(
+        Self(Arc::new(WorkerPool::from((
             "vmux-sim-frame",
             SIMULATOR_FRAME_WORKER_COUNT,
             SIMULATOR_FRAME_QUEUE_CAPACITY,
-        )))
+        ))))
     }
 }
 
@@ -109,7 +109,7 @@ impl From<(&SimulatorFrameProxy, SimulatorFrameRequest, AssetReply)> for Simulat
             current: proxy.current_job.clone(),
             reply: Some(reply),
         };
-        if let Some(task) = proxy.pool.0.spawn(None, move || {
+        if let Ok(task) = WorkerTask::try_from((&*proxy.pool.0, None, move || {
             let Some(reply) = guard.reply.take() else {
                 return;
             };
@@ -134,7 +134,7 @@ impl From<(&SimulatorFrameProxy, SimulatorFrameRequest, AssetReply)> for Simulat
                     let _ = AssetResponse::from((reply, error.as_str()));
                 }
             }
-        }) {
+        })) {
             let previous_task = proxy
                 .active
                 .task

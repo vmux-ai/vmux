@@ -5,10 +5,13 @@ use std::task::{Context, Poll};
 
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
-use vmux_api::protocol::{ClientMessage, ProcessId, ServiceMessage};
+use vmux_api::protocol::{ClientMessage, ProcessId, ProcessInfo, ServiceMessage};
 
-use crate::Runtime;
 use crate::platform::ChildDirectoriesFuture;
+use crate::{
+    EnterCopyMode, ExitCopyMode, ExtendSelection, ResizeProcess, Runtime, RuntimeCall, SelectWord,
+    SelectionText, Snapshot,
+};
 
 pub(super) struct InputDispatch(Pin<Box<dyn Future<Output = Result<(), ClientMessage>> + Send>>);
 
@@ -37,7 +40,7 @@ impl
         Self(Box::pin(async move {
             match message {
                 ClientMessage::ProcessInput { process_id, data } => {
-                    let _ = processes.input(process_id, data).await;
+                    let _ = RuntimeCall::from((&processes, process_id, data)).await;
                 }
                 ClientMessage::MouseWheel {
                     process_id,
@@ -46,44 +49,50 @@ impl
                     row,
                     modifiers,
                 } => {
-                    let _ = processes
-                        .mouse_wheel(process_id, up, col, row, modifiers)
-                        .await;
+                    let _ =
+                        RuntimeCall::from((&processes, process_id, up, col, row, modifiers)).await;
                 }
                 ClientMessage::ScrollWindow {
                     process_id,
                     top_row,
                     follow,
                 } => {
-                    let _ = processes.scroll_window(process_id, top_row, follow).await;
+                    let _ = RuntimeCall::from((&processes, process_id, top_row, follow)).await;
                 }
                 ClientMessage::ResizeProcess {
                     process_id,
                     cols,
                     rows,
                 } => {
-                    let _ = processes
-                        .resize(process_id, cols.clamp(1, 1000), rows.clamp(1, 500))
-                        .await;
+                    let _ = RuntimeCall::from((
+                        &processes,
+                        ResizeProcess {
+                            process_id,
+                            cols: cols.clamp(1, 1000),
+                            rows: rows.clamp(1, 500),
+                        },
+                    ))
+                    .await;
                 }
                 ClientMessage::ListProcesses => {
                     let _ = outbound.send(ServiceMessage::ProcessList {
-                        processes: processes.list().await.unwrap_or_default(),
+                        processes: RuntimeCall::from(&processes).await.unwrap_or_default(),
                     });
                 }
                 ClientMessage::RequestSnapshot { process_id } => {
-                    let response = match processes.snapshot(process_id).await {
-                        Ok(snapshot) => ServiceMessage::Snapshot {
-                            process_id,
-                            lines: snapshot.lines,
-                            cursor: snapshot.cursor,
-                            cols: snapshot.cols,
-                            rows: snapshot.rows,
-                        },
-                        Err(_) => ServiceMessage::Error {
-                            message: format!("process not found: {process_id}"),
-                        },
-                    };
+                    let response =
+                        match RuntimeCall::<Snapshot>::from((&processes, process_id)).await {
+                            Ok(snapshot) => ServiceMessage::Snapshot {
+                                process_id,
+                                lines: snapshot.lines,
+                                cursor: snapshot.cursor,
+                                cols: snapshot.cols,
+                                rows: snapshot.rows,
+                            },
+                            Err(_) => ServiceMessage::Error {
+                                message: format!("process not found: {process_id}"),
+                            },
+                        };
                     let _ = outbound.send(response);
                 }
                 other => return SelectionDispatch::from((processes, outbound, other)).await,
@@ -120,42 +129,57 @@ impl
         Self(Box::pin(async move {
             match message {
                 ClientMessage::SetSelection { process_id, range } => {
-                    let _ = processes.set_selection(process_id, range).await;
+                    let _ = RuntimeCall::from((&processes, process_id, range)).await;
                 }
                 ClientMessage::ExtendSelectionTo {
                     process_id,
                     col,
                     row,
                 } => {
-                    let _ = processes.extend_selection(process_id, col, row).await;
+                    let _ = RuntimeCall::from((
+                        &processes,
+                        ExtendSelection {
+                            process_id,
+                            col,
+                            row,
+                        },
+                    ))
+                    .await;
                 }
                 ClientMessage::SelectWordAt {
                     process_id,
                     col,
                     row,
                 } => {
-                    let _ = processes.select_word(process_id, col, row).await;
+                    let _ = RuntimeCall::from((
+                        &processes,
+                        SelectWord {
+                            process_id,
+                            col,
+                            row,
+                        },
+                    ))
+                    .await;
                 }
                 ClientMessage::SelectLineAt { process_id, row } => {
-                    let _ = processes.select_line(process_id, row).await;
+                    let _ = RuntimeCall::from((&processes, process_id, row)).await;
                 }
                 ClientMessage::GetSelectionText { process_id } => {
                     let _ = outbound.send(ServiceMessage::SelectionText {
                         process_id,
-                        text: processes
-                            .selection_text(process_id)
+                        text: RuntimeCall::from((&processes, SelectionText(process_id)))
                             .await
                             .unwrap_or_default(),
                     });
                 }
                 ClientMessage::EnterCopyMode { process_id } => {
-                    let _ = processes.enter_copy_mode(process_id).await;
+                    let _ = RuntimeCall::from((&processes, EnterCopyMode(process_id))).await;
                 }
                 ClientMessage::ExitCopyMode { process_id } => {
-                    let _ = processes.exit_copy_mode(process_id).await;
+                    let _ = RuntimeCall::from((&processes, ExitCopyMode(process_id))).await;
                 }
                 ClientMessage::CopyModeKey { process_id, key } => {
-                    if let Ok(Some(text)) = processes.copy_mode_key(process_id, key).await {
+                    if let Ok(Some(text)) = RuntimeCall::from((&processes, process_id, key)).await {
                         let _ = outbound.send(ServiceMessage::SelectionText { process_id, text });
                     }
                 }
@@ -187,7 +211,7 @@ impl
         ),
     ) -> Self {
         Self(tokio::spawn(async move {
-            let result = match processes.list().await {
+            let result = match RuntimeCall::<Vec<ProcessInfo>>::from(&processes).await {
                 Ok(current)
                     if !current
                         .iter()

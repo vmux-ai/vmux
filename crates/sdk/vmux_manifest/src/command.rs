@@ -14,8 +14,8 @@ pub use bar::{
 };
 pub use binding_plugin::CommandBindingPlugin;
 pub use definition::{
-    CommandDefinition, CommandDispatch, CommandInvocation, CommandInvocationError, CommandMcp,
-    CommandShortcut, CommandToolbar,
+    CommandCaller, CommandDefinition, CommandDispatch, CommandInvocation, CommandInvocationError,
+    CommandMcp, CommandShortcut, CommandToolbar,
 };
 pub use descriptor::LocalizedCommandName;
 pub use locale::ResolvedLocale;
@@ -35,9 +35,9 @@ pub use runtime::{
     ReadCommandRequests, WriteCommandBarSnapshots, WriteCommandRequests,
 };
 pub use shortcut::{
-    Binding, ChordLookup, ChordMatch, ClaimedCombo, KeyCombo, KeyContext, KeyLabel, Keymap,
-    KeymapConflict, KeymapTable, KeymapView, Modifiers, NormalizedWhen, ResolvedKey, Shortcut,
-    Source, When,
+    BareEscape, Binding, ChordLookup, ChordMatch, ClaimedCombo, DirectCommand, HasChordPrefix,
+    KeyCombo, KeyContext, KeyLabel, Keymap, KeymapConflict, KeymapTable, KeymapView, Modifiers,
+    NormalizedWhen, ResolvedKey, ScopedCommand, Shortcut, ShortcutResolves, Source, When,
 };
 pub use vmux_macro::command;
 

@@ -136,9 +136,13 @@ where
                             let request = task_spec.request.clone();
                             let lane = task_spec.lane;
                             let waker = wake.as_deref().map(|wake| wake.0.clone());
-                            match runtime.try_spawn_with_cancel(lane, waker, move |cancel| {
-                                run(request, cancel)
-                            }) {
+                            match WorkerTask::try_from((
+                                &runtime.0,
+                                lane,
+                                waker,
+                                move |cancel| run(request, cancel),
+                                true,
+                            )) {
                                 Ok(task) => {
                                     commands
                                         .entity(entity)
@@ -208,7 +212,7 @@ fn poll_tasks<Out, Err>(
         if !bool::from(&active.task) {
             continue;
         }
-        let Some(outcome) = active.task.poll() else {
+        let Some(outcome) = active.task.next() else {
             commands
                 .entity(entity)
                 .try_remove::<RunningAsyncTask<Out, Err>>();

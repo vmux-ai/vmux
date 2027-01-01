@@ -63,9 +63,7 @@ fn create_worktree_for_branch_uses_exact_valid_branch() {
     assert_eq!(activation.metadata.branch, "vmux/fix-dashboard-tests");
     assert!(activation.execution_dir.ends_with("fix-dashboard-tests"));
     assert_eq!(
-        CheckoutInfo::try_from(activation.execution_dir.as_path())
-            .unwrap()
-            .head_ref()
+        String::try_from(&CheckoutInfo::try_from(activation.execution_dir.as_path()).unwrap())
             .unwrap(),
         "vmux/fix-dashboard-tests"
     );
@@ -86,17 +84,12 @@ fn create_worktree_for_branch_initializes_unborn_repository() {
 
     assert_eq!(activation.metadata.base_ref, "main");
     assert_eq!(
-        CheckoutInfo::try_from(activation.execution_dir.as_path())
-            .unwrap()
-            .head_ref()
+        String::try_from(&CheckoutInfo::try_from(activation.execution_dir.as_path()).unwrap())
             .unwrap(),
         "feat/izakaya-website"
     );
     assert_eq!(
-        CheckoutInfo::try_from(repo.path())
-            .unwrap()
-            .head_ref()
-            .unwrap(),
+        String::try_from(&CheckoutInfo::try_from(repo.path()).unwrap()).unwrap(),
         "main"
     );
 }
@@ -113,9 +106,7 @@ fn create_worktree_from_repository_marked_bare() {
 
     assert_eq!(activation.metadata.branch, "vmux/bare-source");
     assert_eq!(
-        CheckoutInfo::try_from(activation.execution_dir.as_path())
-            .unwrap()
-            .head_ref()
+        String::try_from(&CheckoutInfo::try_from(activation.execution_dir.as_path()).unwrap())
             .unwrap(),
         "vmux/bare-source"
     );
@@ -177,9 +168,7 @@ fn checkout_allocation_skips_existing_branch_name() {
         .create("feat")
         .unwrap();
     assert_eq!(
-        CheckoutInfo::try_from(activation.execution_dir.as_path())
-            .unwrap()
-            .head_ref()
+        String::try_from(&CheckoutInfo::try_from(activation.execution_dir.as_path()).unwrap())
             .unwrap(),
         "vmux/feat-2"
     );
@@ -339,9 +328,7 @@ fn recovery_recreates_pruned_managed_registration() {
 
     assert!(recovered.execution_dir.is_dir());
     assert_eq!(
-        CheckoutInfo::try_from(recovered.execution_dir.as_path())
-            .unwrap()
-            .head_ref()
+        String::try_from(&CheckoutInfo::try_from(recovered.execution_dir.as_path()).unwrap())
             .unwrap(),
         activation.metadata.branch
     );

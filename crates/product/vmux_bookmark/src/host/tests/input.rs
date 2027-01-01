@@ -126,7 +126,7 @@ fn command_id_dispatches_the_typed_bookmark_folder_request() {
     ));
     app.add_message::<CreateFolderRequest>();
     let caller = app.world_mut().spawn_empty().id();
-    app.send(CommandInvocation::new(caller, "bookmark_new_folder"));
+    app.send(CommandInvocation::from((caller, "bookmark_new_folder")));
     assert_eq!(app.drain_messages::<CreateFolderRequest>().len(), 1);
 }
 

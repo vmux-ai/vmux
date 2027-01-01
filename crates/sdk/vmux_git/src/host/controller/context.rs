@@ -360,13 +360,10 @@ fn start_repository_probes(
             continue;
         }
         let probe_path = path.clone();
-        let Some(task) = runtime
-            .interactive
-            .try_spawn(wake.clone(), move || {
-                bool::from(RepositoryQuery(Path::new(&probe_path)))
-            })
-            .ok()
-        else {
+        let Some(task) = GitTask::try_from((&runtime.interactive, wake.clone(), move || {
+            bool::from(RepositoryQuery(Path::new(&probe_path)))
+        }))
+        .ok() else {
             continue;
         };
         commands.entity(owner).remove::<PendingRepositoryProbe>();
@@ -400,9 +397,9 @@ fn poll_repository_probes(
         });
         let valid = current && probe.source == *Path::new(&probe.path);
         if !valid {
-            task.0.cancel();
+            let () = (&mut task.0).into();
         }
-        if !task.0.is_finished() {
+        if !bool::from(&task.0) {
             continue;
         }
         if !valid {
@@ -417,7 +414,7 @@ fn poll_repository_probes(
             commands.entity(entity).despawn();
             continue;
         }
-        match task.0.poll() {
+        match task.0.next() {
             Some(Ok(present)) => {
                 commands
                     .entity(entity)

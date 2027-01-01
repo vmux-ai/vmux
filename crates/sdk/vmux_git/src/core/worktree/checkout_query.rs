@@ -8,7 +8,7 @@ use std::sync::Arc;
 use crate::core::repository::{CommandText, GitError};
 
 use super::branches::{BranchChange, BranchHolder};
-use super::{CheckoutInfo, NormalizedWorktreePath, RevParsePath};
+use super::{CheckoutInfo, RevParsePath};
 
 #[derive(Clone)]
 pub struct WorktreeCommand {
@@ -46,22 +46,46 @@ pub struct WorktreeRegistration {
     pub prunable: bool,
 }
 
-impl CheckoutInfo {
-    pub fn worktrees(&self) -> Result<Vec<PathBuf>, GitError> {
-        let registrations = self.worktree_registrations()?;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LinkedCheckout(pub bool);
+
+impl From<&Path> for LinkedCheckout {
+    fn from(dir: &Path) -> Self {
+        let Ok(RevParsePath(git_dir)) = RevParsePath::try_from((dir, "--git-dir", "git directory"))
+        else {
+            return Self(false);
+        };
+        let Ok(RevParsePath(common_dir)) =
+            RevParsePath::try_from((dir, "--git-common-dir", "git common directory"))
+        else {
+            return Self(false);
+        };
+        Self(git_dir != common_dir)
+    }
+}
+
+impl TryFrom<&CheckoutInfo> for Vec<PathBuf> {
+    type Error = GitError;
+
+    fn try_from(checkout: &CheckoutInfo) -> Result<Self, Self::Error> {
+        let registrations = Vec::<WorktreeRegistration>::try_from(checkout)?;
         Ok(registrations.into_iter().map(|r| r.path).collect())
     }
+}
 
-    pub fn worktree_registrations(&self) -> Result<Vec<WorktreeRegistration>, GitError> {
+impl TryFrom<&CheckoutInfo> for Vec<WorktreeRegistration> {
+    type Error = GitError;
+
+    fn try_from(checkout: &CheckoutInfo) -> Result<Self, Self::Error> {
         let (stdout, stderr, ok) = CommandText::try_from((
-            self.root.as_path(),
+            checkout.root.as_path(),
             ["worktree", "list", "--porcelain"].as_slice(),
         ))?
         .0;
         if !ok {
             return Err(GitError::from((stdout.as_str(), stderr.as_str())));
         }
-        let mut registrations = Vec::new();
+        let mut registrations = Self::new();
         let mut path = None;
         let mut branch = None;
         let mut prunable = false;
@@ -77,11 +101,17 @@ impl CheckoutInfo {
                 prunable = false;
             } else if let Some(value) = line.strip_prefix("worktree ") {
                 let value = PathBuf::from(value);
-                path = Some(
-                    NormalizedWorktreePath::try_from(value.as_path())
-                        .map(|normalized| normalized.0)
-                        .unwrap_or(value),
-                );
+                let normalized = if value.is_dir() {
+                    value.canonicalize().unwrap_or(value)
+                } else if let (Some(parent), Some(name)) = (
+                    value.parent().and_then(|parent| parent.canonicalize().ok()),
+                    value.file_name(),
+                ) {
+                    parent.join(name)
+                } else {
+                    value
+                };
+                path = Some(normalized);
             } else if let Some(value) = line.strip_prefix("branch refs/heads/") {
                 branch = Some(value.to_string());
             } else if line == "prunable" || line.starts_with("prunable ") {
@@ -89,19 +119,6 @@ impl CheckoutInfo {
             }
         }
         Ok(registrations)
-    }
-
-    pub fn is_linked(dir: &Path) -> bool {
-        let Ok(RevParsePath(git_dir)) = RevParsePath::try_from((dir, "--git-dir", "git directory"))
-        else {
-            return false;
-        };
-        let Ok(RevParsePath(common_dir)) =
-            RevParsePath::try_from((dir, "--git-common-dir", "git common directory"))
-        else {
-            return false;
-        };
-        git_dir != common_dir
     }
 }
 
@@ -134,7 +151,7 @@ impl TryFrom<&CheckoutInfo> for Vec<BranchHolder> {
     type Error = GitError;
 
     fn try_from(checkout: &CheckoutInfo) -> Result<Self, Self::Error> {
-        let registrations = checkout.worktree_registrations()?;
+        let registrations = Vec::<WorktreeRegistration>::try_from(checkout)?;
         let mut holders = Self::new();
         for branch in Vec::<String>::try_from(checkout)? {
             let mut path = None;
@@ -218,12 +235,11 @@ impl TryFrom<(&Path, &Path, &str)> for ValidatedLinkedWorkspace {
         if checkout.common_dir != workspace.common_dir {
             return Err(LinkedWorkspaceError::DifferentRepository);
         }
-        if !CheckoutInfo::is_linked(&cwd) {
+        if !LinkedCheckout::from(cwd.as_path()).0 {
             return Err(LinkedWorkspaceError::NotLinkedWorktree);
         }
-        let actual_branch = checkout
-            .head_ref()
-            .map_err(|error| LinkedWorkspaceError::Git(error.0))?;
+        let actual_branch =
+            String::try_from(&checkout).map_err(|error| LinkedWorkspaceError::Git(error.0))?;
         if actual_branch != branch {
             return Err(LinkedWorkspaceError::BranchMismatch {
                 actual: actual_branch,

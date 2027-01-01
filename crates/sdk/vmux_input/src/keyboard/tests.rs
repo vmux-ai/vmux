@@ -29,11 +29,12 @@ impl Keyboard {
         ))
         .add_message::<CommandInvocation>();
         let window = app.world_mut().spawn((Window::default(), Active)).id();
-        let mut map = Keymap::defaults();
-        map.register(["left", "bar"]);
-        map.extend(
-            Source::Default,
-            [
+        let mut map = Keymap::default();
+        map.registered
+            .extend(["left".to_string(), "bar".to_string()]);
+        map.extend([
+            (
+                Source::Default,
                 Binding {
                     shortcut: Shortcut::Chord(
                         Self::combo(KeyCode::KeyB, true, false),
@@ -43,14 +44,17 @@ impl Keyboard {
                     when: None,
                     repeatable: false,
                 },
+            ),
+            (
+                Source::Default,
                 Binding {
                     shortcut: Shortcut::Direct(Self::combo(KeyCode::KeyK, false, true)),
                     command: "bar".into(),
                     when: None,
                     repeatable: false,
                 },
-            ],
-        );
+            ),
+        ]);
         let keymap = app.world_mut().spawn(map).id();
         app.update();
         let stream = {
@@ -580,30 +584,40 @@ fn keymap_override_supersedes_hardcoded_application_gestures_and_routes_function
         .get::<Keymap>(keyboard.keymap)
         .unwrap()
         .clone();
-    map.register(["custom_quit", "custom_escape", "custom_refresh"]);
-    map.extend(
-        Source::User,
-        [
+    map.registered.extend([
+        "custom_quit".to_string(),
+        "custom_escape".to_string(),
+        "custom_refresh".to_string(),
+    ]);
+    map.extend([
+        (
+            Source::User,
             Binding {
                 shortcut: Shortcut::Direct(Keyboard::combo(KeyCode::KeyQ, false, true)),
                 command: "custom_quit".into(),
                 when: None,
                 repeatable: false,
             },
+        ),
+        (
+            Source::User,
             Binding {
                 shortcut: Shortcut::Direct(Keyboard::combo(KeyCode::Escape, false, false)),
                 command: "custom_escape".into(),
                 when: None,
                 repeatable: false,
             },
+        ),
+        (
+            Source::User,
             Binding {
                 shortcut: Shortcut::Direct(Keyboard::combo(KeyCode::F5, false, false)),
                 command: "custom_refresh".into(),
                 when: None,
                 repeatable: false,
             },
-        ],
-    );
+        ),
+    ]);
     keyboard
         .app
         .world_mut()

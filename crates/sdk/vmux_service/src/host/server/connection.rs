@@ -12,7 +12,7 @@ use tokio::time;
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_api::remote::Observation;
 use vmux_ecs::time::Clock;
-use vmux_process::Runtime;
+use vmux_process::{Runtime, RuntimeCall};
 use vmux_transport::service::{
     ServiceClientRead, ServiceCodec, ServiceMessageWrite, ServiceProtocolConnection,
     ServiceProtocolHandle,
@@ -86,7 +86,7 @@ impl IntoFuture for Connection {
                     ClientMessage::SubscribeRemoteObservations => {}
                     ClientMessage::Shutdown => {
                         tracing::info!("shutdown requested by client; draining");
-                        let _ = processes.shutdown().await;
+                        let _ = RuntimeCall::<()>::from(&processes).await;
                         let message = ServiceMessage::ProcessList {
                             processes: Vec::new(),
                         };
@@ -101,7 +101,9 @@ impl IntoFuture for Connection {
                             .as_secs();
                         let message = ServiceMessage::StatusResponse {
                             uptime_secs,
-                            process_count: processes.count().await.unwrap_or_default(),
+                            process_count: RuntimeCall::<u32>::from(&processes)
+                                .await
+                                .unwrap_or_default(),
                         };
                         if let Err(error) = ConnectionReply(&writer, &message).await {
                             break Err(error);
@@ -269,6 +271,7 @@ impl From<ObservationStream> for SpawnedObservationStream {
 #[cfg(test)]
 mod tests {
     use vmux_api::remote::RemotePhase;
+    use vmux_process::RuntimeBundle;
     use vmux_transport::service::{ServiceClientWrite, ServiceMessageRead};
 
     use super::*;
@@ -277,7 +280,8 @@ mod tests {
     async fn failed_status_write_releases_the_observation_stream_before_returning() {
         let (mut client, stream) = UnixStream::pair().unwrap();
         let (wake, _) = mpsc::unbounded_channel();
-        let (processes, owner) = Runtime::new(wake);
+        let owner = RuntimeBundle::from(wake);
+        let processes = owner.handle.0.clone();
         let mut app = bevy_app::App::new();
         app.add_plugins(vmux_process::ProcessPlugin);
         app.world_mut().spawn(owner);
@@ -338,7 +342,8 @@ mod tests {
     async fn unadmitted_peer_cannot_subscribe_to_remote_observations() {
         let (mut client, stream) = UnixStream::pair().unwrap();
         let (wake, _) = mpsc::unbounded_channel();
-        let (processes, owner) = Runtime::new(wake);
+        let owner = RuntimeBundle::from(wake);
+        let processes = owner.handle.0.clone();
         let mut app = bevy_app::App::new();
         app.add_plugins(vmux_process::ProcessPlugin);
         app.world_mut().spawn(owner);

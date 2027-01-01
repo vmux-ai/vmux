@@ -119,7 +119,13 @@ fn configure(locales: Query<&ResolvedLocale>, mut commands: Commands) {
     commands.spawn((
         Name::new("Tray item toggle"),
         toggle,
-        CommandDefinition::new(ITEM_TOGGLE, "Toggle Window", "Tray").hidden(),
+        CommandDefinition {
+            id: ITEM_TOGGLE.into(),
+            label: "Toggle Window".into(),
+            group: "Tray".into(),
+            hidden: true,
+            ..Default::default()
+        },
         CommandMessageBinding::<ToggleWindowsRequest>::default(),
     ));
     commands.spawn((
@@ -132,7 +138,13 @@ fn configure(locales: Query<&ResolvedLocale>, mut commands: Commands) {
             order: 5,
         },
         LocalizedTrayItem("tray-quit"),
-        CommandDefinition::new(ITEM_QUIT, "Quit", "Tray").hidden(),
+        CommandDefinition {
+            id: ITEM_QUIT.into(),
+            label: "Quit".into(),
+            group: "Tray".into(),
+            hidden: true,
+            ..Default::default()
+        },
         CommandMessageBinding::<QuitRequest>::default(),
     ));
     commands.spawn((
@@ -155,7 +167,7 @@ fn forward_selection(
 ) {
     let caller = users.iter().next().unwrap_or(Entity::PLACEHOLDER);
     for selection in selections.read() {
-        invocations.write(CommandInvocation::new(caller, selection.id.clone()));
+        invocations.write(CommandInvocation::from((caller, selection.id.clone())));
     }
 }
 

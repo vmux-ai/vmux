@@ -235,7 +235,7 @@ fn invalidate_stale(
         });
     let mut refresh_all = false;
     for tool in tools.read() {
-        refresh_all |= tool.0.is("acp");
+        refresh_all |= tool.0.0 == "acp";
     }
     for (entity, agent, parent, checked) in &definitions {
         if checked.is_some()

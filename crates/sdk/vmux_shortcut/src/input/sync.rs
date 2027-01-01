@@ -156,7 +156,7 @@ fn rebuild_defaults(
         .iter()
         .map(|definition| (*definition).clone())
         .collect::<Vec<_>>();
-    let mut next = Keymap::defaults_with(&definitions);
+    let mut next = Keymap::from(&definitions);
     if let Some(settings) = settings {
         let leader = ResolvedKeyCombo::try_from(&settings.leader)
             .ok()
@@ -180,7 +180,7 @@ fn rebuild_defaults(
         for entry in &settings.bindings {
             let when = match entry.when.as_deref() {
                 Some(raw) => {
-                    let Some(parsed) = When::parse(raw) else {
+                    let Some(parsed) = When::try_from(raw).ok() else {
                         tracing::warn!("ignoring shortcut binding with invalid when clause: {raw}");
                         continue;
                     };
@@ -212,7 +212,11 @@ fn rebuild_defaults(
                 repeatable: entry.repeatable,
             });
         }
-        next.extend(Source::Settings, configured);
+        next.extend(
+            configured
+                .into_iter()
+                .map(|binding| (Source::Settings, binding)),
+        );
     }
     keymap.set_if_neq(next);
 }
@@ -231,7 +235,7 @@ fn apply_overrides(
     let mut user_bindings = Vec::new();
     for record in &overrides.overrides {
         let when = match record.scope.as_deref() {
-            Some(raw) => match When::parse(raw) {
+            Some(raw) => match When::try_from(raw).ok() {
                 Some(parsed) => Some(parsed),
                 None => {
                     tracing::warn!(
@@ -284,7 +288,11 @@ fn apply_overrides(
         }
     }
     if !user_bindings.is_empty() {
-        keymap.extend(Source::User, user_bindings);
+        keymap.extend(
+            user_bindings
+                .into_iter()
+                .map(|binding| (Source::User, binding)),
+        );
     }
 }
 
@@ -294,7 +302,7 @@ fn project_global_hotkeys(
 ) {
     let mut seen = BTreeSet::new();
     let mut bindings = Vec::new();
-    for binding in keymap.bindings() {
+    for (_, binding) in &keymap.bindings {
         if !keymap.registered.contains(&binding.command) {
             continue;
         }

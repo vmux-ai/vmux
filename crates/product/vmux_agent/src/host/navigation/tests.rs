@@ -10,6 +10,7 @@ use vmux_contract::session::surface::{SetupTarget, SetupView};
 use vmux_contract::session::{QueuedPromptReads, QueuedPrompts};
 use vmux_contract::space::SpaceWorkspaces;
 use vmux_ecs::UiEvent;
+use vmux_git::worktree::InitCheckout;
 use vmux_test::{Driver, TempDir};
 
 use super::transition::{BeginInlineTransition, CaptureTransitionSnapshot, TransitionTarget};
@@ -162,7 +163,7 @@ fn stale_inline_transition_restores_the_previous_view() {
 #[test]
 fn workspace_check_runs_once_before_releasing_page_open() {
     let repository = TempDir::new("vmux-acp-nav-repo").unwrap();
-    CheckoutInfo::initialize(repository.path()).unwrap();
+    CheckoutInfo::try_from(InitCheckout(repository.path())).unwrap();
     let path = repository.path().to_string_lossy().into_owned();
     let mut app = App::new();
     app.init_resource::<vmux_git::Runtime>().add_systems(

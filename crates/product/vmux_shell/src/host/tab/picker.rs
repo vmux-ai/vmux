@@ -137,14 +137,13 @@ fn open_choose_tree(
         .iter()
         .next()
         .map_or_else(Locale::preferred, |l| l.0.clone());
-    open.write(CommandBarOpenRequest::picker_with(
-        CommandBarPicker::new(CHOOSE_TREE_PICKER),
-        Vec::new(),
-        String::new(),
-        locale.translate("command-choose-tree"),
-        false,
-        true,
-    ));
+    open.write(CommandBarOpenRequest {
+        picker: Some(CommandBarPicker::new(CHOOSE_TREE_PICKER)),
+        picker_placeholder: locale.translate("command-choose-tree"),
+        picker_numbered: true,
+        keep_open: true,
+        ..Default::default()
+    });
 }
 
 fn open_find_window(
@@ -157,14 +156,13 @@ fn open_find_window(
         .iter()
         .next()
         .map_or_else(Locale::preferred, |l| l.0.clone());
-    open.write(CommandBarOpenRequest::picker_with(
-        CommandBarPicker::new(FIND_WINDOW_PICKER),
-        Vec::new(),
-        String::new(),
-        locale.translate("command-find-window"),
-        true,
-        false,
-    ));
+    open.write(CommandBarOpenRequest {
+        picker: Some(CommandBarPicker::new(FIND_WINDOW_PICKER)),
+        picker_placeholder: locale.translate("command-find-window"),
+        picker_typed: true,
+        keep_open: true,
+        ..Default::default()
+    });
 }
 
 fn open_rename(
@@ -177,14 +175,13 @@ fn open_rename(
         .iter()
         .next()
         .map_or_else(Locale::preferred, |l| l.0.clone());
-    open.write(CommandBarOpenRequest::picker_with(
-        CommandBarPicker::new(RENAME_TAB_PICKER),
-        Vec::new(),
-        String::new(),
-        locale.translate("command-rename-tab-prompt"),
-        true,
-        false,
-    ));
+    open.write(CommandBarOpenRequest {
+        picker: Some(CommandBarPicker::new(RENAME_TAB_PICKER)),
+        picker_placeholder: locale.translate("command-rename-tab-prompt"),
+        picker_typed: true,
+        keep_open: true,
+        ..Default::default()
+    });
 }
 
 fn contribute_rename(
@@ -272,7 +269,10 @@ fn activate_contribution(
             tab: jump.tab,
             pane: jump.pane,
         });
-        commands.trigger(CommandBarDismiss::new(event.webview, false));
+        commands.trigger(CommandBarDismiss {
+            webview: event.webview,
+            restore_keyboard: false,
+        });
         return;
     }
     if let Ok(rename) = renames.get(event.target) {
@@ -280,7 +280,10 @@ fn activate_contribution(
             tab: None,
             name: Some(rename.name.clone()),
         });
-        commands.trigger(CommandBarDismiss::new(event.webview, false));
+        commands.trigger(CommandBarDismiss {
+            webview: event.webview,
+            restore_keyboard: false,
+        });
     }
 }
 

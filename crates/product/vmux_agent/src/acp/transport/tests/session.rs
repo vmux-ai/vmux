@@ -106,7 +106,8 @@ async fn setup_cancellation_interrupts_unanswered_session_creation_and_load() {
             agent_client_protocol::ByteStreams::new(writer.compat_write(), reader.compat());
         let (stream, mut events) = broadcast::channel(8);
         let (wake, _) = mpsc::unbounded_channel();
-        let (processes, _process_runtime) = Runtime::new(wake);
+        let _process_runtime = vmux_process::RuntimeBundle::from(wake);
+        let processes = _process_runtime.handle.0.clone();
         let shared = Arc::new(AcpShared::new(
             "canonical-session".into(),
             PathBuf::from("/tmp"),
@@ -168,7 +169,8 @@ async fn authentication_retries_without_creating_or_publishing_duplicate_session
     let transport = agent_client_protocol::ByteStreams::new(writer.compat_write(), reader.compat());
     let (stream, mut events) = broadcast::channel(8);
     let (wake, _) = mpsc::unbounded_channel();
-    let (processes, _process_runtime) = Runtime::new(wake);
+    let _process_runtime = vmux_process::RuntimeBundle::from(wake);
+    let processes = _process_runtime.handle.0.clone();
     let (projection, receiver, mut wake_rx) = AcpProjectionSenders::open_test();
     let shared = Arc::new(AcpShared::from((
         "canonical-session".into(),
@@ -251,7 +253,8 @@ async fn setup_cancellation_interrupts_an_authentication_request_that_does_not_a
     let transport = agent_client_protocol::ByteStreams::new(writer.compat_write(), reader.compat());
     let (stream, mut events) = broadcast::channel(8);
     let (wake, _) = mpsc::unbounded_channel();
-    let (processes, _process_runtime) = Runtime::new(wake);
+    let _process_runtime = vmux_process::RuntimeBundle::from(wake);
+    let processes = _process_runtime.handle.0.clone();
     let shared = Arc::new(AcpShared::new(
         "canonical-session".into(),
         PathBuf::from("/tmp"),
@@ -549,7 +552,8 @@ fn categorized_mode_suppresses_legacy_duplicate() {
 async fn config_selection_result_publishes_request_identity() {
     let (stream_tx, mut stream_rx) = broadcast::channel(2);
     let (wake, _) = mpsc::unbounded_channel();
-    let (processes, _process_runtime) = Runtime::new(wake);
+    let _process_runtime = vmux_process::RuntimeBundle::from(wake);
+    let processes = _process_runtime.handle.0.clone();
     let shared = Arc::new(AcpShared::new(
         "s1".into(),
         PathBuf::from("/tmp"),

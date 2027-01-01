@@ -8,7 +8,7 @@ use vmux_contract::layout::stack::FocusedStack;
 use vmux_contract::team::User;
 use vmux_contract::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
 use vmux_contract::{CommandBarContribution, CommandBarQueryChanged, ContributionActivated};
-use vmux_ecs::PageMetadata;
+use vmux_ecs::{JsonArguments, PageMetadata};
 use vmux_manifest::command::{CommandBarDismiss, CommandInvocation, ResolvedLocale};
 use vmux_ui::i18n::{Locale, translate};
 
@@ -104,7 +104,10 @@ fn open(
     });
     if let Some(entity) = running {
         commands.trigger(vmux_ecs::ActivateRequest { entity });
-        commands.trigger(CommandBarDismiss::new(webview, false));
+        commands.trigger(CommandBarDismiss {
+            webview,
+            restore_keyboard: false,
+        });
         return;
     }
 
@@ -145,10 +148,14 @@ fn open(
         });
     } else {
         let caller = users.single().unwrap_or(Entity::PLACEHOLDER);
-        invocations.write(
-            CommandInvocation::new(caller, "open_in_new_stack")
-                .with_arguments(serde_json::json!({ "url": TerminalPlugin::url() })),
-        );
+        invocations.write(CommandInvocation {
+            caller,
+            id: "open_in_new_stack".to_string(),
+            arguments: JsonArguments(serde_json::json!({ "url": TerminalPlugin::url() })),
+        });
     }
-    commands.trigger(CommandBarDismiss::new(webview, true));
+    commands.trigger(CommandBarDismiss {
+        webview,
+        restore_keyboard: true,
+    });
 }

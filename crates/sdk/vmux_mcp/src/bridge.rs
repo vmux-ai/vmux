@@ -8,7 +8,7 @@ use vmux_api::protocol::{
     AgentListCommands, AgentPayload, AgentRequest, ProcessId, ServiceMessage,
 };
 use vmux_profile::ServicePaths;
-use vmux_tool::Definition;
+use vmux_tool::{Catalog, Definition};
 use vmux_transport::service::{
     ServiceConnect, ServiceRpcConnectionCommand, ServiceRpcConnectionQuery, ServiceRpcError,
 };
@@ -106,8 +106,9 @@ impl IntoFuture for MergedLiveCommands {
                 && !result.is_error
                 && let Ok(commands) = serde_json::from_str(&result.content)
             {
-                definitions = Definition::merge_commands(definitions, commands)
-                    .map_err(|error| error.to_string())?;
+                definitions = Catalog::try_from((Catalog(definitions), commands))
+                    .map_err(|error| error.to_string())?
+                    .0;
             }
             Ok(definitions)
         })

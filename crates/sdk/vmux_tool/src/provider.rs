@@ -11,12 +11,3 @@ pub struct ProviderBinding {
     pub feature: FeatureId,
     pub index: usize,
 }
-
-impl ProviderBinding {
-    pub fn new<M: 'static>(index: usize) -> Self {
-        Self {
-            feature: FeatureId::of::<M>(),
-            index,
-        }
-    }
-}

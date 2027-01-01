@@ -72,77 +72,105 @@ fn build_keymap(app: &mut App) -> Keymap {
         .iter(app.world())
         .cloned()
         .collect::<Vec<_>>();
-    Keymap::defaults_with(&definitions)
+    Keymap::from(&definitions)
 }
 
 #[test]
 fn vault_manifest_registers_scoped_shortcuts_with_cross_scope_isolation() {
     let mut app = vault_command_app();
-    app.world_mut().spawn(
-        CommandDefinition::new("git_refresh_sample", "Refresh Repository", "Git")
-            .direct_when("r", Some("page == git")),
-    );
-    app.world_mut().spawn(
-        CommandDefinition::new("git_stash_sample", "Stash Changes", "Git")
-            .direct_when("s", Some("page == git")),
-    );
+    app.world_mut().spawn(CommandDefinition {
+        id: "git_refresh_sample".into(),
+        label: "Refresh Repository".into(),
+        group: "Git".into(),
+        shortcuts: vec![vmux_manifest::command::CommandShortcut {
+            chord: false,
+            key: "r".into(),
+            when: Some("page == git".into()),
+            repeatable: false,
+        }],
+        ..Default::default()
+    });
+    app.world_mut().spawn(CommandDefinition {
+        id: "git_stash_sample".into(),
+        label: "Stash Changes".into(),
+        group: "Git".into(),
+        shortcuts: vec![vmux_manifest::command::CommandShortcut {
+            chord: false,
+            key: "s".into(),
+            when: Some("page == git".into()),
+            repeatable: false,
+        }],
+        ..Default::default()
+    });
     let mut keymap = build_keymap(&mut app);
 
     assert!(
-        keymap.conflicts().is_empty(),
+        Vec::<vmux_manifest::command::KeymapConflict>::from(&keymap).is_empty(),
         "page == vault and page == git sharing r/s must not report conflicts: {:?}",
-        keymap.conflicts()
+        Vec::<vmux_manifest::command::KeymapConflict>::from(&keymap)
     );
 
     let vault_context: KeyContext = ["page == vault"].into_iter().map(str::to_string).collect();
     assert_eq!(
-        keymap
-            .in_context(&vault_context)
-            .scoped(&KeyCombo::parse("r").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &vault_context)),
+            &("r").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         Some("vault_refresh".to_string())
     );
     assert_eq!(
-        keymap
-            .in_context(&vault_context)
-            .scoped(&KeyCombo::parse("s").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &vault_context)),
+            &("s").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         Some("vault_sync".to_string())
     );
     assert_eq!(
-        keymap
-            .in_context(&vault_context)
-            .scoped(&KeyCombo::parse("k").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &vault_context)),
+            &("k").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         Some("vault_generate_recovery_key".to_string())
     );
     assert_eq!(
-        keymap
-            .in_context(&vault_context)
-            .scoped(&KeyCombo::parse("1").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &vault_context)),
+            &("1").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         Some("vault_destination_create".to_string())
     );
     assert_eq!(
-        keymap
-            .in_context(&vault_context)
-            .scoped(&KeyCombo::parse("2").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &vault_context)),
+            &("2").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         Some("vault_destination_existing".to_string())
     );
     assert_eq!(
-        keymap
-            .in_context(&KeyContext::default())
-            .scoped(&KeyCombo::parse("r").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &KeyContext::default())),
+            &("r").parse::<KeyCombo>().ok().unwrap(),
+        ))
+        .0,
         None
     );
 
-    keymap.extend(
+    keymap.extend([(
         Source::User,
-        [Binding {
-            shortcut: Shortcut::Direct(KeyCombo::parse("r").unwrap()),
+        Binding {
+            shortcut: Shortcut::Direct(("r").parse::<KeyCombo>().ok().unwrap()),
             command: "vault_sync".to_string(),
-            when: When::parse("page == vault"),
+            when: When::try_from("page == vault").ok(),
             repeatable: false,
-        }],
-    );
+        },
+    )]);
     assert!(
-        !keymap.conflicts().is_empty(),
+        !Vec::<vmux_manifest::command::KeymapConflict>::from(&keymap).is_empty(),
         "same-scope duplicate in page == vault must report a conflict"
     );
 }
@@ -161,11 +189,13 @@ fn vault_commands_dispatch_canonical_ui_events_for_subscribed_page() {
     app.update();
 
     app.world_mut()
-        .write_message(CommandInvocation::new(page, "vault_refresh"));
+        .write_message(CommandInvocation::from((page, "vault_refresh")));
+    app.world_mut().write_message(CommandInvocation::from((
+        page,
+        "vault_destination_existing",
+    )));
     app.world_mut()
-        .write_message(CommandInvocation::new(page, "vault_destination_existing"));
-    app.world_mut()
-        .write_message(CommandInvocation::new(page, "vault_destination_create"));
+        .write_message(CommandInvocation::from((page, "vault_destination_create")));
     app.update();
 
     let recorded = app.world().resource::<RecordedVaultRequests>();

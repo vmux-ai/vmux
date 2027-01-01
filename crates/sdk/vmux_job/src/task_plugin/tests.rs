@@ -160,7 +160,7 @@ fn cancellation_group_cancels_matching_tasks_and_preserves_other_groups() {
                         move |cancel: CancelToken| {
                             started_a_tx.send(()).unwrap();
                             release_a_rx.recv_timeout(Duration::from_secs(3)).unwrap();
-                            canceled_a_worker.store(cancel.is_canceled(), Ordering::Release);
+                            canceled_a_worker.store(bool::from(&cancel), Ordering::Release);
                             Computed(1)
                         },
                     ))
@@ -176,7 +176,7 @@ fn cancellation_group_cancels_matching_tasks_and_preserves_other_groups() {
                         move |cancel: CancelToken| {
                             started_b_tx.send(()).unwrap();
                             release_b_rx.recv_timeout(Duration::from_secs(3)).unwrap();
-                            canceled_b_worker.store(cancel.is_canceled(), Ordering::Release);
+                            canceled_b_worker.store(bool::from(&cancel), Ordering::Release);
                             Computed(2)
                         },
                     ))
@@ -246,7 +246,7 @@ fn cancellation_group_component_cancels_task_spawned_without_explicit_group() {
                         move |cancel: CancelToken| {
                             started_tx.send(()).unwrap();
                             release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
-                            worker_flag.store(cancel.is_canceled(), Ordering::Release);
+                            worker_flag.store(bool::from(&cancel), Ordering::Release);
                             Computed(99)
                         },
                     ))
@@ -302,7 +302,7 @@ fn despawning_entity_signals_cancel_token_immediately() {
                         move |cancel: CancelToken| {
                             started_tx.send(()).unwrap();
                             release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
-                            worker_flag.store(cancel.is_canceled(), Ordering::Release);
+                            worker_flag.store(bool::from(&cancel), Ordering::Release);
                             Computed(7)
                         },
                     ))
@@ -423,11 +423,11 @@ fn lane_backpressure_defers_submission_until_capacity_wakes_and_retry_succeeds()
 
     let mut app = App::new();
     let (wake_tx, wake_rx) = mpsc::sync_channel(16);
-    app.insert_resource(WorkerRuntime::new(
-        WorkerPool::new("backpressure", 1, 1),
-        WorkerPool::new("unused", 0, 0),
-        WorkerPool::new("unused", 0, 0),
-    ))
+    app.insert_resource(WorkerRuntime::from((
+        WorkerPool::from(("backpressure", 1, 1)),
+        WorkerPool::from(("unused", 0, 0)),
+        WorkerPool::from(("unused", 0, 0)),
+    )))
     .insert_resource(JobWake(Waker::from(Arc::new(NotifyWake(wake_tx)))))
     .add_plugins((JobsPlugin, WorkerTaskPlugin::<Computed>::default()))
     .add_systems(Update, submit_pending.in_set(JobSet::Submit));
@@ -435,14 +435,18 @@ fn lane_backpressure_defers_submission_until_capacity_wakes_and_retry_succeeds()
     let (started_tx, started_rx) = mpsc::sync_channel(1);
     let (release_tx, release_rx) = mpsc::sync_channel(1);
     let runtime = app.world().resource::<WorkerRuntime>();
-    let first = runtime
-        .spawn(None, move || {
+    let first = WorkerTask::try_from((
+        &runtime.0.short,
+        None,
+        move |_| {
             started_tx.send(()).unwrap();
             release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
-        })
-        .unwrap();
+        },
+        false,
+    ))
+    .unwrap();
     started_rx.recv_timeout(Duration::from_secs(3)).unwrap();
-    let second = runtime.spawn(None, || ()).unwrap();
+    let second = WorkerTask::try_from((&runtime.0.short, None, |_| (), false)).unwrap();
 
     let entity = app.world_mut().spawn(PendingCompute(21)).id();
     app.update();
@@ -472,11 +476,11 @@ fn lane_backpressure_defers_submission_until_capacity_wakes_and_retry_succeeds()
 fn unavailable_lane_reports_error_on_try_spawn_and_marks_failed_on_spawn() {
     let mut app = App::new();
     let (wake_tx, wake_rx) = mpsc::sync_channel(16);
-    app.insert_resource(WorkerRuntime::new(
-        WorkerPool::new("short-ok", 1, 2),
-        WorkerPool::new("long-off", 0, 0),
-        WorkerPool::new("process-off", 0, 0),
-    ))
+    app.insert_resource(WorkerRuntime::from((
+        WorkerPool::from(("short-ok", 1, 2)),
+        WorkerPool::from(("long-off", 0, 0)),
+        WorkerPool::from(("process-off", 0, 0)),
+    )))
     .insert_resource(JobWake(Waker::from(Arc::new(NotifyWake(wake_tx)))))
     .add_plugins((JobsPlugin, WorkerTaskPlugin::<Computed>::default()));
 
@@ -545,7 +549,7 @@ fn unavailable_lane_reports_error_on_try_spawn_and_marks_failed_on_spawn() {
                         move |cancel: CancelToken| {
                             started_tx.send(()).unwrap();
                             release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
-                            worker_flag.store(cancel.is_canceled(), Ordering::Release);
+                            worker_flag.store(bool::from(&cancel), Ordering::Release);
                             Computed(99)
                         },
                     ))

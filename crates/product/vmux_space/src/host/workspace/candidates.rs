@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use vmux_git::worktree::CheckoutInfo;
+use vmux_git::worktree::{CheckoutInfo, LinkedCheckout, WorktreeRegistration};
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(in crate::host) struct ExistingWorktreeCandidate {
@@ -24,15 +24,14 @@ impl TryFrom<&Path> for ExistingWorktreeCandidates {
         let relative_dir = project_dir
             .strip_prefix(&project_checkout.root)
             .map_err(|_| "project directory is outside its checkout".to_string())?;
-        let mut candidates = project_checkout
-            .worktree_registrations()
+        let mut candidates = Vec::<WorktreeRegistration>::try_from(&project_checkout)
             .map_err(|error| error.0)?
             .into_iter()
             .filter_map(|registration| {
                 let branch = registration.branch?;
                 let checkout = CheckoutInfo::try_from(registration.path.as_path()).ok()?;
                 if checkout.common_dir != project_checkout.common_dir
-                    || !CheckoutInfo::is_linked(&checkout.root)
+                    || !LinkedCheckout::from(checkout.root.as_path()).0
                 {
                     return None;
                 }

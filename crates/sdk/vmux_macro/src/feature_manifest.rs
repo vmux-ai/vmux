@@ -81,14 +81,16 @@ impl TryFrom<Declaration> for TokenStream {
             (
                 TokenStream::new(),
                 quote! {
-                    #crate_path::manifest::FeatureDeclaration::new(
-                        Self::SOURCE,
-                        || {
+                    #crate_path::manifest::FeatureDeclaration {
+                        source: Self::SOURCE,
+                        cache: || {
                             static CACHE: ::std::sync::OnceLock<#crate_path::manifest::FeatureManifest> =
                                 ::std::sync::OnceLock::new();
                             &CACHE
                         },
-                    )
+                        cli_commands: &[],
+                        marker: ::core::marker::PhantomData,
+                    }
                 },
             )
         } else {

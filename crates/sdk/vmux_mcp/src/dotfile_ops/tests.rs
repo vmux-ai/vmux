@@ -25,11 +25,12 @@ impl Fixture {
         let config = directory.path().join("config");
         let home = directory.path().join("home");
         fs::create_dir_all(&home).unwrap();
-        let store = Store::new(config, home);
-        store
-            .paths
-            .write_manifest(&vmux_tool::ToolsManifest::default())
-            .unwrap();
+        let store = Store::from((config, home));
+        <()>::try_from(vmux_tool::ManifestWrite(
+            &store.paths,
+            &vmux_tool::ToolsManifest::default(),
+        ))
+        .unwrap();
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
@@ -47,7 +48,12 @@ impl Fixture {
     }
 
     pub(super) fn package(&self, name: &str) -> PathBuf {
-        let root = self.store.paths.dotfiles_dir().join(name);
+        let root = self
+            .store
+            .paths
+            .config_dir
+            .join("tools/dotfiles")
+            .join(name);
         fs::create_dir_all(root.join(".config")).unwrap();
         fs::write(root.join(".zshrc"), b"shell").unwrap();
         fs::write(root.join(".config/editor"), b"editor").unwrap();

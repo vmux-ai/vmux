@@ -8,9 +8,9 @@ use bevy_ecs::prelude::*;
 use bevy_reflect::Reflect;
 
 pub use crate::core::worktree::{
-    BaseRef, BranchChange, BranchHolder, CheckoutInfo, LinkedRepoRoot, LinkedWorkspaceError,
-    RepoInfo, RepoLabel, RepoName, ValidatedLinkedWorkspace, WorktreeCommand, WorktreeInfo,
-    WorktreeRegistration,
+    BaseRef, BranchChange, BranchHolder, CheckoutInfo, InitCheckout, InitialSnapshot,
+    LinkedCheckout, LinkedRepoRoot, LinkedWorkspaceError, RepoInfo, RepoLabel, RepoName,
+    ValidatedLinkedWorkspace, WorktreeCommand, WorktreeInfo, WorktreeRegistration,
 };
 use fingerprint::{CheckoutFingerprint, PathFingerprint};
 
@@ -144,13 +144,17 @@ pub struct TabWorktreeReady {
     execution_fingerprint: PathFingerprint,
 }
 
-impl TabWorktreeReady {
-    pub fn new(
-        execution_dir: &Path,
-        project_dir: &str,
-        metadata: &TabWorktree,
-        checkout: &CheckoutInfo,
-    ) -> Result<Self, WorktreeFingerprintError> {
+impl TryFrom<(&Path, &str, &TabWorktree, &CheckoutInfo)> for TabWorktreeReady {
+    type Error = WorktreeFingerprintError;
+
+    fn try_from(
+        (execution_dir, project_dir, metadata, checkout): (
+            &Path,
+            &str,
+            &TabWorktree,
+            &CheckoutInfo,
+        ),
+    ) -> Result<Self, Self::Error> {
         let checkout_fingerprint = CheckoutFingerprint::try_from(checkout)
             .map_err(|()| WorktreeFingerprintError::Checkout)?;
         let execution_fingerprint = PathFingerprint::try_from(execution_dir)

@@ -17,6 +17,8 @@ use vmux_dx::package::PackageWorkflowPlugin;
 #[cfg(feature = "dx")]
 use vmux_dx::package::updates::AutoUpdateSession;
 use vmux_ecs::time::TimePlugin;
+#[cfg(feature = "dx")]
+use vmux_manifest::manifest::FeatureManifest;
 
 fn main() -> AppExit {
     #[cfg(feature = "runtime")]
@@ -47,12 +49,8 @@ fn main() -> AppExit {
     #[cfg(feature = "dx")]
     {
         let args = env::args_os().skip(1);
-        if vmux_dx::DxSelection::from((
-            args.collect(),
-            [CiFeature::MANIFEST.manifest().clone()].as_slice(),
-        ))
-        .0
-        {
+        let ci_manifest: &'static FeatureManifest = CiFeature::MANIFEST.into();
+        if vmux_dx::DxSelection::from((args.collect(), [ci_manifest.clone()].as_slice())).0 {
             let mut app = App::new();
             app.add_plugins((
                 vmux_ecs::ErrorHandlerPlugin::default(),

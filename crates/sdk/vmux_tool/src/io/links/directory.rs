@@ -172,7 +172,7 @@ impl
                     source: &pair.source,
                 })?)
         })();
-        if matches!(owned, Ok(true)) && !cancel.is_canceled() {
+        if matches!(owned, Ok(true)) && !bool::from(cancel) {
             match UnlinkedAt::try_from((
                 &*entry.slot.directory.file,
                 entry.holder.as_os_str(),
@@ -206,7 +206,7 @@ impl
             ));
         }
         owned?;
-        if cancel.is_canceled() {
+        if bool::from(cancel) {
             return Err("link removal canceled".into());
         }
         Ok(Self(false))

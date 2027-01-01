@@ -17,7 +17,7 @@ impl Fixture {
     fn new() -> Self {
         IoTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(2).build());
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::new(directory.path(), directory.path());
+        let store = Store::from((directory.path(), directory.path()));
         let mut app = App::new();
         app.add_plugins(StoragePlugin);
         Self {
@@ -60,9 +60,9 @@ impl Fixture {
 fn canceled_pending_write_preserves_the_committed_manifest() {
     let mut fixture = Fixture::new();
     let mut committed = ToolsManifest::default();
-    committed = mem::take(&mut committed).with_package("npm", "keep", true);
-    fixture.store.paths.write_manifest(&committed).unwrap();
-    let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
+    committed = ToolsManifest::from((mem::take(&mut committed), "npm", "keep", true));
+    <()>::try_from(crate::ManifestWrite(&fixture.store.paths, &committed)).unwrap();
+    let before = fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap();
     let entity = fixture
         .app
         .world_mut()
@@ -86,10 +86,10 @@ fn canceled_pending_write_preserves_the_committed_manifest() {
             .is_err()
     );
     assert_eq!(
-        fs::read(fixture.store.paths.manifest_path()).unwrap(),
+        fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap(),
         before
     );
-    assert!(fixture.store.execution.lease().is_some());
+    assert!(crate::Lease::try_from(&fixture.store.execution).is_ok());
 }
 
 #[test]
@@ -97,12 +97,16 @@ fn canceled_storage_work_drains_a_pending_lease_without_writing() {
     for write in [false, true] {
         let mut fixture = Fixture::new();
         let mut committed = ToolsManifest::default();
-        committed = mem::take(&mut committed).with_package("npm", "keep", true);
-        fixture.store.paths.write_manifest(&committed).unwrap();
-        let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
-        fs::create_dir_all(fixture.store.paths.root()).unwrap();
-        fs::write(fixture.store.paths.brewfile_path(), "tap 'preserved'\n").unwrap();
-        let blocker = fixture.store.execution.lease().unwrap();
+        committed = ToolsManifest::from((mem::take(&mut committed), "npm", "keep", true));
+        <()>::try_from(crate::ManifestWrite(&fixture.store.paths, &committed)).unwrap();
+        let before = fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap();
+        fs::create_dir_all(fixture.store.paths.config_dir.join("tools")).unwrap();
+        fs::write(
+            fixture.store.paths.config_dir.join("tools/Brewfile"),
+            "tap 'preserved'\n",
+        )
+        .unwrap();
+        let blocker = crate::Lease::try_from(&fixture.store.execution).unwrap();
         let entity = fixture
             .app
             .world_mut()
@@ -178,11 +182,11 @@ fn canceled_storage_work_drains_a_pending_lease_without_writing() {
             thread::sleep(Duration::from_millis(2));
         }
         assert_eq!(
-            fs::read(fixture.store.paths.manifest_path()).unwrap(),
+            fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap(),
             before
         );
         assert_eq!(
-            fs::read_to_string(fixture.store.paths.brewfile_path()).unwrap(),
+            fs::read_to_string(fixture.store.paths.config_dir.join("tools/Brewfile")).unwrap(),
             "tap 'preserved'\n"
         );
         assert!(
@@ -199,7 +203,7 @@ fn canceled_storage_work_drains_a_pending_lease_without_writing() {
                 .get::<vmux_ecs::OperationRetained>(entity)
                 .is_none()
         );
-        assert!(fixture.store.execution.lease().is_some());
+        assert!(crate::Lease::try_from(&fixture.store.execution).is_ok());
     }
 }
 
@@ -233,10 +237,18 @@ fn legacy_layout_moves_files_before_reconciling_brewfile() {
     assert_eq!(manifest.packages["homebrew-cask"], ["ghostty"]);
     assert!(!legacy.exists());
     assert_eq!(
-        fs::read_to_string(fixture.store.paths.root().join("dotfiles/shell/.zshrc")).unwrap(),
+        fs::read_to_string(
+            fixture
+                .store
+                .paths
+                .config_dir
+                .join("tools")
+                .join("dotfiles/shell/.zshrc")
+        )
+        .unwrap(),
         "export VMUX=1\n"
     );
-    assert!(fixture.store.execution.lease().is_some());
+    assert!(crate::Lease::try_from(&fixture.store.execution).is_ok());
 }
 
 #[test]
@@ -276,7 +288,7 @@ fn requests_without_a_store_fail_instead_of_waiting_forever() {
             .0
             .is_err()
     );
-    assert!(!fixture.store.paths.root().exists());
+    assert!(!fixture.store.paths.config_dir.join("tools").exists());
 }
 
 #[test]
@@ -315,14 +327,14 @@ fn conflicting_requests_cannot_overwrite_one_anothers_io() {
             .0
             .is_err()
     );
-    assert!(fixture.store.execution.lease().is_some());
-    assert!(!fixture.store.paths.root().exists());
+    assert!(crate::Lease::try_from(&fixture.store.execution).is_ok());
+    assert!(!fixture.store.paths.config_dir.join("tools").exists());
 }
 
 #[test]
 fn read_preserves_caller_retention_until_its_own_work_finishes() {
     let mut fixture = Fixture::new();
-    let blocker = fixture.store.execution.lease().unwrap();
+    let blocker = crate::Lease::try_from(&fixture.store.execution).unwrap();
     let entity = fixture
         .app
         .world_mut()
@@ -368,7 +380,7 @@ fn read_preserves_caller_retention_until_its_own_work_finishes() {
             .get::<vmux_ecs::OperationRetained>(entity)
             .is_some()
     );
-    assert!(fixture.store.execution.lease().is_some());
+    assert!(crate::Lease::try_from(&fixture.store.execution).is_ok());
 }
 
 #[test]
@@ -376,9 +388,9 @@ fn ambiguous_legacy_layout_refuses_without_overwriting_either_directory() {
     let mut fixture = Fixture::new();
     let legacy = fixture.directory.path().join("registry");
     fs::create_dir_all(&legacy).unwrap();
-    fs::create_dir_all(fixture.store.paths.root()).unwrap();
+    fs::create_dir_all(fixture.store.paths.config_dir.join("tools")).unwrap();
     fs::write(legacy.join("registry.toml"), "legacy").unwrap();
-    fs::write(fixture.store.paths.manifest_path(), "current").unwrap();
+    fs::write(fixture.store.paths.config_dir.join("tools.ron"), "current").unwrap();
     let entity = fixture.read(false);
     assert!(
         fixture
@@ -394,20 +406,20 @@ fn ambiguous_legacy_layout_refuses_without_overwriting_either_directory() {
         "legacy"
     );
     assert_eq!(
-        fs::read_to_string(fixture.store.paths.manifest_path()).unwrap(),
+        fs::read_to_string(fixture.store.paths.config_dir.join("tools.ron")).unwrap(),
         "current"
     );
-    assert!(fixture.store.execution.lease().is_some());
+    assert!(crate::Lease::try_from(&fixture.store.execution).is_ok());
 }
 
 #[test]
 fn retained_lease_serializes_read_write_and_preserves_foreign_brewfile_lines() {
     let mut fixture = Fixture::new();
-    fs::create_dir_all(fixture.store.paths.root()).unwrap();
-    let path = fixture.store.paths.brewfile_path();
+    fs::create_dir_all(fixture.store.paths.config_dir.join("tools")).unwrap();
+    let path = fixture.store.paths.config_dir.join("tools/Brewfile");
     fs::write(&path, "tap \"homebrew/cask-fonts\"\n# keep this\nbrew \"fd\", link: false\nbrew \"old\"\nmas \"Xcode\", id: 497799835\n").unwrap();
     let entity = fixture.read(true);
-    assert!(fixture.store.execution.lease().is_none());
+    assert!(crate::Lease::try_from(&fixture.store.execution).is_err());
     let mut manifest = fixture
         .app
         .world()
@@ -438,13 +450,13 @@ fn retained_lease_serializes_read_write_and_preserves_foreign_brewfile_lines() {
         fs::read_to_string(&path).unwrap(),
         "tap \"homebrew/cask-fonts\"\n# keep this\nbrew \"fd\", link: false\nmas \"Xcode\", id: 497799835\nbrew \"ripgrep\"\ncask \"ghostty\"\n"
     );
-    assert!(fixture.store.execution.lease().is_none());
+    assert!(crate::Lease::try_from(&fixture.store.execution).is_err());
     fixture
         .app
         .world_mut()
         .entity_mut(entity)
         .remove::<StoreLease>();
-    assert!(fixture.store.execution.lease().is_some());
+    assert!(crate::Lease::try_from(&fixture.store.execution).is_ok());
     let fresh = fixture.read(false);
     let persisted = fixture
         .app

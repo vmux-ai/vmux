@@ -95,8 +95,8 @@ impl From<(Vec<OsString>, &[FeatureManifest])> for Host {
         app.world_mut()
             .spawn((Name::new("Workspace input"), Input(arguments)));
         app.insert_resource(Probe).add_plugins(WorkspacePlugin);
-        app.world_mut()
-            .spawn(crate::Feature::MANIFEST.manifest().clone());
+        let manifest: &'static FeatureManifest = crate::Feature::MANIFEST.into();
+        app.world_mut().spawn(manifest.clone());
         for manifest in extra {
             app.world_mut().spawn(manifest.clone());
         }

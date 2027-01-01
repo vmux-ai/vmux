@@ -109,11 +109,17 @@ impl From<&GitStatusRequestInput> for GitStatusRequestIdentity {
     }
 }
 
+type GitStatusEntry = (
+    GitStatusRequestIdentity,
+    Result<GitFileStatus, String>,
+    Result<Option<GitWatchSubscription>, String>,
+);
+
 #[derive(Component)]
 struct GitStatusTask {
     key: Option<PathBuf>,
     requests: Vec<GitStatusRequestIdentity>,
-    task: GitTask<GitStatusResults>,
+    task: GitTask<Vec<GitStatusEntry>>,
 }
 
 #[derive(Clone, Copy)]
@@ -123,95 +129,110 @@ struct GitStatusRequestIdentity {
     revision: u64,
 }
 
-struct GitStatusResult {
-    identity: GitStatusRequestIdentity,
-    status: Result<GitFileStatus, String>,
-    watch: Result<Option<GitWatchSubscription>, String>,
+struct SpawnGitStatusTask {
+    key: Option<PathBuf>,
+    requests: Vec<GitStatusRequestInput>,
+    wake: Option<Waker>,
 }
 
-struct GitStatusResults {
-    values: Vec<GitStatusResult>,
-}
+impl Command for SpawnGitStatusTask {
+    type Out = ();
 
-impl From<Vec<GitStatusRequestInput>> for GitStatusResults {
-    fn from(requests: Vec<GitStatusRequestInput>) -> Self {
-        let mut values = Vec::new();
-        let mut repositories = HashMap::<PathBuf, (Repository, Vec<GitStatusRequestInput>)>::new();
-        for request in requests {
-            let repository = match request.repo_root.as_ref() {
-                Some(root) => Ok(Repository::from(root.clone())),
-                None => Repository::try_from(request.path.as_path()),
-            };
-            match repository {
-                Ok(repository) => {
-                    let key = PathBuf::from(PathIdentity::resolve(&repository.0));
-                    repositories
-                        .entry(key)
-                        .or_insert_with(|| (repository, Vec::new()))
-                        .1
-                        .push(request);
-                }
-                Err(error) if bool::from(RepositoryQuery(&request.path)) => {
-                    values.push(GitStatusResult {
-                        identity: GitStatusRequestIdentity::from(&request),
-                        status: Err(error.0),
-                        watch: Ok(None),
-                    });
-                }
-                Err(_) => {
-                    let status = GitFileStatus::from(RepositoryQuery(&request.path));
-                    values.push(GitStatusResult {
-                        identity: GitStatusRequestIdentity::from(&request),
-                        status: Ok(status),
-                        watch: Ok(None),
-                    });
-                }
-            }
-        }
-        for (_, (repository, requests)) in repositories {
-            let prepare_watch = requests.iter().any(|request| request.prepare_watch);
-            let watch = if prepare_watch {
-                GitWatchSubscription::try_from(repository.0.as_path())
-                    .map(Some)
-                    .map_err(|error| error.0)
-            } else {
-                Ok(None)
-            };
-            let paths = requests
-                .iter()
-                .map(|request| request.path.clone())
-                .collect::<Vec<_>>();
-            match CatalogPage::<GitFileStatus>::try_from((repository.0.as_path(), paths.as_slice()))
-                .map(|page| page.entries)
-            {
-                Ok(events) => {
-                    for (request, mut status) in requests.into_iter().zip(events) {
-                        if request.dirty {
-                            status.file_status = match status.file_status {
-                                FileStatus::Clean => FileStatus::Modified,
-                                FileStatus::Staged => FileStatus::StagedModified,
-                                value => value,
-                            };
+    fn apply(self, world: &mut World) {
+        let identities: Vec<_> = self
+            .requests
+            .iter()
+            .map(GitStatusRequestIdentity::from)
+            .collect();
+        let requests = self.requests;
+        let Ok(task) = GitTask::try_from((
+            &world.resource::<Runtime>().interactive,
+            self.wake,
+            move || {
+                let mut values = Vec::new();
+                let mut repos = HashMap::<PathBuf, (Repository, Vec<GitStatusRequestInput>)>::new();
+                for req in requests {
+                    let id = GitStatusRequestIdentity::from(&req);
+                    let repo = match req.repo_root.as_ref() {
+                        Some(root) => Ok(Repository::from(root.clone())),
+                        None => Repository::try_from(req.path.as_path()),
+                    };
+                    match repo {
+                        Ok(repo) => {
+                            let key = PathBuf::from(PathIdentity::resolve(&repo.0));
+                            repos
+                                .entry(key)
+                                .or_insert_with(|| (repo, Vec::new()))
+                                .1
+                                .push(req);
                         }
-                        values.push(GitStatusResult {
-                            identity: GitStatusRequestIdentity::from(&request),
-                            status: Ok(status),
-                            watch: watch.clone(),
-                        });
+                        Err(err) if bool::from(RepositoryQuery(&req.path)) => {
+                            values.push((id, Err(err.0), Ok(None)));
+                        }
+                        Err(_) => {
+                            values.push((
+                                id,
+                                Ok(GitFileStatus::from(RepositoryQuery(&req.path))),
+                                Ok(None),
+                            ));
+                        }
                     }
                 }
-                Err(error) => {
-                    for request in requests {
-                        values.push(GitStatusResult {
-                            identity: GitStatusRequestIdentity::from(&request),
-                            status: Err(error.0.clone()),
-                            watch: watch.clone(),
-                        });
+                for (_, (repo, reqs)) in repos {
+                    let watch = if reqs.iter().any(|r| r.prepare_watch) {
+                        GitWatchSubscription::try_from(repo.0.as_path())
+                            .map(Some)
+                            .map_err(|e| e.0)
+                    } else {
+                        Ok(None)
+                    };
+                    let paths: Vec<_> = reqs.iter().map(|r| r.path.clone()).collect();
+                    match CatalogPage::<GitFileStatus>::try_from((
+                        repo.0.as_path(),
+                        paths.as_slice(),
+                    )) {
+                        Ok(page) => {
+                            for (req, mut status) in reqs.into_iter().zip(page.entries) {
+                                if req.dirty {
+                                    status.file_status = match status.file_status {
+                                        FileStatus::Clean => FileStatus::Modified,
+                                        FileStatus::Staged => FileStatus::StagedModified,
+                                        value => value,
+                                    };
+                                }
+                                values.push((
+                                    GitStatusRequestIdentity::from(&req),
+                                    Ok(status),
+                                    watch.clone(),
+                                ));
+                            }
+                        }
+                        Err(err) => {
+                            for req in reqs {
+                                values.push((
+                                    GitStatusRequestIdentity::from(&req),
+                                    Err(err.0.clone()),
+                                    watch.clone(),
+                                ));
+                            }
+                        }
                     }
                 }
+                values
+            },
+        )) else {
+            return;
+        };
+        for id in &identities {
+            if let Ok(mut entity) = world.get_entity_mut(id.webview) {
+                entity.remove::<PendingGitStatus>();
             }
         }
-        Self { values }
+        world.spawn(GitStatusTask {
+            key: self.key,
+            requests: identities,
+            task,
+        });
     }
 }
 
@@ -317,43 +338,41 @@ fn poll_tasks(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let Some(output) = task.task.poll() else {
+        let Some(output) = task.task.next() else {
             continue;
         };
         let results = match output {
             Ok(results) => results,
-            Err(_) => GitStatusResults {
-                values: task
-                    .requests
-                    .iter()
-                    .copied()
-                    .map(|identity| GitStatusResult {
+            Err(_) => task
+                .requests
+                .iter()
+                .copied()
+                .map(|identity| {
+                    (
                         identity,
-                        status: Err("Git status worker panicked".to_string()),
-                        watch: Ok(None),
-                    })
-                    .collect(),
-            },
+                        Err("Git status worker panicked".to_string()),
+                        Ok(None),
+                    )
+                })
+                .collect(),
         };
-        for result in results.values {
-            let Ok(mut file) = files.get_mut(result.identity.webview) else {
+        for (identity, status, watch_result) in results {
+            let Ok(mut file) = files.get_mut(identity.webview) else {
                 continue;
             };
-            if file.document != result.identity.document
-                || file.generation != result.identity.revision
-            {
+            if file.document != identity.document || file.generation != identity.revision {
                 continue;
             }
-            match result.status {
+            match status {
                 Ok(status) => {
                     let path = status.path.clone();
                     let _ = FileGitStatusApplied::from((&mut *file, status));
-                    let watch_error = match result.watch {
+                    let watch_error = match watch_result {
                         Ok(Some(subscription)) => {
                             if let Some(watch) = watch.as_deref_mut() {
                                 let _ = SubscribedRepoRoot::from((
                                     watch,
-                                    result.identity.webview,
+                                    identity.webview,
                                     Path::new(&path),
                                     GitSubscriptionKind::File,
                                     subscription,
@@ -368,7 +387,7 @@ fn poll_tasks(
                         file.state.message = message;
                     }
                     commands.trigger(FileDiffRefresh {
-                        entity: result.identity.webview,
+                        entity: identity.webview,
                     });
                 }
                 Err(message) => {
@@ -413,7 +432,6 @@ fn submit_requests(
     pending: Query<(Entity, &PendingGitStatus)>,
     tasks: Query<&GitStatusTask>,
     wake: Option<Res<vmux_ecs::JobWake>>,
-    runtime: Res<Runtime>,
     mut commands: Commands,
 ) {
     let active: HashSet<Option<PathBuf>> = tasks.iter().map(|task| task.key.clone()).collect();
@@ -438,28 +456,10 @@ fn submit_requests(
     }
     let wake = wake.as_deref().map(|wake| wake.0.clone());
     for (key, requests) in batches {
-        let identities = requests
-            .iter()
-            .map(GitStatusRequestIdentity::from)
-            .collect::<Vec<_>>();
-        let pending = identities
-            .iter()
-            .map(|identity| identity.webview)
-            .collect::<Vec<_>>();
-        let Some(task) = runtime
-            .interactive
-            .try_spawn(wake.clone(), move || GitStatusResults::from(requests))
-            .ok()
-        else {
-            continue;
-        };
-        for webview in pending {
-            commands.entity(webview).remove::<PendingGitStatus>();
-        }
-        commands.spawn(GitStatusTask {
+        commands.queue(SpawnGitStatusTask {
             key,
-            requests: identities,
-            task,
+            requests,
+            wake: wake.clone(),
         });
     }
 }

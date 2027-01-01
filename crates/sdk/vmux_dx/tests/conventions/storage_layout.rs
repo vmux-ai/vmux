@@ -53,7 +53,7 @@ fn manifest_files_use_vmux_ron_exclusively() {
         let full = root.join(relative);
         let source = fs::read_to_string(&full)
             .unwrap_or_else(|error| panic!("read {}: {error}", relative.display()));
-        if let Err(error) = FeatureManifest::try_parse(&source) {
+        if let Err(error) = FeatureManifest::try_from(&source) {
             parse_errors.push(format!("{}: {error}", relative.display()));
         }
     }

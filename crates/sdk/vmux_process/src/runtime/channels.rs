@@ -50,25 +50,27 @@ pub(super) struct ProcessQuerySenders {
     pub(super) is_copy_mode: mpsc::UnboundedSender<IsCopyModeRequest>,
 }
 
+pub(super) type RequestInboxes = (
+    RuntimeInbox<CreateRequest>,
+    RuntimeInbox<SubscribeRequest>,
+    RuntimeInbox<SubscribeOutputRequest>,
+    RuntimeInbox<InputRequest>,
+    RuntimeInbox<DirectoryRequest>,
+    RuntimeInbox<MouseWheelRequest>,
+    RuntimeInbox<ScrollWindowRequest>,
+    RuntimeInbox<ResizeRequest>,
+    RuntimeInbox<ListRequest>,
+    RuntimeInbox<RemoveRequest>,
+    RuntimeInbox<KillRequest>,
+    RuntimeInbox<SnapshotRequest>,
+    RuntimeInbox<SetSelectionRequest>,
+    RuntimeInbox<ExtendSelectionRequest>,
+    RuntimeInbox<SelectWordRequest>,
+);
+
 pub(super) struct OpenedProcessRequests(
     pub(super) ProcessRequestSenders,
-    pub(super)  (
-        RuntimeInbox<CreateRequest>,
-        RuntimeInbox<SubscribeRequest>,
-        RuntimeInbox<SubscribeOutputRequest>,
-        RuntimeInbox<InputRequest>,
-        RuntimeInbox<DirectoryRequest>,
-        RuntimeInbox<MouseWheelRequest>,
-        RuntimeInbox<ScrollWindowRequest>,
-        RuntimeInbox<ResizeRequest>,
-        RuntimeInbox<ListRequest>,
-        RuntimeInbox<RemoveRequest>,
-        RuntimeInbox<KillRequest>,
-        RuntimeInbox<SnapshotRequest>,
-        RuntimeInbox<SetSelectionRequest>,
-        RuntimeInbox<ExtendSelectionRequest>,
-        RuntimeInbox<SelectWordRequest>,
-    ),
+    pub(super) RequestInboxes,
 );
 
 impl From<()> for OpenedProcessRequests {
@@ -128,46 +130,42 @@ impl From<()> for OpenedProcessRequests {
 }
 
 #[cfg(any(test, debug_assertions))]
-pub(super) struct OpenedProcessQueries(
-    pub(super) ProcessQuerySenders,
-    pub(super)  (
-        RuntimeInbox<SelectLineRequest>,
-        RuntimeInbox<SelectionTextRequest>,
-        RuntimeInbox<EnterCopyModeRequest>,
-        RuntimeInbox<ExitCopyModeRequest>,
-        RuntimeInbox<CopyModeRequest>,
-        RuntimeInbox<ShutdownRequest>,
-        RuntimeInbox<CountRequest>,
-        RuntimeInbox<OutputRequest>,
-        RuntimeInbox<CaptureRequest>,
-        RuntimeInbox<TranscriptRequest>,
-        RuntimeInbox<CommandExitRequest>,
-        RuntimeInbox<RunCompletionRequest>,
-        RuntimeInbox<ExitCodeRequest>,
-        RuntimeInbox<FeedOutputRequest>,
-        RuntimeInbox<IsCopyModeRequest>,
-    ),
+pub(super) type QueryInboxes = (
+    RuntimeInbox<SelectLineRequest>,
+    RuntimeInbox<SelectionTextRequest>,
+    RuntimeInbox<EnterCopyModeRequest>,
+    RuntimeInbox<ExitCopyModeRequest>,
+    RuntimeInbox<CopyModeRequest>,
+    RuntimeInbox<ShutdownRequest>,
+    RuntimeInbox<CountRequest>,
+    RuntimeInbox<OutputRequest>,
+    RuntimeInbox<CaptureRequest>,
+    RuntimeInbox<TranscriptRequest>,
+    RuntimeInbox<CommandExitRequest>,
+    RuntimeInbox<RunCompletionRequest>,
+    RuntimeInbox<ExitCodeRequest>,
+    RuntimeInbox<FeedOutputRequest>,
+    RuntimeInbox<IsCopyModeRequest>,
 );
 
 #[cfg(not(any(test, debug_assertions)))]
-pub(super) struct OpenedProcessQueries(
-    pub(super) ProcessQuerySenders,
-    pub(super)  (
-        RuntimeInbox<SelectLineRequest>,
-        RuntimeInbox<SelectionTextRequest>,
-        RuntimeInbox<EnterCopyModeRequest>,
-        RuntimeInbox<ExitCopyModeRequest>,
-        RuntimeInbox<CopyModeRequest>,
-        RuntimeInbox<ShutdownRequest>,
-        RuntimeInbox<CountRequest>,
-        RuntimeInbox<OutputRequest>,
-        RuntimeInbox<CaptureRequest>,
-        RuntimeInbox<TranscriptRequest>,
-        RuntimeInbox<CommandExitRequest>,
-        RuntimeInbox<RunCompletionRequest>,
-        RuntimeInbox<ExitCodeRequest>,
-    ),
+pub(super) type QueryInboxes = (
+    RuntimeInbox<SelectLineRequest>,
+    RuntimeInbox<SelectionTextRequest>,
+    RuntimeInbox<EnterCopyModeRequest>,
+    RuntimeInbox<ExitCopyModeRequest>,
+    RuntimeInbox<CopyModeRequest>,
+    RuntimeInbox<ShutdownRequest>,
+    RuntimeInbox<CountRequest>,
+    RuntimeInbox<OutputRequest>,
+    RuntimeInbox<CaptureRequest>,
+    RuntimeInbox<TranscriptRequest>,
+    RuntimeInbox<CommandExitRequest>,
+    RuntimeInbox<RunCompletionRequest>,
+    RuntimeInbox<ExitCodeRequest>,
 );
+
+pub(super) struct OpenedProcessQueries(pub(super) ProcessQuerySenders, pub(super) QueryInboxes);
 
 impl From<()> for OpenedProcessQueries {
     fn from((): ()) -> Self {

@@ -1,3 +1,4 @@
+use std::any::TypeId;
 use std::env;
 use std::error::Error;
 use std::fmt;
@@ -9,6 +10,7 @@ use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
 
 use vmux_ecs::OperationState;
+use vmux_manifest::manifest::FeatureId;
 
 use crate::manifest::{Store, ToolsManifest};
 use crate::{
@@ -39,7 +41,13 @@ pub struct NpmProvider;
 
 fn spawn(mut commands: Commands) {
     let provider = commands
-        .spawn((ProviderBinding::new::<crate::Feature>(2), NpmProvider))
+        .spawn((
+            ProviderBinding {
+                feature: FeatureId(TypeId::of::<crate::Feature>()),
+                index: 2,
+            },
+            NpmProvider,
+        ))
         .id();
     commands.entity(provider).insert((
         crate::observation::Handler,
@@ -66,7 +74,7 @@ fn route(
         }
         commands
             .entity(entity)
-            .insert((StoreOperation, ImportNpmManifest::new(path)));
+            .insert((StoreOperation, ImportNpmManifest { path: path.into() }));
     }
 }
 
@@ -87,13 +95,7 @@ fn finish(
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct ImportNpmManifest {
-    path: PathBuf,
-}
-
-impl ImportNpmManifest {
-    pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self { path: path.into() }
-    }
+    pub path: PathBuf,
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,7 +179,7 @@ fn read(
             }
         };
         let path = if let Ok(relative) = input.path.strip_prefix("~") {
-            store.paths.home().join(relative)
+            store.paths.home.join(relative)
         } else if input.path.is_absolute() {
             input.path.clone()
         } else {
@@ -247,7 +249,8 @@ fn commit(
             {
                 packages += 1;
             }
-            *manifest = mem::take(&mut *manifest).with_package("npm", name, true);
+            *manifest =
+                ToolsManifest::from((mem::take(&mut *manifest), "npm", name.as_str(), true));
         }
         commands.entity(entity).insert((
             NpmPlan { packages },

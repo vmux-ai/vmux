@@ -65,7 +65,11 @@ impl Plugin for FaviconProxyPlugin {
         app.insert_resource(FaviconProxySender(sender))
             .insert_resource(FaviconProxyReceiver(receiver.0))
             .insert_resource(FaviconProxyRuntime {
-                pool: WorkerPool::new("vmux-favicon", FAVICON_WORKER_COUNT, FAVICON_QUEUE_CAPACITY),
+                pool: WorkerPool::from((
+                    "vmux-favicon",
+                    FAVICON_WORKER_COUNT,
+                    FAVICON_QUEUE_CAPACITY,
+                )),
                 client,
             })
             .add_systems(PostUpdate, (complete, drain).chain());
@@ -214,7 +218,7 @@ fn drain(
     for (cache_key, (request, waiters)) in queued {
         let client = runtime.client.clone();
         let waker = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-        let task = runtime.pool.spawn(waker, move || {
+        let task = WorkerTask::try_from((&runtime.pool, waker, move || {
             let detect_mime = |bytes: &[u8]| -> Option<&'static str> {
                 if bytes.starts_with(PNG_MAGIC) {
                     return Some("image/png");
@@ -273,7 +277,8 @@ fn drain(
                 }
             }
             None
-        });
+        }))
+        .ok();
         if let Some(task) = task {
             commands.spawn(FaviconInFlight {
                 cache_key,
@@ -295,10 +300,10 @@ fn drain(
 
 fn complete(mut in_flight: Populated<(Entity, &mut FaviconInFlight)>, mut commands: Commands) {
     for (entity, mut entry) in &mut in_flight {
-        let result = match entry.task.poll() {
+        let result = match entry.task.next() {
             Some(Ok(result)) => result,
             Some(Err(_)) => None,
-            None if entry.task.is_finished() => None,
+            None if bool::from(&entry.task) => None,
             None => continue,
         };
         let response = match result {

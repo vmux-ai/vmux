@@ -22,7 +22,7 @@ impl TryFrom<(CreateTemporary, CancelToken)> for Payload<Arc<Temporary>> {
     type Error = Failure;
 
     fn try_from((job, cancel): (CreateTemporary, CancelToken)) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Packaging canceled"));
         }
         Temporary::try_from((&job.parent, &job.prefix))
@@ -51,7 +51,7 @@ impl TryFrom<(WriteArchive, CancelToken)> for Payload<()> {
     type Error = Failure;
 
     fn try_from((job, cancel): (WriteArchive, CancelToken)) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Packaging canceled"));
         }
         let mut options = OpenOptions::new();
@@ -97,7 +97,7 @@ impl TryFrom<(ReadArchive, CancelToken)> for Payload<Vec<u8>> {
     type Error = Failure;
 
     fn try_from((job, cancel): (ReadArchive, CancelToken)) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Packaging canceled"));
         }
         let mut options = OpenOptions::new();
@@ -155,7 +155,7 @@ mod tests {
                 binary,
                 destination: archive.clone(),
             },
-            CancelToken::none(),
+            CancelToken::default(),
         ))
         .unwrap();
         let decoder = GzDecoder::new(File::open(archive).unwrap());
@@ -183,7 +183,7 @@ mod tests {
                     binary,
                     destination: archive.clone(),
                 },
-                CancelToken::none(),
+                CancelToken::default(),
             ))
             .is_err()
         );

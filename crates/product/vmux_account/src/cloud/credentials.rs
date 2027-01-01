@@ -102,7 +102,7 @@ fn submit_read_stored_key(
             Lane::Short,
             move |cancel: CancelToken| {
                 let result = (|| -> Result<Option<KeyMaterial>, String> {
-                    if cancel.is_canceled() {
+                    if bool::from(&cancel) {
                         return Err("account credential read canceled".into());
                     }
                     let Some(bytes) = ExistingAccountCredential::try_from((data, scope))?.0 else {
@@ -229,7 +229,7 @@ fn submit_read_key(
             Lane::Short,
             move |cancel: CancelToken| {
                 let result = (|| -> Result<KeyMaterial, String> {
-                    if cancel.is_canceled() {
+                    if bool::from(&cancel) {
                         return Err("account credential read canceled".into());
                     }
                     let mut proposed = Zeroizing::new([0u8; 48]);

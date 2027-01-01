@@ -8,7 +8,8 @@ use vmux_ecs::input::NativeKey;
 
 pub use context::{KeyContext, NormalizedWhen, When};
 pub use keymap::{
-    Binding, ChordLookup, ChordMatch, Keymap, KeymapConflict, KeymapTable, KeymapView, Source,
+    Binding, ChordLookup, ChordMatch, DirectCommand, HasChordPrefix, Keymap, KeymapConflict,
+    KeymapTable, KeymapView, ScopedCommand, ShortcutResolves, Source,
 };
 
 mod context;
@@ -63,20 +64,17 @@ impl From<&NativeKey> for KeyCombo {
     }
 }
 
-impl KeyCombo {
-    pub fn parse(value: &str) -> Option<Self> {
-        value.parse().ok()
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BareEscape(pub bool);
 
-    pub fn from_stroke(stroke: &KeyStroke) -> Option<Self> {
-        Self::try_from(stroke).ok()
-    }
-
-    pub fn is_bare_escape(&self) -> bool {
-        self.key == KeyCode::Escape
-            && !self.modifiers.ctrl
-            && !self.modifiers.alt
-            && !self.modifiers.super_key
+impl From<&KeyCombo> for BareEscape {
+    fn from(combo: &KeyCombo) -> Self {
+        Self(
+            combo.key == KeyCode::Escape
+                && !combo.modifiers.ctrl
+                && !combo.modifiers.alt
+                && !combo.modifiers.super_key,
+        )
     }
 }
 

@@ -43,7 +43,10 @@ fn deactivate(
     if panels.contains(webview) {
         commands.trigger(CommandBarPanelClose { layout: webview });
     }
-    commands.trigger(CommandBarDismiss::new(webview, false));
+    commands.trigger(CommandBarDismiss {
+        webview,
+        restore_keyboard: false,
+    });
 }
 
 fn close(

@@ -471,28 +471,28 @@ mod tests {
         )));
         let _first_lease = Payload::<Arc<Pending>>::try_from((
             WriteFile(first.clone(), b"ready-1".to_vec()),
-            CancelToken::none(),
+            CancelToken::default(),
             guard.clone(),
         ))
         .unwrap();
         assert!(
             Payload::<()>::try_from((
                 RenamePath(first, ready.clone()),
-                CancelToken::none(),
+                CancelToken::default(),
                 guard.clone()
             ))
             .is_ok()
         );
         let _second_lease = Payload::<Arc<Pending>>::try_from((
             WriteFile(second.clone(), b"ready-2".to_vec()),
-            CancelToken::none(),
+            CancelToken::default(),
             guard.clone(),
         ))
         .unwrap();
         assert!(
             Payload::<()>::try_from((
                 RenamePath(second, ready.clone()),
-                CancelToken::none(),
+                CancelToken::default(),
                 guard
             ))
             .is_ok()

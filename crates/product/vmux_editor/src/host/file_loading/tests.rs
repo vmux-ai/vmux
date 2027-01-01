@@ -26,12 +26,11 @@ impl BlockedWorker {
     fn new(runtime: &WorkerRuntime) -> Self {
         let (started, running) = mpsc::sync_channel(1);
         let (release, blocked) = mpsc::sync_channel(1);
-        let task = runtime
-            .try_spawn(Lane::Short, None, move || {
-                started.send(()).unwrap();
-                blocked.recv_timeout(Duration::from_secs(5)).unwrap();
-            })
-            .unwrap();
+        let task = WorkerTask::try_from((&runtime.0, Lane::Short, None, move || {
+            started.send(()).unwrap();
+            blocked.recv_timeout(Duration::from_secs(5)).unwrap();
+        }))
+        .unwrap();
         running.recv_timeout(Duration::from_secs(5)).unwrap();
         Self {
             task,
@@ -49,7 +48,7 @@ impl Drop for BlockedWorker {
         if let Some(release) = self.release.take() {
             let _ = release.send(());
         }
-        self.task.cancel();
+        let () = (&mut self.task).into();
     }
 }
 
@@ -69,11 +68,11 @@ impl Host {
         app.add_plugins(FileLifecyclePlugin)
             .insert_non_send(Browsers::default())
             .insert_resource(job_wake)
-            .insert_resource(WorkerRuntime::new(
-                WorkerPool::new("file-loading", 1, 1),
-                WorkerPool::new("file-loading-long", 0, 0),
-                WorkerPool::new("file-loading-process", 0, 0),
-            ));
+            .insert_resource(WorkerRuntime::from((
+                WorkerPool::from(("file-loading", 1, 1)),
+                WorkerPool::from(("file-loading-long", 0, 0)),
+                WorkerPool::from(("file-loading-process", 0, 0)),
+            )));
         let view = app.world_mut().spawn(FileView { path }).id();
         Self {
             app,

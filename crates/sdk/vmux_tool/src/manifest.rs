@@ -1,10 +1,16 @@
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
+#[cfg(any(not(target_os = "ios"), test))]
+use std::future::Future;
 use std::ops::Not;
 use std::path::{Path, PathBuf};
+#[cfg(any(not(target_os = "ios"), test))]
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::task::Waker;
+#[cfg(any(not(target_os = "ios"), test))]
+use std::task::{Context, Poll};
 
 use bevy_ecs::prelude::Component;
 use ron::ser::{self, PrettyConfig};
@@ -12,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use vmux_path::BoundedFile;
 
-use crate::storage::{LegacyToolsMigration, MAX_CONFIG_READ_BYTES};
+use crate::storage::{LegacyToolsMigration, MAX_CONFIG_READ_BYTES, Migrated};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DotfilesManifest {
@@ -117,12 +123,24 @@ impl TryFrom<&str> for ToolsManifest {
 
 impl ToolsManifest {
     const VERSION: u32 = 1;
+}
 
-    pub fn read(path: &Path) -> Result<Self, ToolsManifestError> {
+impl TryFrom<&PathBuf> for ToolsManifest {
+    type Error = ToolsManifestError;
+
+    fn try_from(path: &PathBuf) -> Result<Self, Self::Error> {
+        Self::try_from(path.as_path())
+    }
+}
+
+impl TryFrom<&Path> for ToolsManifest {
+    type Error = ToolsManifestError;
+
+    fn try_from(path: &Path) -> Result<Self, Self::Error> {
         if path.file_name().and_then(|name| name.to_str()) == Some("tools.ron")
             && let Some(config_dir) = path.parent()
         {
-            LegacyToolsMigration(config_dir).migrate()?;
+            let _ = Migrated::try_from(&LegacyToolsMigration(config_dir))?;
         }
         if !path.is_file() {
             return Ok(Self::default());
@@ -131,33 +149,42 @@ impl ToolsManifest {
             .map_err(|error| ToolsManifestError::Io(error.to_string()))?;
         Self::try_from(source.as_str())
     }
+}
 
-    pub fn with_package(mut self, provider: &str, name: &str, enabled: bool) -> Self {
+impl From<(Self, &str, &str, bool)> for ToolsManifest {
+    fn from((mut manifest, provider, name, enabled): (Self, &str, &str, bool)) -> Self {
         if enabled {
-            let packages = self.packages.entry(provider.to_string()).or_default();
+            let packages = manifest.packages.entry(provider.to_string()).or_default();
             if !packages.iter().any(|package| package == name) {
                 packages.push(name.to_string());
             }
-        } else if let Some(packages) = self.packages.get_mut(provider) {
+        } else if let Some(packages) = manifest.packages.get_mut(provider) {
             packages.retain(|package| package != name);
             if packages.is_empty() {
-                self.packages.remove(provider);
+                manifest.packages.remove(provider);
             }
         }
-        let () = (&mut self).into();
-        self
+        let () = (&mut manifest).into();
+        manifest
     }
+}
 
-    pub fn with_dotfile_package(mut self, name: &str, enabled: bool) -> Self {
+impl From<(Self, &str, bool)> for ToolsManifest {
+    fn from((mut manifest, name, enabled): (Self, &str, bool)) -> Self {
         if enabled {
-            if !self.dotfiles.packages.iter().any(|package| package == name) {
-                self.dotfiles.packages.push(name.to_string());
+            if !manifest
+                .dotfiles
+                .packages
+                .iter()
+                .any(|package| package == name)
+            {
+                manifest.dotfiles.packages.push(name.to_string());
             }
         } else {
-            self.dotfiles.packages.retain(|package| package != name);
+            manifest.dotfiles.packages.retain(|package| package != name);
         }
-        let () = (&mut self).into();
-        self
+        let () = (&mut manifest).into();
+        manifest
     }
 }
 
@@ -204,38 +231,19 @@ impl From<BrewPackageNames<'_>> for () {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StorePaths {
-    config_dir: PathBuf,
-    home: PathBuf,
+    pub config_dir: PathBuf,
+    pub home: PathBuf,
 }
 
-impl StorePaths {
-    pub fn config_dir(&self) -> &Path {
-        &self.config_dir
-    }
+#[derive(Clone, Copy, Debug)]
+pub struct ManifestWrite<'a>(pub &'a StorePaths, pub &'a ToolsManifest);
 
-    pub fn root(&self) -> PathBuf {
-        self.config_dir.join("tools")
-    }
+impl TryFrom<ManifestWrite<'_>> for () {
+    type Error = ToolsManifestError;
 
-    pub fn manifest_path(&self) -> PathBuf {
-        self.config_dir.join("tools.ron")
-    }
-
-    pub fn brewfile_path(&self) -> PathBuf {
-        self.root().join("Brewfile")
-    }
-
-    pub fn dotfiles_dir(&self) -> PathBuf {
-        self.root().join("dotfiles")
-    }
-
-    pub fn home(&self) -> &Path {
-        &self.home
-    }
-
-    pub fn write_manifest(&self, manifest: &ToolsManifest) -> Result<(), ToolsManifestError> {
+    fn try_from(ManifestWrite(paths, manifest): ManifestWrite<'_>) -> Result<Self, Self::Error> {
         let source = String::try_from(manifest).map_err(ToolsManifestError::Encode)?;
-        vmux_path::AtomicFile::write(self.manifest_path(), source.as_bytes())
+        vmux_path::AtomicFile::write(paths.config_dir.join("tools.ron"), source.as_bytes())
             .map_err(|error| ToolsManifestError::Io(error.to_string()))
     }
 }
@@ -243,51 +251,85 @@ impl StorePaths {
 #[derive(Clone, Debug)]
 pub struct StoreExecution(Arc<Execution>);
 
-impl StoreExecution {
-    #[cfg(any(not(target_os = "ios"), test))]
-    pub fn is_busy(&self) -> bool {
-        self.0.permit.try_acquire().is_err()
+#[cfg(any(not(target_os = "ios"), test))]
+impl From<&StoreExecution> for bool {
+    fn from(execution: &StoreExecution) -> Self {
+        execution.0.permit.try_acquire().is_err()
     }
+}
 
-    pub fn lease(&self) -> Option<Lease> {
-        Some(Lease {
-            execution: Arc::clone(&self.0),
+impl TryFrom<&StoreExecution> for Lease {
+    type Error = ();
+
+    fn try_from(execution: &StoreExecution) -> Result<Self, Self::Error> {
+        Ok(Self {
+            execution: Arc::clone(&execution.0),
             guard: Some(Arc::new(
-                Arc::clone(&self.0.permit).try_acquire_owned().ok()?,
+                Arc::clone(&execution.0.permit)
+                    .try_acquire_owned()
+                    .map_err(|_| ())?,
             )),
         })
     }
+}
 
-    #[cfg(any(not(target_os = "ios"), test))]
-    pub async fn lease_async(&self) -> Lease {
-        Lease {
-            execution: Arc::clone(&self.0),
-            guard: Arc::clone(&self.0.permit)
+#[cfg(any(not(target_os = "ios"), test))]
+pub struct LeaseAcquire(Pin<Box<dyn Future<Output = Lease> + Send>>);
+
+#[cfg(any(not(target_os = "ios"), test))]
+impl Future for LeaseAcquire {
+    type Output = Lease;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        self.get_mut().0.as_mut().poll(cx)
+    }
+}
+
+#[cfg(any(not(target_os = "ios"), test))]
+impl From<&StoreExecution> for LeaseAcquire {
+    fn from(execution: &StoreExecution) -> Self {
+        let execution = Arc::clone(&execution.0);
+        Self(Box::pin(async move {
+            let guard = Arc::clone(&execution.permit)
                 .acquire_owned()
                 .await
                 .ok()
-                .map(Arc::new),
-        }
+                .map(Arc::new);
+            Lease { execution, guard }
+        }))
     }
+}
 
-    pub fn owns_lease(&self, lease: &Lease) -> bool {
+impl PartialEq<Lease> for StoreExecution {
+    fn eq(&self, lease: &Lease) -> bool {
         Arc::ptr_eq(&self.0, &lease.execution)
     }
+}
 
-    #[cfg(any(not(target_os = "ios"), test))]
-    pub fn bind_waker(&self, waker: Waker) {
-        let mut current = self.0.waker.lock().unwrap_or_else(PoisonError::into_inner);
+#[cfg(any(not(target_os = "ios"), test))]
+#[derive(Clone, Copy, Debug)]
+pub struct BoundStoreWaker;
+
+#[cfg(any(not(target_os = "ios"), test))]
+impl From<(&StoreExecution, Waker)> for BoundStoreWaker {
+    fn from((execution, waker): (&StoreExecution, Waker)) -> Self {
+        let mut current = execution
+            .0
+            .waker
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if current
             .as_ref()
             .is_some_and(|current| current.will_wake(&waker))
         {
-            return;
+            return Self;
         }
         *current = Some(waker.clone());
         drop(current);
-        if !self.is_busy() {
+        if !bool::from(execution) {
             waker.wake();
         }
+        Self
     }
 }
 
@@ -338,17 +380,13 @@ static EXECUTIONS: OnceLock<Executions> = OnceLock::new();
 
 impl Default for Store {
     fn default() -> Self {
-        Self::current()
+        let paths = vmux_profile::Paths::current();
+        Self::from((paths.config(), vmux_profile::ToolHome::from(&paths).0))
     }
 }
 
-impl Store {
-    pub fn current() -> Self {
-        let paths = vmux_profile::Paths::current();
-        Self::new(paths.config(), vmux_profile::ToolHome::from(&paths).0)
-    }
-
-    pub fn new(config_dir: impl Into<PathBuf>, home: impl Into<PathBuf>) -> Self {
+impl<A: Into<PathBuf>, B: Into<PathBuf>> From<(A, B)> for Store {
+    fn from((config_dir, home): (A, B)) -> Self {
         let config_dir = config_dir.into();
         let root = vmux_path::PathIdentity::resolve(config_dir.join("tools"))
             .as_path()
@@ -414,41 +452,41 @@ mod tests {
     #[test]
     fn releasing_a_store_lease_notifies_after_the_store_is_available() {
         let root = tempfile::tempdir().unwrap();
-        let store = Store::new(root.path(), root.path());
-        let other = Store::new(root.path(), root.path());
-        let lease = store.execution.lease().unwrap();
+        let store = Store::from((root.path(), root.path()));
+        let other = Store::from((root.path(), root.path()));
+        let lease = Lease::try_from(&store.execution).unwrap();
         let (sender, receiver) = mpsc::sync_channel(8);
         let waker = Notify::waker(&other, sender);
-        other.execution.bind_waker(waker.clone());
+        let _ = BoundStoreWaker::from((&other.execution, waker.clone()));
         assert!(receiver.try_recv().is_err());
         drop(lease);
         assert!(receiver.recv_timeout(Duration::from_secs(2)).unwrap());
-        other.execution.bind_waker(waker);
+        let _ = BoundStoreWaker::from((&other.execution, waker));
         assert!(receiver.try_recv().is_err());
     }
 
     #[test]
     fn registering_after_lease_release_does_not_lose_the_available_notification() {
         let root = tempfile::tempdir().unwrap();
-        let store = Store::new(root.path(), root.path());
-        drop(store.execution.lease().unwrap());
+        let store = Store::from((root.path(), root.path()));
+        drop(Lease::try_from(&store.execution).unwrap());
         let (sender, receiver) = mpsc::sync_channel(1);
-        store.execution.bind_waker(Notify::waker(&store, sender));
+        let _ = BoundStoreWaker::from((&store.execution, Notify::waker(&store, sender)));
         assert!(receiver.recv_timeout(Duration::from_secs(2)).unwrap());
     }
 
     #[test]
     fn waiting_for_the_same_store_from_a_fresh_instance_does_not_block_the_worker_pool() {
         let root = tempfile::tempdir().unwrap();
-        let store = Store::new(root.path(), root.path());
-        let other = Store::new(root.path(), root.path());
-        let held = store.execution.lease().unwrap();
+        let store = Store::from((root.path(), root.path()));
+        let other = Store::from((root.path(), root.path()));
+        let held = Lease::try_from(&store.execution).unwrap();
         let pool = bevy_tasks::TaskPoolBuilder::new().num_threads(1).build();
         let (started_tx, started_rx) = mpsc::sync_channel(1);
         let (ready_tx, ready_rx) = mpsc::sync_channel(1);
         let waiting = pool.spawn(async move {
             started_tx.send(()).unwrap();
-            let _lease = other.execution.lease_async().await;
+            let _lease = LeaseAcquire::from(&other.execution).await;
             ready_tx.send(()).unwrap();
         });
         started_rx.recv_timeout(Duration::from_secs(2)).unwrap();

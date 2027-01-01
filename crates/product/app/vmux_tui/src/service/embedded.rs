@@ -16,7 +16,7 @@ use vmux_contract::service::{Operations, Protocols, Remote};
 use vmux_ecs::channel::ChannelSender;
 use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{AsyncRuntime, ErrorHandlerPlugin, OperationPlugin};
-use vmux_process::{ProcessPlugin, Runtime, RuntimeHandle, Service};
+use vmux_process::{ProcessPlugin, RuntimeBundle, RuntimeCall, Service};
 use vmux_transport::service::{
     RemoteOperationHandle, ServiceProtocolConnection, ServiceProtocolHandle,
 };
@@ -86,7 +86,8 @@ impl TryFrom<EmbeddedService> for ServiceDriver {
     fn try_from(service: EmbeddedService) -> Result<Self, String> {
         let runtime = service.0;
         let (wake_tx, wake_rx) = tokio_mpsc::unbounded_channel::<()>();
-        let (process_runtime, bundle) = Runtime::new(wake_tx.clone());
+        let bundle = RuntimeBundle::from(wake_tx.clone());
+        let process_runtime = bundle.handle.0.clone();
         let (cmd_tx, mut cmd_rx) = tokio_mpsc::unbounded_channel::<ClientMessage>();
         let (raw_tx, mut raw_rx) = tokio_mpsc::unbounded_channel::<ServiceMessage>();
         let (msg_tx, msg_rx) = ChannelSender::<Option<ServiceMessage>>::unbounded();
@@ -97,7 +98,6 @@ impl TryFrom<EmbeddedService> for ServiceDriver {
                 stop: Arc::clone(&stop),
                 wake_tx,
                 wake_rx,
-                process_runtime: process_runtime.clone(),
                 bundle,
             })?;
         let forward_msg_tx = msg_tx.clone();
@@ -132,7 +132,7 @@ impl TryFrom<EmbeddedService> for ServiceDriver {
             for connection in &mut connections {
                 (connection.disconnect)().await;
             }
-            let _ = process_runtime.shutdown().await;
+            let _ = RuntimeCall::<()>::from(&process_runtime).await;
             bridge_stop.store(true, Ordering::Release);
         });
         Ok(Self {
@@ -155,7 +155,6 @@ struct EmbeddedWorker<B> {
     stop: Arc<AtomicBool>,
     wake_tx: tokio_mpsc::UnboundedSender<()>,
     wake_rx: tokio_mpsc::UnboundedReceiver<()>,
-    process_runtime: Runtime,
     bundle: B,
 }
 
@@ -168,7 +167,6 @@ impl<B: Bundle + Send + 'static> TryFrom<EmbeddedWorker<B>> for (JoinHandle<()>,
             stop,
             wake_tx,
             mut wake_rx,
-            process_runtime,
             bundle,
         } = worker_spec;
         let (proto_tx, proto_rx) = oneshot::channel::<ProtocolList>();
@@ -187,7 +185,6 @@ impl<B: Bundle + Send + 'static> TryFrom<EmbeddedWorker<B>> for (JoinHandle<()>,
                 .spawn((
                     Executor(handle.clone()),
                     Wake(wake_tx),
-                    RuntimeHandle(process_runtime),
                     Operations(RemoteOperationHandle::from(EmbeddedOperations::from(
                         &handle,
                     ))),

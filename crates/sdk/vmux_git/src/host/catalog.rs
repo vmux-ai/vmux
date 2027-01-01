@@ -74,6 +74,7 @@ pub(super) struct CatalogFetchTask {
     pub(super) task: GitTask<Result<GitCatalogPage, String>>,
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct CatalogSlot(pub(super) usize);
 
 impl From<GitCatalog> for CatalogSlot {
@@ -135,10 +136,8 @@ impl Command for SpawnCatalogFetch {
         let branch = self.branch;
         let catalog = self.catalog;
         let offset = self.offset;
-        let Ok(task) = world
-            .resource::<Runtime>()
-            .interactive
-            .try_spawn(wake, move || {
+        let Ok(task) =
+            GitTask::try_from((&world.resource::<Runtime>().interactive, wake, move || {
                 #[cfg(test)]
                 if let Some(loader) = loader {
                     return loader(&repo_root, catalog, &branch, offset, CATALOG_PAGE_SIZE);
@@ -151,7 +150,7 @@ impl Command for SpawnCatalogFetch {
                     CATALOG_PAGE_SIZE,
                 ))
                 .map_err(|error| error.0)
-            })
+            }))
         else {
             return;
         };
@@ -167,30 +166,6 @@ impl Command for SpawnCatalogFetch {
     }
 }
 
-struct UnpackedCatalogPage(CatalogEntries, bool);
-
-impl From<GitCatalogPage> for UnpackedCatalogPage {
-    fn from(page: GitCatalogPage) -> Self {
-        match page {
-            GitCatalogPage::LocalBranches(entries, has_more) => {
-                Self(CatalogEntries::LocalBranches(entries), has_more)
-            }
-            GitCatalogPage::RemoteBranches(entries, has_more) => {
-                Self(CatalogEntries::RemoteBranches(entries), has_more)
-            }
-            GitCatalogPage::Tags(entries, has_more) => {
-                Self(CatalogEntries::Tags(entries), has_more)
-            }
-            GitCatalogPage::Commits(entries, has_more) => {
-                Self(CatalogEntries::Commits(entries), has_more)
-            }
-            GitCatalogPage::Stashes(entries, has_more) => {
-                Self(CatalogEntries::Stashes(entries), has_more)
-            }
-        }
-    }
-}
-
 fn poll_pages(
     mut tasks: Query<(Entity, &mut CatalogFetchTask)>,
     mut pages: Query<(
@@ -201,7 +176,7 @@ fn poll_pages(
     mut commands: Commands,
 ) {
     for (task_entity, mut fetch) in &mut tasks {
-        let Some(result) = fetch.task.poll() else {
+        let Some(result) = fetch.task.next() else {
             continue;
         };
         commands.entity(task_entity).despawn();
@@ -218,7 +193,23 @@ fn poll_pages(
         let current = state.snapshot[fetch.catalog];
         let (entries, progress, message) = match result {
             Ok(Ok(page)) => {
-                let UnpackedCatalogPage(entries, has_more) = UnpackedCatalogPage::from(page);
+                let (entries, has_more) = match page {
+                    GitCatalogPage::LocalBranches(entries, has_more) => {
+                        (CatalogEntries::LocalBranches(entries), has_more)
+                    }
+                    GitCatalogPage::RemoteBranches(entries, has_more) => {
+                        (CatalogEntries::RemoteBranches(entries), has_more)
+                    }
+                    GitCatalogPage::Tags(entries, has_more) => {
+                        (CatalogEntries::Tags(entries), has_more)
+                    }
+                    GitCatalogPage::Commits(entries, has_more) => {
+                        (CatalogEntries::Commits(entries), has_more)
+                    }
+                    GitCatalogPage::Stashes(entries, has_more) => {
+                        (CatalogEntries::Stashes(entries), has_more)
+                    }
+                };
                 let progress = CatalogProgress {
                     initialized: true,
                     loaded: true,

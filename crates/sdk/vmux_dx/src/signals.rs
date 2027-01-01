@@ -72,7 +72,7 @@ impl From<(u32, Option<usize>)> for Group {
             },
             child: None,
             kill_stragglers: false,
-            cancel: vmux_job::CancelToken::none(),
+            cancel: vmux_job::CancelToken::default(),
         }
     }
 }
@@ -91,7 +91,7 @@ impl TryFrom<&mut Group> for ExitStatus {
                 } else if crate::platform::SignalChecked::try_from(())
                     .map(|value| value.0)
                     .is_err()
-                    || group.cancel.is_canceled()
+                    || bool::from(&group.cancel)
                 {
                     true
                 } else {

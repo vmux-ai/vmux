@@ -10,7 +10,9 @@ use vmux_ecs::page::{PageActivated, PageReady};
 use vmux_ecs::time as ecs_time;
 use vmux_ecs::{OperationError, PageMetadata, UiStateWrite};
 use vmux_git::state::{PageContext, RepositoryUiState};
-use vmux_git::worktree::CheckoutInfo;
+use vmux_git::worktree::{
+    CheckoutInfo, InitCheckout, InitialSnapshot, WorktreeInfo, WorktreeRegistration,
+};
 use vmux_test::{Driver, TempDir, TestCorePlugins};
 
 use crate::cef::Browser;
@@ -263,10 +265,10 @@ fn project_activation_updates_the_owning_tab_workspace() {
 fn branch_activation_switches_the_tab_to_the_selected_checkout() {
     let repository = TempDir::new("vmux-layout-context").unwrap();
     fs::write(repository.path().join("README.md"), "vmux\n").unwrap();
-    let source = CheckoutInfo::initialize(repository.path()).unwrap();
-    source.ensure_initial_snapshot("Initialize").unwrap();
+    let source = CheckoutInfo::try_from(InitCheckout(repository.path())).unwrap();
+    <()>::try_from(InitialSnapshot(&source, "Initialize")).unwrap();
     let checkout = repository.path().join(".worktrees/feature");
-    source.add_worktree(&checkout, "feature", "HEAD").unwrap();
+    WorktreeInfo::try_from((&source, checkout.as_path(), "feature", "HEAD")).unwrap();
     let managed_root = TempDir::new("vmux-layout-context").unwrap();
     let mut app = App::new();
     app.world_mut().spawn((
@@ -490,8 +492,8 @@ fn removing_the_selection_or_its_tab_cancels_the_stale_activation() {
 fn discarded_branch_selection_removes_its_orphan_checkout() {
     let repository = TempDir::new("vmux-layout-context").unwrap();
     fs::write(repository.path().join("README.md"), "vmux\n").unwrap();
-    let source = CheckoutInfo::initialize(repository.path()).unwrap();
-    source.ensure_initial_snapshot("Initialize").unwrap();
+    let source = CheckoutInfo::try_from(InitCheckout(repository.path())).unwrap();
+    <()>::try_from(InitialSnapshot(&source, "Initialize")).unwrap();
     assert!(
         Command::new("git")
             .current_dir(repository.path())
@@ -516,8 +518,7 @@ fn discarded_branch_selection_removes_its_orphan_checkout() {
         assert!(Instant::now() < deadline);
         thread::sleep(Duration::from_millis(1));
     }
-    let checkout = source
-        .worktree_registrations()
+    let checkout = Vec::<WorktreeRegistration>::try_from(&source)
         .unwrap()
         .into_iter()
         .find(|row| row.branch.as_deref() == Some("feature"))
@@ -536,8 +537,7 @@ fn discarded_branch_selection_removes_its_orphan_checkout() {
     }
     assert!(!checkout.exists());
     assert!(
-        source
-            .worktree_registrations()
+        Vec::<WorktreeRegistration>::try_from(&source)
             .unwrap()
             .iter()
             .all(|row| row.branch.as_deref() != Some("feature"))
@@ -618,11 +618,11 @@ fn branch_checkout_preserves_nested_project_directory() {
     let nested = repository.path().join("crates/app");
     fs::create_dir_all(&nested).unwrap();
     fs::write(nested.join("main.rs"), "fn main() {}\n").unwrap();
-    let source = CheckoutInfo::initialize(repository.path()).unwrap();
-    source.ensure_initial_snapshot("Initialize").unwrap();
+    let source = CheckoutInfo::try_from(InitCheckout(repository.path())).unwrap();
+    <()>::try_from(InitialSnapshot(&source, "Initialize")).unwrap();
     let worktrees = TempDir::new("vmux-layout-context").unwrap();
     let checkout = worktrees.path().join("feature");
-    source.add_worktree(&checkout, "feature", "HEAD").unwrap();
+    WorktreeInfo::try_from((&source, checkout.as_path(), "feature", "HEAD")).unwrap();
     let managed_root = TempDir::new("vmux-layout-context").unwrap();
 
     let mut probe = WorkspaceProbe::new(managed_root.path());
@@ -661,11 +661,11 @@ fn branch_checkout_preserves_nested_project_directory() {
 fn branch_checkout_rejects_stale_checkout_ownership() {
     let repository = TempDir::new("vmux-layout-context").unwrap();
     fs::write(repository.path().join("README.md"), "vmux\n").unwrap();
-    let source = CheckoutInfo::initialize(repository.path()).unwrap();
-    source.ensure_initial_snapshot("Initialize").unwrap();
+    let source = CheckoutInfo::try_from(InitCheckout(repository.path())).unwrap();
+    <()>::try_from(InitialSnapshot(&source, "Initialize")).unwrap();
     let worktrees = TempDir::new("vmux-layout-context").unwrap();
     let checkout = worktrees.path().join("feature");
-    source.add_worktree(&checkout, "feature", "HEAD").unwrap();
+    WorktreeInfo::try_from((&source, checkout.as_path(), "feature", "HEAD")).unwrap();
     let managed_root = TempDir::new("vmux-layout-context").unwrap();
 
     let mut probe = WorkspaceProbe::new(managed_root.path());

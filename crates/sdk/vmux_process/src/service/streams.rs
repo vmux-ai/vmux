@@ -3,12 +3,12 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 
 use tokio::sync::broadcast::error::RecvError;
-use tokio::sync::mpsc;
+use tokio::sync::{broadcast, mpsc};
 use tokio::task::JoinHandle;
 use vmux_api::protocol::{CommandLifecycleKind, ProcessId, ServiceMessage};
 
-use crate::Runtime;
 use crate::viewport::{CommandLifecycle, Update};
+use crate::{Runtime, RuntimeCall};
 
 struct ServiceUpdate(ProcessId, Update);
 
@@ -81,7 +81,9 @@ impl From<(Runtime, mpsc::UnboundedSender<ServiceMessage>, ProcessId)> for Strea
         ),
     ) -> Self {
         Self(Box::pin(async move {
-            let Ok(mut updates) = processes.subscribe(process_id).await else {
+            let Ok(mut updates) =
+                RuntimeCall::<broadcast::Receiver<Update>>::from((&processes, process_id)).await
+            else {
                 let _ = outbound.send(ServiceMessage::Error {
                     message: format!("process not found: {process_id}"),
                 });
@@ -126,7 +128,9 @@ impl
         ),
     ) -> Self {
         Self(Box::pin(async move {
-            let Ok(mut rx) = processes.subscribe_output(process_id).await else {
+            let Ok(mut rx) =
+                RuntimeCall::<broadcast::Receiver<Vec<u8>>>::from((&processes, process_id)).await
+            else {
                 let _ = outbound.send(ServiceMessage::Error {
                     message: format!("process not found: {process_id}"),
                 });

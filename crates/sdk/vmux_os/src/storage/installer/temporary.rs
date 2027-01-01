@@ -109,7 +109,7 @@ fn submit_create(
             Lane::Short,
             move |cancel: CancelToken| {
                 let result = (|| {
-                    if cancel.is_canceled() {
+                    if bool::from(&cancel) {
                         return Err("temporary directory creation canceled".into());
                     }
                     fs::create_dir_all(&root).map_err(|error| error.to_string())?;

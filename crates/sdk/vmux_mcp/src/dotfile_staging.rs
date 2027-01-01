@@ -13,7 +13,8 @@ use vmux_os::installer::temporary::{TemporaryDirectory, TemporaryIoPlugin};
 use vmux_tool::io::PathReceipt;
 use vmux_tool::storage::{ReadOutcome, ReadSpec, StoreLease};
 use vmux_tool::{
-    OperationFailed, OperationFinished, Store, StoreOperation, ToolStoreTarget, ToolsManifest,
+    BoundStoreWaker, Lease, OperationFailed, OperationFinished, Store, StoreOperation,
+    ToolStoreTarget, ToolsManifest,
 };
 
 mod inspect;
@@ -303,9 +304,9 @@ fn begin(
             continue;
         }
         if let Some(wake) = &wake {
-            store.execution.bind_waker(wake.0.clone());
+            let _ = BoundStoreWaker::from((&store.execution, wake.0.clone()));
         }
-        let Some(lease) = store.execution.lease() else {
+        let Ok(lease) = Lease::try_from(&store.execution) else {
             continue;
         };
         commands.entity(entity).insert((

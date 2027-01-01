@@ -63,7 +63,7 @@ impl TryFrom<(&FileJob, Instant)> for Content {
     type Error = String;
 
     fn try_from((job, deadline): (&FileJob, Instant)) -> Result<Self, Self::Error> {
-        Self::try_from((job, deadline, &vmux_job::CancelToken::none()))
+        Self::try_from((job, deadline, &vmux_job::CancelToken::default()))
     }
 }
 
@@ -73,7 +73,7 @@ impl TryFrom<(&FileJob, Instant, &vmux_job::CancelToken)> for Content {
     fn try_from(
         (job, deadline, cancel): (&FileJob, Instant, &vmux_job::CancelToken),
     ) -> Result<Self, Self::Error> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err("preference IO canceled before dispatch".to_string());
         }
         let _guard = PreferenceLock::try_from(PreferenceLockRequest {
@@ -81,7 +81,7 @@ impl TryFrom<(&FileJob, Instant, &vmux_job::CancelToken)> for Content {
             deadline: deadline.min(Clock::real().deadline(FileJob::LOCK_TIMEOUT)),
             cancel,
         })?;
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err("preference IO canceled before file access".to_string());
         }
         if let Some(update) = &job.update {
@@ -122,7 +122,7 @@ impl TryFrom<OnboardingFile<'_>> for StoredOnboarding {
         if file.0.parent().is_none() {
             return Ok(Self::default());
         }
-        let cancel = vmux_job::CancelToken::none();
+        let cancel = vmux_job::CancelToken::default();
         let _guard = PreferenceLock::try_from(PreferenceLockRequest {
             path: file.0,
             deadline: Clock::real().deadline(FileJob::INTERACTIVE_LOCK_TIMEOUT),
@@ -150,7 +150,7 @@ impl TryFrom<OnboardingSave<'_>> for () {
         if save.path.parent().is_none() {
             return Err("session preferences file has no parent".into());
         }
-        let cancel = vmux_job::CancelToken::none();
+        let cancel = vmux_job::CancelToken::default();
         let _guard = PreferenceLock::try_from(PreferenceLockRequest {
             path: save.path,
             deadline: Clock::real().deadline(FileJob::INTERACTIVE_LOCK_TIMEOUT),
@@ -259,7 +259,7 @@ impl TryFrom<PreferenceLockRequest<'_>> for PreferenceLock {
         let lock = FileLock::open_regular(&lock_path).map_err(|error| error.to_string())?;
         let clock = Clock::real();
         loop {
-            if request.cancel.is_canceled() {
+            if bool::from(&request.cancel) {
                 return Err("preference IO canceled while waiting for the file lock".to_string());
             }
             if clock.now() >= request.deadline {

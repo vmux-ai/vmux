@@ -258,7 +258,7 @@ fn sync_global_hotkeys(
     }
     let mut seen = BTreeSet::new();
     let mut specs = Vec::new();
-    for binding in keymap.bindings() {
+    for (_, binding) in &keymap.bindings {
         if !keymap.registered.contains(&binding.command) {
             continue;
         }

@@ -26,6 +26,7 @@ impl From<WakeDrivenRunner> for AppRunner {
 
 #[cfg(test)]
 mod tests {
+    use std::marker::PhantomData;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, OnceLock};
     use std::time::Duration;
@@ -35,7 +36,10 @@ mod tests {
     use tokio::runtime::{Builder, Runtime};
     use tokio::sync::oneshot;
     use vmux_ecs::ParkOutcome;
-    use vmux_manifest::manifest::{FeatureDeclaration, FeatureManifest, ManifestPlugin, Registry};
+    use vmux_manifest::manifest::{
+        FeatureDeclaration, FeatureManifest, ManifestPlugin, RegisteredManifest, Registry,
+    };
+    use vmux_process::{RuntimeBundle, RuntimeCall};
 
     use super::*;
 
@@ -54,13 +58,19 @@ mod tests {
         let (wake_tx, wake_rx) = mpsc::unbounded_channel();
         let (signal_tx, signal_rx) = mpsc::channel(1);
         signal_tx.try_send(()).unwrap();
-        let (processes, inboxes) = vmux_process::Runtime::new(wake_tx);
+        let inboxes = RuntimeBundle::from(wake_tx);
+        let processes = inboxes.handle.0.clone();
         let finalized = Arc::new(AtomicBool::new(false));
         let done = finalized.clone();
         let (begin, started) = oneshot::channel();
         let task = rt.spawn(async move {
             started.await.unwrap();
-            assert!(processes.list().await.unwrap().is_empty());
+            assert!(
+                RuntimeCall::<Vec<vmux_api::protocol::ProcessInfo>>::from(&processes)
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
             done.store(true, Ordering::SeqCst);
         });
         let mut app = App::new();
@@ -112,13 +122,15 @@ mod tests {
     struct Feature;
 
     impl Feature {
-        const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(
-            "(commands: [(id: \"runner.check\", label: \"Check\", group: \"File\")])",
-            || {
+        const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration {
+            source: "(commands: [(id: \"runner.check\", label: \"Check\", group: \"File\")])",
+            cache: || {
                 static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
                 &CACHE
             },
-        );
+            cli_commands: &[],
+            marker: PhantomData,
+        };
     }
 
     #[derive(bevy_ecs::prelude::Resource)]
@@ -130,12 +142,11 @@ mod tests {
             frozen: Res<Self>,
             mut exits: MessageWriter<AppExit>,
         ) {
-            assert!(
-                registries
-                    .iter()
-                    .next()
-                    .is_some_and(|registry| Feature::MANIFEST.registered(registry).is_some())
-            );
+            assert!(registries.iter().next().is_some_and(|registry| {
+                RegisteredManifest::from((Feature::MANIFEST, registry))
+                    .0
+                    .is_some()
+            }));
             frozen.0.store(true, Ordering::SeqCst);
             exits.write(AppExit::Success);
         }

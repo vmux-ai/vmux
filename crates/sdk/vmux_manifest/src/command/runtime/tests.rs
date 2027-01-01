@@ -1,34 +1,41 @@
 use std::any::TypeId;
+use std::marker::PhantomData;
 use std::sync::OnceLock;
 
 use vmux_api::protocol::AgentCommandTool;
 use vmux_api::{JsonSchema, JsonSchemaType};
 
 use super::*;
-use crate::command::{Binding, CommandBindingPlugin, CommandMcp, CommandMessagePlugin};
+use crate::command::{
+    Binding, CommandBindingPlugin, CommandCaller, CommandMcp, CommandMessagePlugin, CommandShortcut,
+};
 use crate::manifest::{self, FeatureManifestOwner};
 
 struct Owner;
 struct Foreign;
 
 impl Owner {
-    const MANIFEST: manifest::FeatureDeclaration<Self> = manifest::FeatureDeclaration::new(
-        r#"(commands: [(id: "ownership.owner", label: "Owner", group: "Test")])"#,
-        || {
+    const MANIFEST: manifest::FeatureDeclaration<Self> = manifest::FeatureDeclaration {
+        source: r#"(commands: [(id: "ownership.owner", label: "Owner", group: "Test")])"#,
+        cache: || {
             static CACHE: OnceLock<manifest::FeatureManifest> = OnceLock::new();
             &CACHE
         },
-    );
+        cli_commands: &[],
+        marker: PhantomData,
+    };
 }
 
 impl Foreign {
-    const MANIFEST: manifest::FeatureDeclaration<Self> = manifest::FeatureDeclaration::new(
-        r#"(commands: [(id: "ownership.foreign", label: "Foreign", group: "Test")])"#,
-        || {
+    const MANIFEST: manifest::FeatureDeclaration<Self> = manifest::FeatureDeclaration {
+        source: r#"(commands: [(id: "ownership.foreign", label: "Foreign", group: "Test")])"#,
+        cache: || {
             static CACHE: OnceLock<manifest::FeatureManifest> = OnceLock::new();
             &CACHE
         },
-    );
+        cli_commands: &[],
+        marker: PhantomData,
+    };
 }
 
 #[derive(Component)]
@@ -56,7 +63,7 @@ impl TryFrom<&CommandInvocation> for BroadMessage {
 const BROAD_BINDING: CommandBindingRegistration = CommandBindingRegistration {
     type_id: TypeId::of::<BroadBinding>,
     feature: crate::CommandBindingRegistration {
-        owner: FeatureId::of::<Owner>,
+        owner: || FeatureId(TypeId::of::<Owner>()),
         source: Owner::MANIFEST.source,
         cache: Owner::MANIFEST.cache,
         selector: None,
@@ -70,10 +77,10 @@ const BROAD_BINDING: CommandBindingRegistration = CommandBindingRegistration {
 
 const BROAD_MESSAGE: CommandMessageRegistration = CommandMessageRegistration {
     type_id: TypeId::of::<BroadMessage>,
-    owner: FeatureId::of::<Owner>,
+    owner: || FeatureId(TypeId::of::<Owner>()),
     ids: None,
     attach: |entity, definition, commands| {
-        let invocation = CommandInvocation::new(Entity::PLACEHOLDER, &definition.id);
+        let invocation = CommandInvocation::from((Entity::PLACEHOLDER, definition.id.as_str()));
         if BroadMessage::try_from(&invocation).is_ok() {
             commands
                 .entity(entity)
@@ -132,9 +139,9 @@ fn registered_commands_bind_only_inside_their_source_lifetime() {
     assert!(!foreign_bound);
     assert!(app.world().get::<CommandMessage>(foreign).is_none());
     app.world_mut()
-        .write_message(CommandInvocation::new(owner, "ownership.owner"));
+        .write_message(CommandInvocation::from((owner, "ownership.owner")));
     app.world_mut()
-        .write_message(CommandInvocation::new(foreign, "ownership.foreign"));
+        .write_message(CommandInvocation::from((foreign, "ownership.foreign")));
     app.update();
     assert_eq!(
         app.world_mut()
@@ -251,7 +258,18 @@ impl CommandTestApp {
         let mut app = Self::empty();
         Self::register(
             &mut app,
-            CommandDefinition::new("test_toggle", "Toggle", "Test").direct("Super+t"),
+            CommandDefinition {
+                id: "test_toggle".to_string(),
+                label: "Toggle".to_string(),
+                group: "Test".to_string(),
+                shortcuts: vec![CommandShortcut {
+                    chord: false,
+                    key: "Super+t".to_string(),
+                    when: None,
+                    repeatable: false,
+                }],
+                ..Default::default()
+            },
         );
         app
     }
@@ -261,23 +279,29 @@ impl CommandTestApp {
         Self::register(
             &mut app,
             CommandDefinition {
+                id: "agent_visible".to_string(),
+                label: "Visible".to_string(),
+                group: "Agent".to_string(),
                 mcp: Some(CommandMcp {
                     description: "Visible".to_string(),
                     input_schema: JsonSchema::from(JsonSchemaType::Object),
                     allow_agent: true,
                 }),
-                ..CommandDefinition::new("agent_visible", "Visible", "Agent")
+                ..Default::default()
             },
         );
         Self::register(
             &mut app,
             CommandDefinition {
+                id: "user_only".to_string(),
+                label: "Only".to_string(),
+                group: "User".to_string(),
                 mcp: Some(CommandMcp {
                     description: "User only".to_string(),
                     input_schema: JsonSchema::from(JsonSchemaType::Object),
                     allow_agent: false,
                 }),
-                ..CommandDefinition::new("user_only", "Only", "User")
+                ..Default::default()
             },
         );
         app
@@ -290,7 +314,7 @@ fn registered_command_dispatches_to_its_typed_message() {
     let caller = app.world_mut().spawn_empty().id();
     app.world_mut()
         .resource_mut::<Messages<CommandInvocation>>()
-        .write(CommandInvocation::new(caller, "test_toggle"));
+        .write(CommandInvocation::from((caller, "test_toggle")));
 
     app.update();
 
@@ -325,14 +349,17 @@ fn alias_dispatches_with_the_canonical_id() {
     CommandTestApp::register(
         &mut app,
         CommandDefinition {
+            id: "canonical".to_string(),
+            label: "Canonical".to_string(),
+            group: "Test".to_string(),
             aliases: vec!["legacy".to_string()],
-            ..CommandDefinition::new("canonical", "Canonical", "Test")
+            ..Default::default()
         },
     );
     let caller = app.world_mut().spawn_empty().id();
     app.world_mut()
         .resource_mut::<Messages<CommandInvocation>>()
-        .write(CommandInvocation::new(caller, "legacy"));
+        .write(CommandInvocation::from((caller, "legacy")));
 
     app.update();
 
@@ -350,11 +377,21 @@ fn duplicate_command_ids_are_rejected() {
     let mut app = CommandTestApp::empty();
     CommandTestApp::register(
         &mut app,
-        CommandDefinition::new("duplicate", "First", "Test"),
+        CommandDefinition {
+            id: "duplicate".to_string(),
+            label: "First".to_string(),
+            group: "Test".to_string(),
+            ..Default::default()
+        },
     );
     CommandTestApp::register(
         &mut app,
-        CommandDefinition::new("duplicate", "Second", "Test"),
+        CommandDefinition {
+            id: "duplicate".to_string(),
+            label: "Second".to_string(),
+            group: "Test".to_string(),
+            ..Default::default()
+        },
     );
     app.update();
 }
@@ -365,13 +402,21 @@ fn aliases_cannot_collide_with_command_ids() {
     let mut app = CommandTestApp::empty();
     CommandTestApp::register(
         &mut app,
-        CommandDefinition::new("duplicate", "First", "Test"),
+        CommandDefinition {
+            id: "duplicate".to_string(),
+            label: "First".to_string(),
+            group: "Test".to_string(),
+            ..Default::default()
+        },
     );
     CommandTestApp::register(
         &mut app,
         CommandDefinition {
+            id: "alias_owner".to_string(),
+            label: "Alias".to_string(),
+            group: "Test".to_string(),
             aliases: vec!["duplicate".to_string()],
-            ..CommandDefinition::new("alias_owner", "Alias", "Test")
+            ..Default::default()
         },
     );
     app.update();
@@ -400,14 +445,15 @@ fn command_entities_expose_and_dispatch_the_registered_request_definition() {
     );
 
     let caller = app.world_mut().spawn_empty().id();
-    let invocation = CommandInvocation::for_agent(
+    let invocation = CommandInvocation::try_from((
         definitions
             .iter()
             .find(|definition| definition.id == "agent_visible")
             .unwrap(),
         caller,
         serde_json::json!({}),
-    )
+        CommandCaller::Agent,
+    ))
     .unwrap();
     app.world_mut()
         .resource_mut::<Messages<CommandInvocation>>()
@@ -431,28 +477,30 @@ fn command_entities_reject_unlisted_access_and_malformed_arguments() {
         query.iter(app.world()).cloned().collect::<Vec<_>>()
     };
 
-    let denied = CommandInvocation::for_agent(
+    let denied = CommandInvocation::try_from((
         definitions
             .iter()
             .find(|definition| definition.id == "user_only")
             .unwrap(),
         caller,
         serde_json::json!({}),
-    )
+        CommandCaller::Agent,
+    ))
     .unwrap_err();
     assert_eq!(
         denied.to_string(),
         "focus-changing app command is disabled for agents",
     );
 
-    let malformed = CommandInvocation::for_agent(
+    let malformed = CommandInvocation::try_from((
         definitions
             .iter()
             .find(|definition| definition.id == "agent_visible")
             .unwrap(),
         caller,
         serde_json::json!({"unexpected": true}),
-    )
+        CommandCaller::Agent,
+    ))
     .unwrap_err();
     assert_eq!(
         malformed.to_string(),

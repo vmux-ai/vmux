@@ -37,7 +37,7 @@ impl TryFrom<&MetadataFile> for LoadedFeatureManifest {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(file: &MetadataFile) -> Result<Self> {
-        Ok(Self(FeatureManifest::try_parse(&String::try_from(file)?)?))
+        Ok(Self(FeatureManifest::try_from(&String::try_from(file)?)?))
     }
 }
 

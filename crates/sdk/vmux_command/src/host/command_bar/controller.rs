@@ -451,5 +451,8 @@ fn dismiss(
     if panels.contains(webview) {
         commands.trigger(CommandBarPanelClose { layout: webview });
     }
-    commands.trigger(CommandBarDismiss::new(webview, true));
+    commands.trigger(CommandBarDismiss {
+        webview,
+        restore_keyboard: true,
+    });
 }

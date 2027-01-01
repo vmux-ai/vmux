@@ -8,8 +8,9 @@ use vmux_job::WorkerTaskFailed;
 
 use vmux_tool::io::{InspectLink, InspectLinkOutcome, ReadDirectory, ReadDirectoryOutcome};
 use vmux_tool::observation::{
-    Accepted, Discovered as ObservedDiscovered, Dotfile, Finished, Id, Observation,
-    ObserveProviderRequest, ObservedTool, Status as ObservedStatus,
+    Accepted, Detail, Discovered as ObservedDiscovered, Dotfile, Finished, Icon, Id, Item,
+    Observation, ObserveProviderRequest, ObservedTool, Operations, Status as ObservedStatus,
+    Version,
 };
 use vmux_tool::state::{OperationKind, Status};
 use vmux_tool::tool_inventory::{Manifest, Scan};
@@ -99,7 +100,7 @@ fn observe(
     let request = trigger.event();
     if !providers
         .get(request.entity)
-        .is_ok_and(|provider| provider.0.id() == "dotfiles")
+        .is_ok_and(|provider| provider.0.0 == "dotfiles")
     {
         return;
     }
@@ -116,11 +117,11 @@ fn observe(
         Accepted,
         Listing,
         Paths {
-            root: store.paths.dotfiles_dir(),
-            home: store.paths.home().to_path_buf(),
+            root: store.paths.config_dir.join("tools/dotfiles"),
+            home: store.paths.home.to_path_buf(),
         },
         ReadDirectory {
-            path: store.paths.dotfiles_dir(),
+            path: store.paths.config_dir.join("tools/dotfiles"),
             limit: 4096,
         },
     ));
@@ -473,15 +474,16 @@ fn publish_packages(
             )
         };
         commands.entity(entity).insert((
-            ObservedTool::new(
-                id.0.clone(),
-                name.as_str().to_string(),
-                None,
-                None,
-                detail,
-                status,
-                operations,
-            ),
+            ObservedTool {
+                id: Id(id.0.clone()),
+                name: Name::new(name.as_str().to_string()),
+                version: Version(None),
+                icon: Icon(None),
+                detail: Detail(detail),
+                status: ObservedStatus(status),
+                operations: Operations(operations),
+                item: Item,
+            },
             Dotfile,
             PackageReady,
         ));
@@ -529,8 +531,8 @@ mod tests {
     fn directory_and_link_observations_preserve_home_files_and_adopt_discovered_packages() {
         let directory = tempfile::tempdir().unwrap();
         let home = directory.path().join("home");
-        let store = Store::new(directory.path().join("config"), home.clone());
-        let package = store.paths.dotfiles_dir().join("shell");
+        let store = Store::from((directory.path().join("config"), home.clone()));
+        let package = store.paths.config_dir.join("tools/dotfiles").join("shell");
         fs::create_dir_all(package.join("config")).unwrap();
         fs::create_dir_all(home.join("config")).unwrap();
         fs::write(package.join(".shellrc"), "linked").unwrap();
@@ -539,8 +541,8 @@ mod tests {
         fs::write(home.join("config/settings"), "keep this file").unwrap();
         symlink(package.join(".shellrc"), home.join(".shellrc")).unwrap();
         let mut original = ToolsManifest::default();
-        original = mem::take(&mut original).with_dotfile_package("missing-declared", true);
-        store.paths.write_manifest(&original).unwrap();
+        original = ToolsManifest::from((mem::take(&mut original), "missing-declared", true));
+        <()>::try_from(vmux_tool::ManifestWrite(&store.paths, &original)).unwrap();
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
@@ -624,8 +626,8 @@ mod tests {
             fs::read_link(home.join(".shellrc")).unwrap(),
             package.join(".shellrc")
         );
-        let saved = ToolsManifest::read(&store.paths.manifest_path()).unwrap();
+        let saved = ToolsManifest::try_from(&store.paths.config_dir.join("tools.ron")).unwrap();
         assert_eq!(saved.dotfiles.packages, ["missing-declared", "shell"]);
-        assert!(store.execution.lease().is_some());
+        assert!(vmux_tool::Lease::try_from(&store.execution).is_ok());
     }
 }

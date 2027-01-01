@@ -28,7 +28,11 @@ pub(super) fn ToolManager(state: ToolsUiState, view: ManagerView) -> Element {
     let mut installed = Vec::new();
     let mut available = Vec::new();
     for category in &tools_view.categories {
-        let Some(provider) = snapshot.provider(&category.provider) else {
+        let Some(provider) = snapshot
+            .providers
+            .iter()
+            .find(|provider| provider.provider == category.provider)
+        else {
             continue;
         };
         for item in &category.items {
@@ -49,7 +53,10 @@ pub(super) fn ToolManager(state: ToolsUiState, view: ManagerView) -> Element {
                 .items
                 .iter()
                 .find(|item| selection.provider == item.provider && selection.id == item.id)?;
-            let provider = snapshot.provider(&category.provider)?;
+            let provider = snapshot
+                .providers
+                .iter()
+                .find(|provider| provider.provider == category.provider)?;
             Some((item.clone(), provider.clone()))
         })
     });
@@ -179,7 +186,7 @@ fn ToolSection(
                 for entry in entries {
                     if view == ManagerView::Grid {
                         ToolCard {
-                            key: "{entry.provider.provider.id()}:{entry.item.id}",
+                            key: "{entry.provider.provider.0}:{entry.item.id}",
                             item: entry.item.clone(),
                             provider: entry.provider,
                             selected: selection.as_ref().is_some_and(|selected| {
@@ -190,7 +197,7 @@ fn ToolSection(
                         }
                     } else {
                         ToolRow {
-                            key: "{entry.provider.provider.id()}:{entry.item.id}",
+                            key: "{entry.provider.provider.0}:{entry.item.id}",
                             item: entry.item.clone(),
                             provider: entry.provider,
                             selected: selection.as_ref().is_some_and(|selected| {
@@ -223,7 +230,7 @@ fn ToolRow(
     rsx! {
         ManagerRow {
             show_icon,
-            icon_surface: !provider.provider.is("acp"),
+            icon_surface: provider.provider.0 != "acp",
             selected,
             reveal_actions_on_hover: true,
             onselect: move |_| onselect.call(selection.clone()),
@@ -262,7 +269,7 @@ fn ToolCard(
     rsx! {
         ManagerCard {
             show_icon: provider.thumbnails,
-            icon_surface: !provider.provider.is("acp"),
+            icon_surface: provider.provider.0 != "acp",
             selected,
             reveal_actions_on_hover: true,
             onselect: move |_| onselect.call(selection.clone()),
@@ -290,11 +297,11 @@ fn ToolQuickInstall(item: Item, pending: BTreeSet<OperationKey>) -> Element {
     if !item.operations.contains(&OperationKind::Install) {
         return rsx! {};
     }
-    let operation = OperationKey::new(
-        item.provider.clone(),
-        OperationKind::Install,
-        item.id.clone(),
-    );
+    let operation = OperationKey {
+        provider: item.provider.clone(),
+        kind: OperationKind::Install,
+        item_id: item.id.clone(),
+    };
     let disabled = pending.contains(&operation);
     let provider = item.provider;
     let id = item.id;
@@ -402,8 +409,12 @@ fn ToolActions(item: Item, pending: BTreeSet<OperationKey>) -> Element {
             {
                 let operation_id = id.clone();
                 let operation_provider = provider_id.clone();
-                let operation = OperationKey::new(operation_provider.clone(), kind, operation_id.clone());
-                let key = format!("{}:{kind:?}:{operation_id}", provider_id.id());
+                let operation = OperationKey {
+                    provider: operation_provider.clone(),
+                    kind,
+                    item_id: operation_id.clone(),
+                };
+                let key = format!("{}:{kind:?}:{operation_id}", provider_id.0);
                 rsx! {
                     ToolActionButton {
                         key: "{key}",

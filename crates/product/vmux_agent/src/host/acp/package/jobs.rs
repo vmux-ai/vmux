@@ -64,7 +64,7 @@ fn submit_exists(
             entity,
             Lane::Short,
             move |cancel: CancelToken| {
-                let outcome = if cancel.is_canceled() {
+                let outcome = if bool::from(&cancel) {
                     Err("ACP file observation canceled".into())
                 } else {
                     match EntryMetadata::try_from(path.as_path()) {

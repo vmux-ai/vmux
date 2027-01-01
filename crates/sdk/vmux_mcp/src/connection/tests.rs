@@ -1,6 +1,7 @@
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use vmux_manifest::manifest::FeatureManifest;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -34,8 +35,8 @@ fn connector_links_open_in_app_and_queue_external_opening_only_on_request() {
         crate::McpRegistryPlugin,
         super::McpConnectionPlugin,
     ));
-    app.world_mut()
-        .spawn(crate::Feature::MANIFEST.manifest().clone());
+    let manifest: &'static FeatureManifest = crate::Feature::MANIFEST.into();
+    app.world_mut().spawn(manifest.clone());
     app.update();
     let url = "https://github.com/login/device";
     let target = app

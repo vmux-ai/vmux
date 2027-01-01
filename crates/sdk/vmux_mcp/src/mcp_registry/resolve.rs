@@ -15,7 +15,7 @@ use vmux_job::{
     WorkerTaskRunning, WorkerTaskSpawned,
 };
 use vmux_tool::io::{ReadFile, ReadFileOutcome};
-use vmux_tool::storage::LegacyToolsMigration;
+use vmux_tool::storage::{LegacyToolsMigration, Migrated};
 use vmux_tool::{McpResolveOutcome, PendingMcpResolve};
 
 use super::{LayerKind, MCP_FILE_LIMIT, ResolvedServers, Stage};
@@ -99,11 +99,10 @@ fn submit_workspace_root(
             entity,
             Lane::Short,
             move |cancel: CancelToken| {
-                let result = if cancel.is_canceled() {
+                let result = if bool::from(&cancel) {
                     Err("workspace root lookup canceled".into())
                 } else {
-                    let diagnostic = LegacyToolsMigration(&job.config_dir)
-                        .migrate()
+                    let diagnostic = Migrated::try_from(&LegacyToolsMigration(&job.config_dir))
                         .err()
                         .map(|error| error.to_string());
                     Ok((

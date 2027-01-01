@@ -1,6 +1,7 @@
 use super::*;
 use crate::feature_flags::administration;
 use std::io::{Read, Write};
+use std::marker::PhantomData;
 use std::net::TcpListener;
 use std::sync::{OnceLock, mpsc};
 use std::thread::{self, JoinHandle};
@@ -297,13 +298,15 @@ fn test_endpoint(
 struct DeclaredFeature;
 
 impl DeclaredFeature {
-    const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(
-        r#"(flags: [(key: "declared.flag", class: Config, default: false)])"#,
-        || {
+    const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration {
+        source: r#"(flags: [(key: "declared.flag", class: Config, default: false)])"#,
+        cache: || {
             static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
             &CACHE
         },
-    );
+        cli_commands: &[],
+        marker: PhantomData,
+    };
 }
 
 impl Fixture {
@@ -470,7 +473,11 @@ fn inspector_includes_published_and_declared_flags_without_staging_defaults() {
             index: 0,
             scope,
         },
-        Name::new(DeclaredFeature::MANIFEST.manifest().flags[0].key.clone()),
+        Name::new(
+            <&'static FeatureManifest>::from(DeclaredFeature::MANIFEST).flags[0]
+                .key
+                .clone(),
+        ),
         ChildOf(fixture.endpoint),
     ));
     fixture.wait_for_request(&server);

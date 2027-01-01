@@ -66,7 +66,10 @@ fn submit_attachment_prompt(
     }
     if !default_target_url.is_empty() {
         input.close_revision = input.close_revision.wrapping_add(1).max(1);
-        commands.trigger(CommandBarDismiss::new(target, true));
+        commands.trigger(CommandBarDismiss {
+            webview: target,
+            restore_keyboard: true,
+        });
     }
     commands.trigger(vmux_ecs::UiEvent {
         page: target,
@@ -107,10 +110,13 @@ fn submit_fallback(
     )>,
     mut commands: Commands,
 ) {
-    let target = trigger.event().target;
-    let beats_guessed_url = trigger.event().beats_guessed_url;
+    let (target, beats_guessed_url) = (trigger.event().target, trigger.event().beats_guessed_url);
     let Ok((opened, mut input, snapshot, rows)) = palettes.get_mut(target) else {
         return;
+    };
+    let dismiss = CommandBarDismiss {
+        webview: target,
+        restore_keyboard: true,
     };
     if input.surface == CommandPaletteSurface::Start {
         if rows.mode == PaletteMode::Slash && rows.items.is_empty() || rows.numbered {
@@ -126,20 +132,19 @@ fn submit_fallback(
                 return;
             }
             input.close_revision = input.close_revision.wrapping_add(1).max(1);
-            commands.trigger(CommandBarDismiss::new(target, true));
-            let payload = PromptRequest {
-                text: input.query.trim().to_string(),
-                target_url: (!default_target_url.is_empty())
-                    .then(|| default_target_url.to_string()),
-                attachments: snapshot
-                    .attachments
-                    .iter()
-                    .map(ChatSubmitAttachment::from)
-                    .collect(),
-            };
+            commands.trigger(dismiss);
             commands.trigger(vmux_ecs::UiEvent {
                 page: target,
-                payload,
+                payload: PromptRequest {
+                    text: input.query.trim().to_string(),
+                    target_url: (!default_target_url.is_empty())
+                        .then(|| default_target_url.to_string()),
+                    attachments: snapshot
+                        .attachments
+                        .iter()
+                        .map(ChatSubmitAttachment::from)
+                        .collect(),
+                },
             });
             return;
         }
@@ -147,16 +152,15 @@ fn submit_fallback(
     if let PaletteMode::Picking(picker) = &rows.mode {
         if opened.0.picker_typed {
             input.close_revision = input.close_revision.wrapping_add(1).max(1);
-            commands.trigger(CommandBarDismiss::new(target, true));
-            let payload = PickRequest {
-                pick: CommandBarPick::Typed {
-                    picker: picker.clone(),
-                    value: input.query.trim().to_string(),
-                },
-            };
+            commands.trigger(dismiss);
             commands.trigger(vmux_ecs::UiEvent {
                 page: target,
-                payload,
+                payload: PickRequest {
+                    pick: CommandBarPick::Typed {
+                        picker: picker.clone(),
+                        value: input.query.trim().to_string(),
+                    },
+                },
             });
         }
         return;
@@ -170,7 +174,7 @@ fn submit_fallback(
             .map(str::to_string)
         {
             input.close_revision = input.close_revision.wrapping_add(1).max(1);
-            commands.trigger(CommandBarDismiss::new(target, true));
+            commands.trigger(dismiss);
             commands.trigger(vmux_ecs::UiEvent {
                 page: target,
                 payload: ExRequest { line },
@@ -188,15 +192,14 @@ fn submit_fallback(
     }
     if closes {
         input.close_revision = input.close_revision.wrapping_add(1).max(1);
-        commands.trigger(CommandBarDismiss::new(target, true));
+        commands.trigger(dismiss);
     }
-    let payload = OpenRequest {
-        value: input.query.clone(),
-        open: opened.0.target,
-    };
     commands.trigger(vmux_ecs::UiEvent {
         page: target,
-        payload,
+        payload: OpenRequest {
+            value: input.query.clone(),
+            open: opened.0.target,
+        },
     });
 }
 
@@ -293,7 +296,10 @@ fn submit_input(
             open: opened.0.target,
         });
         if contribution.close {
-            commands.trigger(CommandBarDismiss::new(target, true));
+            commands.trigger(CommandBarDismiss {
+                webview: target,
+                restore_keyboard: true,
+            });
         }
         return;
     }
@@ -393,7 +399,10 @@ fn activate(
             open: opened.0.target,
         });
         if contribution.close {
-            commands.trigger(CommandBarDismiss::new(target, true));
+            commands.trigger(CommandBarDismiss {
+                webview: target,
+                restore_keyboard: true,
+            });
         }
         return;
     }
@@ -425,7 +434,10 @@ fn activate(
             return;
         }
         input.close_revision = input.close_revision.wrapping_add(1).max(1);
-        commands.trigger(CommandBarDismiss::new(target, true));
+        commands.trigger(CommandBarDismiss {
+            webview: target,
+            restore_keyboard: true,
+        });
         if PromptTargetMatchesFn::from(row)(&input.query) && attachments.is_empty() {
             commands.trigger(vmux_ecs::UiEvent {
                 page: target,
@@ -452,7 +464,10 @@ fn activate(
         return;
     }
     input.close_revision = input.close_revision.wrapping_add(1).max(1);
-    commands.trigger(CommandBarDismiss::new(target, true));
+    commands.trigger(CommandBarDismiss {
+        webview: target,
+        restore_keyboard: true,
+    });
     commands.trigger(DispatchPaletteRow {
         target,
         row: row.clone(),

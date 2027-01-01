@@ -11,6 +11,7 @@ use vmux_ecs::scroll::ScrollWindow;
 use vmux_ecs::{DomainSet, PipelinePlugin, UiEvent, UiIpcEventPlugin};
 use vmux_manifest::command::{
     CommandBarDismiss, CommandBarOpenRequest, CommandMessagePlugin, KeyCombo, KeyContext, Keymap,
+    KeymapView, ScopedCommand,
 };
 
 use crate::EditorSettings;
@@ -106,7 +107,7 @@ fn open_ex(
     mut open: MessageWriter<CommandBarOpenRequest>,
 ) {
     if requests.read().count() > 0 {
-        open.write(CommandBarOpenRequest::query(":"));
+        open.write(CommandBarOpenRequest::from(":"));
     }
 }
 
@@ -121,7 +122,10 @@ fn submit_ex(
         stack: focus.stack,
         line: trigger.event().payload.line.clone(),
     });
-    commands.trigger(CommandBarDismiss::new(webview, true));
+    commands.trigger(CommandBarDismiss {
+        webview,
+        restore_keyboard: true,
+    });
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
@@ -303,8 +307,10 @@ fn file_key(
     if let (Ok(keymap), Ok(context), Some(pressed)) = (
         app_keymaps.single(),
         app_contexts.get(entity),
-        KeyCombo::from_stroke(evt),
-    ) && keymap.in_context(context).scoped(&pressed).is_some()
+        KeyCombo::try_from(evt).ok(),
+    ) && ScopedCommand::from((&KeymapView::from((keymap, context)), &pressed))
+        .0
+        .is_some()
     {
         return;
     }

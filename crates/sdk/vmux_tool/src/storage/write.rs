@@ -173,7 +173,7 @@ fn lease(
                 AcquiredLease,
                 AsyncIoTask::spawn(async move {
                     Ok::<_, String>(StoreLease {
-                        _lease: store.execution.lease_async().await,
+                        _lease: crate::LeaseAcquire::from(&store.execution).await,
                     })
                 }),
             ));

@@ -441,7 +441,7 @@ impl From<u32> for TestProcessIdentity {
 #[cfg(test)]
 impl From<(u32, &Option<String>)> for TestProcessAlive {
     fn from((pid, _identity): (u32, &Option<String>)) -> Self {
-        Self(Signal::is_alive(pid))
+        Self(bool::from(Signal::from(pid)))
     }
 }
 

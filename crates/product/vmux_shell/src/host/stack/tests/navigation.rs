@@ -6,6 +6,7 @@ use vmux_contract::layout::LayoutContractPlugin;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{Active, PageOpenRequest, PageOpenTarget};
 use vmux_manifest::command::{CommandDefinition, CommandInvocation, CommandRuntimePlugin};
+use vmux_manifest::manifest::FeatureManifest;
 
 use crate::active_pane::{ActiveStack, FocusedStack, LocalActiveStackBundle, ProfileId};
 use crate::host::command::LayoutRequestPlugin;
@@ -100,7 +101,7 @@ impl StackNavigationFixture {
             };
             self.app
                 .world_mut()
-                .write_message(CommandInvocation::new(Entity::PLACEHOLDER, command));
+                .write_message(CommandInvocation::from((Entity::PLACEHOLDER, command)));
         }
         self.app.update();
     }
@@ -118,7 +119,8 @@ impl StackNavigationFixture {
 
 #[test]
 fn stack_mcp_definitions_are_the_dispatchable_command_set() {
-    let definitions = (crate::Feature::MANIFEST.manifest())
+    let manifest: &'static FeatureManifest = crate::Feature::MANIFEST.into();
+    let definitions = manifest
         .commands
         .iter()
         .cloned()
@@ -128,7 +130,7 @@ fn stack_mcp_definitions_are_the_dispatchable_command_set() {
         .iter()
         .filter_map(|definition| AgentCommandTool::try_from(definition).ok())
         .filter(|tool| {
-            let invocation = CommandInvocation::new(Entity::PLACEHOLDER, &tool.name);
+            let invocation = CommandInvocation::from((Entity::PLACEHOLDER, &tool.name));
             OpenCommandRequest::try_from(&invocation).is_ok()
         })
         .collect::<Vec<_>>();
@@ -140,7 +142,7 @@ fn stack_mcp_definitions_are_the_dispatchable_command_set() {
         ["open_in_new_stack"],
     );
     for tool in tools {
-        let invocation = CommandInvocation::new(Entity::PLACEHOLDER, tool.name);
+        let invocation = CommandInvocation::from((Entity::PLACEHOLDER, tool.name));
         assert!(OpenCommandRequest::try_from(&invocation).is_ok());
     }
 }

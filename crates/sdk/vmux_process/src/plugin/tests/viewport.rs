@@ -11,15 +11,15 @@ fn mouse_wheel_in_mouse_mode_forwards_sgr() {
     let (id, _, captured) = fixture.spawn_capturing(12, 8);
     let runtime = fixture.runtime.clone();
     fixture
-        .run(async move { runtime.feed_output(id, b"\x1b[?1000h".to_vec()).await })
+        .run(async move { RuntimeCall::from((&runtime, FeedOutput(id), b"\x1b[?1000h".to_vec())).await })
         .unwrap();
     let runtime = fixture.runtime.clone();
     fixture
-        .run(async move { runtime.mouse_wheel(id, true, 6, 4, 0).await })
+        .run(async move { RuntimeCall::from((&runtime, id, true, 6, 4, 0)).await })
         .unwrap();
     let runtime = fixture.runtime.clone();
     fixture
-        .run(async move { runtime.mouse_wheel(id, false, 0, 0, 0).await })
+        .run(async move { RuntimeCall::from((&runtime, id, false, 0, 0, 0)).await })
         .unwrap();
     assert_eq!(
         *captured.lock().unwrap(),
@@ -33,15 +33,15 @@ fn mouse_wheel_in_alt_screen_sends_arrow_keys() {
     let (id, _, captured) = fixture.spawn_capturing(12, 8);
     let runtime = fixture.runtime.clone();
     fixture
-        .run(async move { runtime.feed_output(id, b"\x1b[?1049h".to_vec()).await })
+        .run(async move { RuntimeCall::from((&runtime, FeedOutput(id), b"\x1b[?1049h".to_vec())).await })
         .unwrap();
     let runtime = fixture.runtime.clone();
     fixture
-        .run(async move { runtime.mouse_wheel(id, true, 0, 0, 0).await })
+        .run(async move { RuntimeCall::from((&runtime, id, true, 0, 0, 0)).await })
         .unwrap();
     let runtime = fixture.runtime.clone();
     fixture
-        .run(async move { runtime.mouse_wheel(id, false, 0, 0, 0).await })
+        .run(async move { RuntimeCall::from((&runtime, id, false, 0, 0, 0)).await })
         .unwrap();
     assert_eq!(*captured.lock().unwrap(), b"\x1b[A\x1b[B".to_vec());
 }
@@ -53,14 +53,12 @@ fn mouse_wheel_in_alt_screen_app_cursor_sends_ss3_arrows() {
     let runtime = fixture.runtime.clone();
     fixture
         .run(async move {
-            runtime
-                .feed_output(id, b"\x1b[?1049h\x1b[?1h".to_vec())
-                .await
+            RuntimeCall::from((&runtime, FeedOutput(id), b"\x1b[?1049h\x1b[?1h".to_vec())).await
         })
         .unwrap();
     let runtime = fixture.runtime.clone();
     fixture
-        .run(async move { runtime.mouse_wheel(id, true, 0, 0, 0).await })
+        .run(async move { RuntimeCall::from((&runtime, id, true, 0, 0, 0)).await })
         .unwrap();
     assert_eq!(*captured.lock().unwrap(), b"\x1bOA".to_vec());
 }
@@ -72,14 +70,12 @@ fn mouse_wheel_in_alt_screen_without_alternate_scroll_is_inert() {
     let runtime = fixture.runtime.clone();
     fixture
         .run(async move {
-            runtime
-                .feed_output(id, b"\x1b[?1049h\x1b[?1007l".to_vec())
-                .await
+            RuntimeCall::from((&runtime, FeedOutput(id), b"\x1b[?1049h\x1b[?1007l".to_vec())).await
         })
         .unwrap();
     let runtime = fixture.runtime.clone();
     fixture
-        .run(async move { runtime.mouse_wheel(id, true, 0, 0, 0).await })
+        .run(async move { RuntimeCall::from((&runtime, id, true, 0, 0, 0)).await })
         .unwrap();
     assert!(captured.lock().unwrap().is_empty());
 }
@@ -94,7 +90,7 @@ fn scroll_window_serves_document_row_window() {
     }
     let runtime = fixture.runtime.clone();
     fixture
-        .run(async move { runtime.feed_output(id, feed).await })
+        .run(async move { RuntimeCall::from((&runtime, FeedOutput(id), feed)).await })
         .unwrap();
     while patches.try_recv().is_ok() {}
 
@@ -116,7 +112,7 @@ fn scroll_window_serves_document_row_window() {
 
     let runtime = fixture.runtime.clone();
     fixture
-        .run(async move { runtime.scroll_window(id, 0, false).await })
+        .run(async move { RuntimeCall::from((&runtime, id, 0, false)).await })
         .unwrap();
 
     let offset = EmulatorMetrics::from(
@@ -158,7 +154,7 @@ fn following_patch_contains_only_visible_rows() {
     }
     let runtime = fixture.runtime.clone();
     fixture
-        .run(async move { runtime.feed_output(id, feed).await })
+        .run(async move { RuntimeCall::from((&runtime, FeedOutput(id), feed)).await })
         .unwrap();
 
     let changed_lines = iter::from_fn(|| patches.try_recv().ok())
@@ -191,7 +187,7 @@ fn terminal_mode_broadcasts_alt_screen_toggle() {
 
     let runtime = fixture.runtime.clone();
     fixture
-        .run(async move { runtime.feed_output(id, b"\x1b[?1049h".to_vec()).await })
+        .run(async move { RuntimeCall::from((&runtime, FeedOutput(id), b"\x1b[?1049h".to_vec())).await })
         .unwrap();
     let mut alt_on = None;
     while let Ok(msg) = rx.try_recv() {
@@ -203,7 +199,7 @@ fn terminal_mode_broadcasts_alt_screen_toggle() {
 
     let runtime = fixture.runtime.clone();
     fixture
-        .run(async move { runtime.feed_output(id, b"\x1b[?1049l".to_vec()).await })
+        .run(async move { RuntimeCall::from((&runtime, FeedOutput(id), b"\x1b[?1049l".to_vec())).await })
         .unwrap();
     let mut alt_off = None;
     while let Ok(msg) = rx.try_recv() {
@@ -297,7 +293,7 @@ fn keep_after_exit_retains_process_and_exit_code() {
 
     let runtime = fixture.runtime.clone();
     assert_eq!(
-        fixture.run(async move { runtime.exit_code(id).await }),
+        fixture.run(async move { RuntimeCall::<Option<i32>>::from((&runtime, id)).await }),
         Ok(Some(5))
     );
     fixture.app.update();
@@ -313,7 +309,7 @@ fn keep_after_exit_retains_process_and_exit_code() {
 
     let runtime = fixture.runtime.clone();
     fixture
-        .run(async move { runtime.remove(id).await })
+        .run(async move { RuntimeCall::from((&runtime, RemoveProcess(id))).await })
         .unwrap();
     assert!(fixture.entity(id).is_none());
 }
@@ -356,7 +352,7 @@ fn process_exit_drains_all_queued_pty_output() {
 
     let runtime = fixture.runtime.clone();
     let text = fixture
-        .run(async move { runtime.transcript(id).await })
+        .run(async move { RuntimeCall::from((&runtime, TranscriptText(id))).await })
         .unwrap();
     assert!(
         text.contains("TAIL-SENTINEL"),
@@ -406,7 +402,7 @@ fn process_exit_is_reported_after_queued_pty_output_is_drained() {
 
     let runtime = fixture.runtime.clone();
     let text = fixture
-        .run(async move { runtime.transcript(id).await })
+        .run(async move { RuntimeCall::from((&runtime, TranscriptText(id))).await })
         .unwrap();
     assert!(
         text.contains("TAIL-SENTINEL"),
@@ -451,7 +447,7 @@ fn process_exit_waits_for_pty_reader_catch_up() {
 
     let runtime = fixture.runtime.clone();
     let text = fixture
-        .run(async move { runtime.transcript(id).await })
+        .run(async move { RuntimeCall::from((&runtime, TranscriptText(id))).await })
         .unwrap();
     assert!(
         text.contains("READER-TAIL"),
@@ -489,7 +485,7 @@ fn process_exit_is_reported_before_background_descendant_closes_pty() {
         .pty_rx = pty_rx;
     let runtime = fixture.runtime.clone();
     fixture
-        .run(async move { runtime.input(id, b"\n".to_vec()).await })
+        .run(async move { RuntimeCall::from((&runtime, id, b"\n".to_vec())).await })
         .expect("signal child exit");
 
     let exit_deadline = Instant::now() + Duration::from_millis(500);
@@ -550,18 +546,18 @@ fn zero_dimension_create_and_resize_clamp_to_minimum_one() {
         let (id, _, _) = fixture.spawn_capturing(req_cols, req_rows);
         let runtime = fixture.runtime.clone();
         let snap = fixture
-            .run(async move { runtime.snapshot(id).await })
+            .run(async move { RuntimeCall::<Snapshot>::from((&runtime, id)).await })
             .expect("snapshot after zero-dim create");
         assert_eq!((snap.cols, snap.rows), (exp_cols, exp_rows));
         assert_eq!(snap.lines.len(), usize::from(exp_rows));
 
         let runtime = fixture.runtime.clone();
         fixture
-            .run(async move { runtime.feed_output(id, b"hi".to_vec()).await })
+            .run(async move { RuntimeCall::from((&runtime, FeedOutput(id), b"hi".to_vec())).await })
             .unwrap();
         let runtime = fixture.runtime.clone();
         let _ = fixture
-            .run(async move { runtime.output(id).await })
+            .run(async move { RuntimeCall::from((&runtime, OutputText(id))).await })
             .expect("output after zero-dim create");
     }
 
@@ -569,11 +565,21 @@ fn zero_dimension_create_and_resize_clamp_to_minimum_one() {
     for (req_cols, req_rows, exp_cols, exp_rows) in [(0, 24, 1, 24), (80, 0, 80, 1), (0, 0, 1, 1)] {
         let runtime = fixture.runtime.clone();
         fixture
-            .run(async move { runtime.resize(id, req_cols, req_rows).await })
+            .run(async move {
+                RuntimeCall::from((
+                    &runtime,
+                    ResizeProcess {
+                        process_id: id,
+                        cols: req_cols,
+                        rows: req_rows,
+                    },
+                ))
+                .await
+            })
             .expect("zero-dim resize");
         let runtime = fixture.runtime.clone();
         let snap = fixture
-            .run(async move { runtime.snapshot(id).await })
+            .run(async move { RuntimeCall::<Snapshot>::from((&runtime, id)).await })
             .expect("snapshot after zero-dim resize");
         assert_eq!((snap.cols, snap.rows), (exp_cols, exp_rows));
         assert_eq!(snap.lines.len(), usize::from(exp_rows));
@@ -610,16 +616,16 @@ fn copy_mode_mouse_wheel_clamps_cursor_and_updates_visual_selection() {
     }
     let runtime = fixture.runtime.clone();
     fixture
-        .run(async move { runtime.feed_output(id, feed).await })
+        .run(async move { RuntimeCall::from((&runtime, FeedOutput(id), feed)).await })
         .unwrap();
 
     let runtime = fixture.runtime.clone();
     fixture
-        .run(async move { runtime.enter_copy_mode(id).await })
+        .run(async move { RuntimeCall::from((&runtime, EnterCopyMode(id))).await })
         .unwrap();
     let runtime = fixture.runtime.clone();
     fixture
-        .run(async move { runtime.copy_mode_key(id, CopyModeKey::StartSelection).await })
+        .run(async move { RuntimeCall::from((&runtime, id, CopyModeKey::StartSelection)).await })
         .unwrap();
     while updates.try_recv().is_ok() {}
 
@@ -637,7 +643,7 @@ fn copy_mode_mouse_wheel_clamps_cursor_and_updates_visual_selection() {
 
     let runtime = fixture.runtime.clone();
     fixture
-        .run(async move { runtime.mouse_wheel(id, true, 0, 0, 0).await })
+        .run(async move { RuntimeCall::from((&runtime, id, true, 0, 0, 0)).await })
         .unwrap();
 
     let after_cursor = fixture
@@ -694,7 +700,9 @@ fn viewport_patch_respects_dectcem_cursor_visibility() {
     let (id, mut patches, _) = fixture.spawn_capturing(20, 6);
     let runtime = fixture.runtime.clone();
     fixture
-        .run(async move { runtime.feed_output(id, b"hello\x1b[?25l".to_vec()).await })
+        .run(async move {
+            RuntimeCall::from((&runtime, FeedOutput(id), b"hello\x1b[?25l".to_vec())).await
+        })
         .unwrap();
     let hidden = iter::from_fn(|| patches.try_recv().ok())
         .filter_map(|msg| match msg {
@@ -707,7 +715,7 @@ fn viewport_patch_respects_dectcem_cursor_visibility() {
 
     let runtime = fixture.runtime.clone();
     fixture
-        .run(async move { runtime.feed_output(id, b"\x1b[?25h".to_vec()).await })
+        .run(async move { RuntimeCall::from((&runtime, FeedOutput(id), b"\x1b[?25h".to_vec())).await })
         .unwrap();
     let shown = iter::from_fn(|| patches.try_recv().ok())
         .filter_map(|msg| match msg {

@@ -38,16 +38,32 @@ fn registered_hotkeys(app: &mut App) -> Vec<(String, String)> {
 #[test]
 fn global_keymap_changes_emit_sync_hotkeys_and_update_registrations_live() {
     let definitions = vec![
-        CommandDefinition::new(
-            INSPECT_OVERLAY_HOTKEY_ID,
-            "Toggle Inspect Overlay",
-            "Global",
-        )
-        .direct_when("Ctrl+Shift+I", Some("global")),
-        CommandDefinition::new("editor_save", "Save File", "Editor")
-            .direct_when("Super+s", Some("files.editor.vscode")),
+        CommandDefinition {
+            id: INSPECT_OVERLAY_HOTKEY_ID.into(),
+            label: "Toggle Inspect Overlay".into(),
+            group: "Global".into(),
+            shortcuts: vec![vmux_manifest::command::CommandShortcut {
+                chord: false,
+                key: "Ctrl+Shift+I".into(),
+                when: Some("global".into()),
+                repeatable: false,
+            }],
+            ..Default::default()
+        },
+        CommandDefinition {
+            id: "editor_save".into(),
+            label: "Save File".into(),
+            group: "Editor".into(),
+            shortcuts: vec![vmux_manifest::command::CommandShortcut {
+                chord: false,
+                key: "Super+s".into(),
+                when: Some("files.editor.vscode".into()),
+                repeatable: false,
+            }],
+            ..Default::default()
+        },
     ];
-    let mut app = build_hotkey_sync_app(Keymap::defaults_with(&definitions));
+    let mut app = build_hotkey_sync_app(Keymap::from(&definitions));
 
     app.update();
 
@@ -85,15 +101,15 @@ fn global_keymap_changes_emit_sync_hotkeys_and_update_registrations_live() {
             .world_mut()
             .get_mut::<Keymap>(keymap_entity)
             .expect("keymap component");
-        keymap.extend(
+        keymap.extend([(
             Source::User,
-            [Binding {
-                shortcut: Shortcut::Direct(KeyCombo::parse("Ctrl+Alt+s").unwrap()),
+            Binding {
+                shortcut: Shortcut::Direct(("Ctrl+Alt+s").parse::<KeyCombo>().ok().unwrap()),
                 command: "editor_save".to_string(),
-                when: When::parse("files.editor.vscode"),
+                when: When::try_from("files.editor.vscode").ok(),
                 repeatable: false,
-            }],
-        );
+            },
+        )]);
     }
     app.update();
     assert_eq!(
@@ -114,15 +130,15 @@ fn global_keymap_changes_emit_sync_hotkeys_and_update_registrations_live() {
         keymap
             .bindings
             .retain(|(_, binding)| binding.command != INSPECT_OVERLAY_HOTKEY_ID);
-        keymap.extend(
+        keymap.extend([(
             Source::User,
-            [Binding {
-                shortcut: Shortcut::Direct(KeyCombo::parse("Alt+Space").unwrap()),
+            Binding {
+                shortcut: Shortcut::Direct(("Alt+Space").parse::<KeyCombo>().ok().unwrap()),
                 command: INSPECT_OVERLAY_HOTKEY_ID.to_string(),
-                when: When::parse("global"),
+                when: When::try_from("global").ok(),
                 repeatable: false,
-            }],
-        );
+            },
+        )]);
     }
     app.update();
 

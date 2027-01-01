@@ -153,15 +153,15 @@ impl TryFrom<&Store> for NativePaths {
 
     fn try_from(store: &Store) -> Result<Self, Self::Error> {
         let cwd = env::current_dir().map_err(|error| error.to_string())?;
-        let packages = if store.paths.dotfiles_dir().is_absolute() {
-            store.paths.dotfiles_dir()
+        let packages = if store.paths.config_dir.join("tools/dotfiles").is_absolute() {
+            store.paths.config_dir.join("tools/dotfiles")
         } else {
-            cwd.join(store.paths.dotfiles_dir())
+            cwd.join(store.paths.config_dir.join("tools/dotfiles"))
         };
-        let home = if store.paths.home().is_absolute() {
-            store.paths.home().to_path_buf()
+        let home = if store.paths.home.is_absolute() {
+            store.paths.home.to_path_buf()
         } else {
-            cwd.join(store.paths.home())
+            cwd.join(&store.paths.home)
         };
         let isolated = vmux_profile::Environment::from(()).data_dir.is_some();
         let boundary = isolated.then(|| vmux_profile::Paths::current().shared_data());

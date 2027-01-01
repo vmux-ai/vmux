@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use vmux_ecs::time::TimePlugin;
 use vmux_git::worktree;
 
-use vmux_git::worktree::CheckoutInfo;
+use vmux_git::worktree::{CheckoutInfo, WorktreeInfo};
 
 use super::super::*;
 use super::fixture::{
@@ -131,10 +131,8 @@ fn observation_rebinds_repeatedly_within_same_repo() {
         .create("first")
         .unwrap();
     let second_path = repo.path().join(".worktrees/second");
-    CheckoutInfo::try_from(repo.path())
-        .unwrap()
-        .add_worktree(&second_path, "vmux/second", "main")
-        .unwrap();
+    let repo_checkout = CheckoutInfo::try_from(repo.path()).unwrap();
+    WorktreeInfo::try_from((&repo_checkout, second_path.as_path(), "vmux/second", "main")).unwrap();
     let second_file = second_path.join("seed.txt");
     let main_file = repo.path().join("seed.txt");
     let second_expected = second_path
@@ -212,10 +210,8 @@ fn observation_keeps_same_checkout_directory() {
 fn observation_rebinds_from_main_checkout_to_nested_linked_worktree() {
     let repo = init_repo();
     let linked_path = repo.path().join(".worktrees/linked");
-    CheckoutInfo::try_from(repo.path())
-        .unwrap()
-        .add_worktree(&linked_path, "vmux/linked", "main")
-        .unwrap();
+    let repo_checkout = CheckoutInfo::try_from(repo.path()).unwrap();
+    WorktreeInfo::try_from((&repo_checkout, linked_path.as_path(), "vmux/linked", "main")).unwrap();
     let expected = linked_path
         .canonicalize()
         .unwrap()

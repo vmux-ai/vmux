@@ -79,7 +79,7 @@ fn dispatch_with_manifest(command: &str, pairs: &[(&str, &[&str])]) -> (App, Ent
     let mut app = App::new();
     app.add_plugins(RoutePlugin);
     app.world_mut()
-        .spawn(FeatureManifest::parse(MANIFEST_SOURCE));
+        .spawn(FeatureManifest::try_from(MANIFEST_SOURCE).unwrap());
     let mut arguments = BTreeMap::new();
     for (key, values) in pairs {
         arguments.insert(

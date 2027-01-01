@@ -28,14 +28,14 @@ impl TryFrom<(ProbeProcess, CancelToken, Arc<Guard>)> for Payload<Result<Output,
     fn try_from(
         (job, cancel, _guard): (ProbeProcess, CancelToken, Arc<Guard>),
     ) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Debug IO canceled"));
         }
         let mut command = job.environment.command(job.program, &job.cwd);
         command.args(job.arguments);
         let output =
             Output::try_from(Execution::from((command, &cancel, false))).map_err(Failure::from);
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Debug IO canceled"));
         }
         crate::platform::SignalChecked::try_from(())
@@ -60,7 +60,7 @@ impl TryFrom<(HashInput, CancelToken, Arc<Guard>)> for Payload<Output> {
     fn try_from(
         (job, cancel, _guard): (HashInput, CancelToken, Arc<Guard>),
     ) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Debug IO canceled"));
         }
         let mut command = job.environment.command("git", &job.cwd);
@@ -138,7 +138,7 @@ impl TryFrom<(CaptureOutput, CancelToken, Arc<Guard>)> for Payload<Output> {
     fn try_from(
         (job, cancel, _guard): (CaptureOutput, CancelToken, Arc<Guard>),
     ) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Debug IO canceled"));
         }
         let mut command = job.environment.command(job.program, &job.cwd);
@@ -178,7 +178,7 @@ impl TryFrom<(RunProcess, CancelToken, Arc<Guard>)> for Payload<()> {
     fn try_from(
         (job, cancel, _guard): (RunProcess, CancelToken, Arc<Guard>),
     ) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Debug IO canceled"));
         }
         let mut command = job.environment.command(job.program, &job.cwd);
@@ -218,7 +218,7 @@ impl TryFrom<(SpawnProcess, CancelToken, Arc<Guard>)> for Payload<Arc<Process>> 
     fn try_from(
         (job, cancel, guard): (SpawnProcess, CancelToken, Arc<Guard>),
     ) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Debug IO canceled"));
         }
         let retained = guard.cleanup.as_ref().map(|route| Retained {

@@ -7,8 +7,13 @@ use crate::platform::{CommonDirPath, GitDirPath, HeadBranchName};
 use super::CheckoutInfo;
 use super::branches::BranchHolder;
 
-impl CheckoutInfo {
-    pub fn initialize(dir: &Path) -> Result<Self, GitError> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InitCheckout<'a>(pub &'a Path);
+
+impl TryFrom<InitCheckout<'_>> for CheckoutInfo {
+    type Error = GitError;
+
+    fn try_from(InitCheckout(dir): InitCheckout<'_>) -> Result<Self, Self::Error> {
         let dir = dir
             .canonicalize()
             .map_err(|error| GitError(format!("invalid workspace directory: {error}")))?;
@@ -22,10 +27,19 @@ impl CheckoutInfo {
         }
         Self::try_from(dir.as_path())
     }
+}
 
-    pub fn ensure_initial_snapshot(&self, message: &str) -> Result<(), GitError> {
+#[derive(Clone, Copy, Debug)]
+pub struct InitialSnapshot<'a>(pub &'a CheckoutInfo, pub &'a str);
+
+impl TryFrom<InitialSnapshot<'_>> for () {
+    type Error = GitError;
+
+    fn try_from(
+        InitialSnapshot(checkout, message): InitialSnapshot<'_>,
+    ) -> Result<Self, Self::Error> {
         let (_, _, has_head) = CommandText::try_from((
-            self.root.as_path(),
+            checkout.root.as_path(),
             ["rev-parse", "--verify", "HEAD"].as_slice(),
         ))?
         .0;
@@ -33,12 +47,12 @@ impl CheckoutInfo {
             return Ok(());
         }
         let (stdout, stderr, added) =
-            CommandText::try_from((self.root.as_path(), ["add", "--all"].as_slice()))?.0;
+            CommandText::try_from((checkout.root.as_path(), ["add", "--all"].as_slice()))?.0;
         if !added {
             return Err(GitError::from((stdout.as_str(), stderr.as_str())));
         }
         let (stdout, stderr, committed) = CommandText::try_from((
-            self.root.as_path(),
+            checkout.root.as_path(),
             [
                 "-c",
                 "user.name=vmux",
@@ -58,10 +72,14 @@ impl CheckoutInfo {
         }
         Ok(())
     }
+}
 
-    pub fn head_ref(&self) -> Result<String, GitError> {
+impl TryFrom<&CheckoutInfo> for String {
+    type Error = GitError;
+
+    fn try_from(checkout: &CheckoutInfo) -> Result<Self, Self::Error> {
         if let Ok(CommandText((stdout, _, true))) = CommandText::try_from((
-            self.root.as_path(),
+            checkout.root.as_path(),
             ["symbolic-ref", "--quiet", "--short", "HEAD"].as_slice(),
         )) {
             let name = stdout.trim();
@@ -70,7 +88,7 @@ impl CheckoutInfo {
             }
         }
         let (stdout, stderr, ok) = CommandText::try_from((
-            self.root.as_path(),
+            checkout.root.as_path(),
             ["rev-parse", "--short", "HEAD"].as_slice(),
         ))?
         .0;

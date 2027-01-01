@@ -11,7 +11,7 @@ use vmux_contract::ContributedCommandChosen;
 use vmux_contract::launcher::{HostsLauncher, InlineTransitionRequested};
 use vmux_contract::team::User;
 use vmux_contract::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
-use vmux_ecs::{DomainSet, PageMetadata, PipelinePlugin, UiEvent, UiIpcEventPlugin};
+use vmux_ecs::{DomainSet, JsonArguments, PageMetadata, PipelinePlugin, UiEvent, UiIpcEventPlugin};
 use vmux_manifest::command::{
     ClaimedUrl, CommandBarDismiss, CommandBarWorkspaceSnapshot, CommandInvocation,
     ContributedCommand, ContributedPage, ResolvedLocale,
@@ -110,7 +110,7 @@ fn emit_invocation(
     mut invocations: MessageWriter<CommandInvocation>,
 ) {
     let caller = users.single().unwrap_or(Entity::PLACEHOLDER);
-    invocations.write(CommandInvocation::new(caller, &trigger.event().id));
+    invocations.write(CommandInvocation::from((caller, &trigger.event().id)));
 }
 
 fn route_open_target(
@@ -147,8 +147,11 @@ fn route_open_target(
                 serde_json::json!({ "url": request.url }),
             ),
         };
-        command_invocations
-            .write(CommandInvocation::new(request.caller, id).with_arguments(arguments));
+        command_invocations.write(CommandInvocation {
+            caller: request.caller,
+            id: id.to_string(),
+            arguments: JsonArguments(arguments),
+        });
     }
 }
 
@@ -173,18 +176,15 @@ fn open(
         _ => request.value.clone(),
     };
     let trimmed = value.trim();
-    let explicit_path = if trimmed == "~" {
-        home
-    } else if let Some(rest) = trimmed.strip_prefix("~/") {
-        home.map(|home| home.join(rest))
-    } else if trimmed.starts_with('/') || trimmed.starts_with("./") || trimmed.starts_with("../") {
-        Some(PathBuf::from(trimmed))
-    } else {
-        None
+    let explicit_path = match trimmed {
+        "~" => home,
+        s if let Some(rest) = s.strip_prefix("~/") => home.map(|h| h.join(rest)),
+        s if s.starts_with('/') || s.starts_with("./") || s.starts_with("../") => {
+            Some(PathBuf::from(s))
+        }
+        _ => None,
     };
-    if let Some(expanded) = explicit_path
-        && expanded.exists()
-    {
+    if let Some(expanded) = explicit_path.filter(|p| p.exists()) {
         if let Some(pane) = workspace.pane {
             let directory = if expanded.is_dir() {
                 expanded
@@ -219,9 +219,8 @@ fn open(
         };
         let inline_stack = launcher_stacks.get(webview).ok().map(|parent| parent.0);
         let inline_transitioned = matches!(request.open, None | Some(OpenTarget::InPlace))
-            && VmuxRoute::try_from(url.as_str()).ok().is_some_and(|route| {
-                route.as_ref().host_str() == Some("sessions")
-                    && Vec::<&str>::from(&route).get(1).is_none()
+            && VmuxRoute::try_from(url.as_str()).ok().is_some_and(|r| {
+                r.as_ref().host_str() == Some("sessions") && Vec::<&str>::from(&r).get(1).is_none()
             })
             && inline_stack.is_some();
         if inline_transitioned && let Some(stack) = inline_stack {
@@ -229,14 +228,12 @@ fn open(
         }
         let candidate = VmuxRoute::try_from(url.as_str())
             .ok()
-            .map(|route| VmuxRoute::from(CanonicalRoute(&route)).to_string());
+            .map(|r| VmuxRoute::from(CanonicalRoute(&r)).to_string());
         let claimed = claimed_urls.iter().any(|claimed| {
-            match (
-                VmuxRoute::try_from(claimed.0.as_str())
-                    .ok()
-                    .map(|route| VmuxRoute::from(CanonicalRoute(&route)).to_string()),
-                candidate.as_ref(),
-            ) {
+            let route = VmuxRoute::try_from(claimed.0.as_str())
+                .ok()
+                .map(|r| VmuxRoute::from(CanonicalRoute(&r)).to_string());
+            match (route, candidate.as_ref()) {
                 (Some(claimed), Some(candidate)) => &claimed == candidate,
                 _ => claimed.0 == url,
             }
@@ -258,7 +255,10 @@ fn open(
             });
         }
     }
-    commands.trigger(CommandBarDismiss::new(webview, !custom_keyboard_restore));
+    commands.trigger(CommandBarDismiss {
+        webview,
+        restore_keyboard: !custom_keyboard_restore,
+    });
 }
 
 fn invoke(
@@ -301,5 +301,8 @@ fn invoke(
             id: request.id.clone(),
         });
     }
-    commands.trigger(CommandBarDismiss::new(webview, !custom_keyboard_restore));
+    commands.trigger(CommandBarDismiss {
+        webview,
+        restore_keyboard: !custom_keyboard_restore,
+    });
 }

@@ -10,7 +10,9 @@ use vmux_profile::{ActiveProfileQuery, Paths};
 use vmux_tool::ProviderId;
 use vmux_tool::io::{ReadDirectory, ReadDirectoryOutcome, ReadFile, ReadFileOutcome};
 use vmux_tool::observation::{
-    Accepted, Finished, Observation, ObserveProviderRequest, ObservedPackage, ObservedTool,
+    Accepted, Detail, Finished, Icon, Id, Item, Observation, ObserveProviderRequest,
+    ObservedPackage, ObservedTool, Operations, Package, Removable, Status as ObservedStatus,
+    Version,
 };
 use vmux_tool::state::Status;
 
@@ -75,7 +77,7 @@ fn observe(
     let request = trigger.event();
     if !providers
         .get(request.entity)
-        .is_ok_and(|provider| provider.0.id() == "acp")
+        .is_ok_and(|provider| provider.0.0 == "acp")
         || observations.get(request.observation).ok() != Some(&OperationState::Running)
     {
         return;
@@ -273,18 +275,20 @@ fn publish_receipts(
                 .and_then(|agent| agent.description.clone())
                 .unwrap_or_else(|| "ACP agent".into());
             commands.spawn((
-                ObservedPackage::new(
-                    ObservedTool::new(
-                        receipt.name.to_string(),
-                        name,
-                        receipt.version.clone(),
-                        agent.and_then(|agent| agent.icon.clone()),
-                        detail,
-                        status,
-                        Vec::new(),
-                    ),
-                    true,
-                ),
+                ObservedPackage {
+                    tool: ObservedTool {
+                        id: Id(receipt.name.to_string()),
+                        name: Name::new(name),
+                        version: Version(receipt.version.clone()),
+                        icon: Icon(agent.and_then(|agent| agent.icon.clone())),
+                        detail: Detail(detail),
+                        status: ObservedStatus(status),
+                        operations: Operations(Vec::new()),
+                        item: Item,
+                    },
+                    removable: Removable(true),
+                    package: Package,
+                },
                 ChildOf(entity),
             ));
         }
@@ -333,18 +337,20 @@ fn publish(
                 .clone()
                 .unwrap_or_else(|| "ACP agent".into());
             commands.spawn((
-                ObservedPackage::new(
-                    ObservedTool::new(
-                        agent.id.clone(),
-                        name,
-                        agent.version.clone(),
-                        agent.icon.clone(),
-                        detail,
-                        Status::Available,
-                        Vec::new(),
-                    ),
-                    false,
-                ),
+                ObservedPackage {
+                    tool: ObservedTool {
+                        id: Id(agent.id.clone()),
+                        name: Name::new(name),
+                        version: Version(agent.version.clone()),
+                        icon: Icon(agent.icon.clone()),
+                        detail: Detail(detail),
+                        status: ObservedStatus(Status::Available),
+                        operations: Operations(Vec::new()),
+                        item: Item,
+                    },
+                    removable: Removable(false),
+                    package: Package,
+                },
                 ChildOf(entity),
             ));
         }

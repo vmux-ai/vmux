@@ -6,20 +6,24 @@ use super::*;
 
 #[test]
 fn cancel_token_reflects_task_cancellation() {
-    let pool = WorkerPool::new("test-cancel-token", 1, 1);
+    let pool = WorkerPool::from(("test-cancel-token", 1, 1));
     let (started_tx, started_rx) = mpsc::sync_channel(1);
     let (release_tx, release_rx) = mpsc::sync_channel(1);
     let (seen_tx, seen_rx) = mpsc::sync_channel(1);
-    let mut task = pool
-        .try_spawn_with_cancel(None, move |cancel| {
-            assert!(!cancel.is_canceled());
+    let mut task = WorkerTask::try_from((
+        &pool,
+        None,
+        move |cancel: CancelToken| {
+            assert!(!bool::from(&cancel));
             started_tx.send(()).unwrap();
             release_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-            seen_tx.send(cancel.is_canceled()).unwrap();
-        })
-        .unwrap();
+            seen_tx.send(bool::from(&cancel)).unwrap();
+        },
+        true,
+    ))
+    .unwrap();
     started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-    task.cancel();
+    let () = (&mut task).into();
     release_tx.send(()).unwrap();
     assert!(seen_rx.recv_timeout(Duration::from_secs(2)).unwrap());
 }
@@ -34,26 +38,25 @@ impl Wake for PublicationWake {
         let mut task = self.task.lock().unwrap();
         let task = task.as_mut().unwrap();
         let finished = bool::from(&*task);
-        let result = task.poll().map(Result::unwrap);
+        let result = task.next().map(Result::unwrap);
         self.observed.send((finished, result)).unwrap();
     }
 }
 
 #[test]
 fn completion_publishes_the_result_before_invoking_the_host_waker() {
-    let pool = WorkerPool::new("test-publication", 1, 1);
+    let pool = WorkerPool::from(("test-publication", 1, 1));
     let (observed_tx, observed_rx) = mpsc::sync_channel(1);
     let wake = Arc::new(PublicationWake {
         task: Mutex::new(None),
         observed: observed_tx,
     });
     let (release_tx, release_rx) = mpsc::sync_channel(1);
-    let task = pool
-        .try_spawn(Some(Arc::clone(&wake).into()), move || {
-            release_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-            17
-        })
-        .unwrap();
+    let task = WorkerTask::try_from((&pool, Some(Arc::clone(&wake).into()), move || {
+        release_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        17
+    }))
+    .unwrap();
     *wake.task.lock().unwrap() = Some(task);
     release_tx.send(()).unwrap();
     assert_eq!(
@@ -64,37 +67,43 @@ fn completion_publishes_the_result_before_invoking_the_host_waker() {
 
 #[test]
 fn a_full_queue_rejects_work_and_canceled_queued_work_never_runs() {
-    let pool = WorkerPool::new("test-queue", 1, 1);
+    let pool = WorkerPool::from(("test-queue", 1, 1));
     let (started_tx, started_rx) = mpsc::sync_channel(1);
     let (release_tx, release_rx) = mpsc::sync_channel(1);
-    let mut running = pool
-        .spawn(None, move || {
+    let mut running = WorkerTask::try_from((
+        &pool,
+        None,
+        move |_| {
             started_tx.send(()).unwrap();
             release_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        })
-        .unwrap();
+        },
+        false,
+    ))
+    .unwrap();
     started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
     let (executed_tx, executed_rx) = mpsc::sync_channel(1);
-    let canceled = pool
-        .spawn(None, move || executed_tx.send(()).unwrap())
-        .unwrap();
-    assert!(matches!(pool.try_spawn(None, || ()), Err(SpawnError::Full)));
+    let canceled =
+        WorkerTask::try_from((&pool, None, move |_| executed_tx.send(()).unwrap(), false)).unwrap();
+    assert!(matches!(
+        WorkerTask::try_from((&pool, None, || ())),
+        Err(SpawnError::Full)
+    ));
     drop(canceled);
     release_tx.send(()).unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);
-    while running.poll().is_none() {
+    while running.next().is_none() {
         assert!(Instant::now() < deadline);
         thread::yield_now();
     }
     let mut following = loop {
-        if let Some(task) = pool.spawn(None, || 7) {
+        if let Ok(task) = WorkerTask::try_from((&pool, None, |_| 7, false)) {
             break task;
         }
         assert!(Instant::now() < deadline);
         thread::yield_now();
     };
     loop {
-        if let Some(result) = following.poll() {
+        if let Some(result) = following.next() {
             assert_eq!(result.unwrap(), 7);
             break;
         }
@@ -109,20 +118,21 @@ fn a_full_queue_rejects_work_and_canceled_queued_work_never_runs() {
 
 #[test]
 fn a_panicking_job_returns_failure_and_the_worker_accepts_the_next_job() {
-    let pool = WorkerPool::new("test-panic", 1, 1);
-    let mut failed = pool.spawn(None, || panic!("worker failure")).unwrap();
+    let pool = WorkerPool::from(("test-panic", 1, 1));
+    let mut failed =
+        WorkerTask::try_from((&pool, None, |_| panic!("worker failure"), false)).unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
-        if let Some(result) = failed.poll() {
+        if let Some(result) = failed.next() {
             assert!(result.is_err());
             break;
         }
         assert!(Instant::now() < deadline);
         thread::yield_now();
     }
-    let mut following = pool.spawn(None, || 9).unwrap();
+    let mut following = WorkerTask::try_from((&pool, None, |_| 9, false)).unwrap();
     loop {
-        if let Some(result) = following.poll() {
+        if let Some(result) = following.next() {
             assert_eq!(result.unwrap(), 9);
             break;
         }
@@ -141,37 +151,36 @@ impl Wake for PanicWake {
 
 #[test]
 fn a_panicking_host_waker_does_not_discard_queued_work() {
-    let pool = WorkerPool::new("test-wake-panic", 1, 1);
+    let pool = WorkerPool::from(("test-wake-panic", 1, 1));
     let (started_tx, started_rx) = mpsc::sync_channel(1);
     let (release_tx, release_rx) = mpsc::sync_channel(1);
-    let mut first = pool
-        .try_spawn(Some(Arc::new(PanicWake).into()), move || {
-            started_tx.send(()).unwrap();
-            release_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-            7
-        })
-        .unwrap();
+    let mut first = WorkerTask::try_from((&pool, Some(Arc::new(PanicWake).into()), move || {
+        started_tx.send(()).unwrap();
+        release_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        7
+    }))
+    .unwrap();
     started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-    let mut following = pool.try_spawn(None, || 9).unwrap();
+    let mut following = WorkerTask::try_from((&pool, None, || 9)).unwrap();
     release_tx.send(()).unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
-        if let Some(result) = following.poll() {
+        if let Some(result) = following.next() {
             assert_eq!(result.unwrap(), 9);
             break;
         }
         assert!(Instant::now() < deadline);
         thread::yield_now();
     }
-    assert_eq!(first.poll().unwrap().unwrap(), 7);
+    assert_eq!(first.next().unwrap().unwrap(), 7);
 }
 
 #[test]
 fn unusable_pools_report_unavailable_instead_of_queue_backpressure() {
     for (workers, capacity) in [(0, 1), (1, 0), (0, 0)] {
-        let pool = WorkerPool::new("test-unavailable", workers, capacity);
+        let pool = WorkerPool::from(("test-unavailable", workers, capacity));
         assert!(matches!(
-            pool.try_spawn(None, || panic!("unavailable work must not run")),
+            WorkerTask::try_from((&pool, None, || panic!("unavailable work must not run"))),
             Err(SpawnError::Unavailable)
         ));
     }
@@ -188,36 +197,47 @@ impl Wake for CapacityNotification {
 #[test]
 fn capacity_notifications_wake_sdk_retries_without_changing_native_completion_wakes() {
     for retry_wake in [true, false] {
-        let pool = WorkerPool::new("test-capacity-wake", 1, 1);
+        let pool = WorkerPool::from(("test-capacity-wake", 1, 1));
         let (started_tx, started_rx) = mpsc::sync_channel(1);
         let (release_tx, release_rx) = mpsc::sync_channel(1);
-        let _running = pool
-            .spawn(None, move || {
+        let _running = WorkerTask::try_from((
+            &pool,
+            None,
+            move |_| {
                 started_tx.send(()).unwrap();
                 release_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-            })
-            .unwrap();
+            },
+            false,
+        ))
+        .unwrap();
         started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         let (queued_started_tx, queued_started_rx) = mpsc::sync_channel(1);
         let (queued_release_tx, queued_release_rx) = mpsc::sync_channel(1);
-        let _queued = pool
-            .spawn(None, move || {
+        let _queued = WorkerTask::try_from((
+            &pool,
+            None,
+            move |_| {
                 queued_started_tx.send(()).unwrap();
                 queued_release_rx
                     .recv_timeout(Duration::from_secs(2))
                     .unwrap();
-            })
-            .unwrap();
+            },
+            false,
+        ))
+        .unwrap();
         let (wake_tx, wake_rx) = mpsc::channel();
         let wake = Arc::new(CapacityNotification(wake_tx));
         for _ in 0..4 {
             if retry_wake {
                 assert!(matches!(
-                    pool.try_spawn(Some(Arc::clone(&wake).into()), || 11),
+                    WorkerTask::try_from((&pool, Some(Arc::clone(&wake).into()), || 11)),
                     Err(SpawnError::Full)
                 ));
             } else {
-                assert!(pool.spawn(Some(Arc::clone(&wake).into()), || 11).is_none());
+                assert!(
+                    WorkerTask::try_from((&pool, Some(Arc::clone(&wake).into()), |_| 11, false))
+                        .is_err()
+                );
             }
         }
         release_tx.send(()).unwrap();
@@ -228,11 +248,11 @@ fn capacity_notifications_wake_sdk_retries_without_changing_native_completion_wa
             wake_rx.recv_timeout(Duration::from_secs(1)).unwrap();
         }
         assert!(matches!(wake_rx.try_recv(), Err(mpsc::TryRecvError::Empty)));
-        let mut accepted = pool.try_spawn(None, || 9).unwrap();
+        let mut accepted = WorkerTask::try_from((&pool, None, || 9)).unwrap();
         queued_release_tx.send(()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
-            if let Some(result) = accepted.poll() {
+            if let Some(result) = accepted.next() {
                 assert_eq!(result.unwrap(), 9);
                 break;
             }
@@ -244,19 +264,23 @@ fn capacity_notifications_wake_sdk_retries_without_changing_native_completion_wa
 
 #[test]
 fn cancellation_completion_waits_for_discarded_output_cleanup() {
-    let pool = WorkerPool::new("completion-drain", 1, 2);
+    let pool = WorkerPool::from(("completion-drain", 1, 2));
     let (started_tx, started_rx) = mpsc::sync_channel(1);
     let (release_tx, release_rx) = mpsc::sync_channel(1);
     let (cleaned_tx, cleaned_rx) = mpsc::sync_channel::<()>(1);
-    let mut task = pool
-        .spawn(None, move || {
+    let mut task = WorkerTask::try_from((
+        &pool,
+        None,
+        move |_| {
             started_tx.send(()).unwrap();
             release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
             cleaned_tx
-        })
-        .unwrap();
+        },
+        false,
+    ))
+    .unwrap();
     started_rx.recv_timeout(Duration::from_secs(3)).unwrap();
-    task.cancel();
+    let () = (&mut task).into();
     assert!(!bool::from(&task));
     release_tx.send(()).unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -268,31 +292,39 @@ fn cancellation_completion_waits_for_discarded_output_cleanup() {
         cleaned_rx.try_recv(),
         Err(mpsc::TryRecvError::Disconnected)
     ));
-    assert!(task.poll().is_none());
+    assert!(task.next().is_none());
 }
 
 #[test]
 fn canceled_queued_work_releases_captured_resources_before_completion() {
-    let pool = WorkerPool::new("queued-drain", 1, 2);
+    let pool = WorkerPool::from(("queued-drain", 1, 2));
     let (started_tx, started_rx) = mpsc::sync_channel(1);
     let (release_tx, release_rx) = mpsc::sync_channel(1);
-    let first = pool
-        .spawn(None, move || {
+    let first = WorkerTask::try_from((
+        &pool,
+        None,
+        move |_| {
             started_tx.send(()).unwrap();
             release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
-        })
-        .unwrap();
+        },
+        false,
+    ))
+    .unwrap();
     started_rx.recv_timeout(Duration::from_secs(3)).unwrap();
     let (cleaned_tx, cleaned_rx) = mpsc::sync_channel::<()>(1);
     let capture = cleaned_tx;
     let (executed_tx, executed_rx) = mpsc::sync_channel(1);
-    let mut queued = pool
-        .spawn(None, move || {
+    let mut queued = WorkerTask::try_from((
+        &pool,
+        None,
+        move |_| {
             executed_tx.send(()).unwrap();
             drop(capture);
-        })
-        .unwrap();
-    queued.cancel();
+        },
+        false,
+    ))
+    .unwrap();
+    let () = (&mut queued).into();
     assert!(!bool::from(&queued));
     release_tx.send(()).unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -313,14 +345,14 @@ fn canceled_queued_work_releases_captured_resources_before_completion() {
 
 #[test]
 fn cancel_discards_an_unpolled_result_after_the_worker_finishes() {
-    let pool = WorkerPool::new("test-finished-cancel", 1, 2);
-    let mut canceled = pool.spawn(None, || 7).unwrap();
-    let mut following = pool.spawn(None, || ()).unwrap();
+    let pool = WorkerPool::from(("test-finished-cancel", 1, 2));
+    let mut canceled = WorkerTask::try_from((&pool, None, |_| 7, false)).unwrap();
+    let mut following = WorkerTask::try_from((&pool, None, |_| (), false)).unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);
-    while following.poll().is_none() {
+    while following.next().is_none() {
         assert!(Instant::now() < deadline);
         thread::yield_now();
     }
-    canceled.cancel();
-    assert!(canceled.poll().is_none());
+    let () = (&mut canceled).into();
+    assert!(canceled.next().is_none());
 }
