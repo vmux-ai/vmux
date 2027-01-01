@@ -144,10 +144,7 @@ mod sanitize_tests {
     use vmux_shell::state::LayoutUiState;
 
     use crate::session::{SpacePickerModal, SpacePickerMode};
-    use crate::theme::{
-        AnsiBold, AnsiMuted, FittedTitle, HeaderRow, ShortTitle, SidebarEdge, SpaceHeaderRow,
-        Theme, ThemePreset,
-    };
+    use crate::theme::{Theme, ThemePreset};
     use crate::world::{PaneView, Rect};
 
     use super::super::HitMap;

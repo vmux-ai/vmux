@@ -163,7 +163,7 @@ mod tests {
     use crate::host::editor::EditorBundle;
     use vmux_api::UiState;
     use vmux_api::editor::EditMode;
-    use vmux_cef::prelude::Browsers;
+    use vmux_cef::prelude::{Browsers, set_externally_hosted};
     use vmux_contract::event::{FileDocumentKind, FileMetaEvent, FileUiState};
 
     #[derive(Resource, Default)]
@@ -202,9 +202,7 @@ mod tests {
                     PageReady {},
                 ))
                 .id();
-            app.world_mut()
-                .non_send_mut::<Browsers>()
-                .set_externally_hosted(page);
+            set_externally_hosted(&mut app.world_mut().non_send_mut::<Browsers>(), page);
             Self { app, page }
         }
 

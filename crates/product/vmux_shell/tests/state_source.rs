@@ -127,10 +127,7 @@ impl ProjectionPages {
                 },
             ))
             .id();
-        self.app
-            .world_mut()
-            .non_send_mut::<Browsers>()
-            .set_externally_hosted(layout);
+        set_externally_hosted(&mut self.app.world_mut().non_send_mut::<Browsers>(), layout);
         ProjectionPage {
             window,
             layout,
@@ -464,10 +461,7 @@ impl UpdatePages {
 
     fn page(&mut self) -> Entity {
         let page = self.app.world_mut().spawn((LayoutCef, PageReady {})).id();
-        self.app
-            .world_mut()
-            .non_send_mut::<Browsers>()
-            .set_externally_hosted(page);
+        set_externally_hosted(&mut self.app.world_mut().non_send_mut::<Browsers>(), page);
         page
     }
 
@@ -605,11 +599,7 @@ fn update_notice_does_not_acknowledge_an_unavailable_browser() {
     });
     let page = pages.app.world_mut().spawn((LayoutCef, PageReady {})).id();
     assert!(pages.update().is_empty());
-    pages
-        .app
-        .world_mut()
-        .non_send_mut::<Browsers>()
-        .set_externally_hosted(page);
+    set_externally_hosted(&mut pages.app.world_mut().non_send_mut::<Browsers>(), page);
     assert_eq!(
         pages.update(),
         vec![(
@@ -649,9 +639,7 @@ fn dormant_stack_keeps_its_favicon_without_a_loading_indicator() {
     app.world_mut().spawn(LayoutSettings::default());
     app.world_mut().spawn(UpdateState::default());
     let layout = app.world_mut().spawn((LayoutCef, PageReady {})).id();
-    app.world_mut()
-        .non_send_mut::<Browsers>()
-        .set_externally_hosted(layout);
+    set_externally_hosted(&mut app.world_mut().non_send_mut::<Browsers>(), layout);
     let tab = app
         .world_mut()
         .spawn((Tab::default(), LastActivatedAt(1)))

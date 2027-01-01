@@ -401,10 +401,7 @@ mod tests {
 
     use super::*;
     use crate::render::frame::{FrameCanvas, FrameOverlays, FramePowerOverlays};
-    use crate::theme::{
-        AnsiBold, AnsiFgBg, AnsiFgBgBold, AnsiMuted, AnsiPrimary, AnsiText, BarPosition,
-        DisplayWidth, HeaderRow, SurfaceRow, ThemePreset, TruncatedText,
-    };
+    use crate::theme::{BarPosition, ThemePreset};
     use crate::world::PaneView;
 
     #[test]

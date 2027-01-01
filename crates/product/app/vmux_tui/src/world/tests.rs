@@ -24,7 +24,7 @@ use vmux_transport::{ServiceDetaching, ServicePersistent, ServiceRequest};
 
 use super::*;
 use crate::input::DecodedKey;
-use crate::theme::{ShortTitle, Theme, ThemePreset};
+use crate::theme::{ShortTitle, ThemePreset};
 
 fn boot_test_app(cols: u16, rows: u16, store_root: PathBuf, config: DesktopConfig) -> App {
     let mut app = App::new();
