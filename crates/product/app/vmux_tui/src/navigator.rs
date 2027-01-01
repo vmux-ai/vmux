@@ -122,7 +122,7 @@ mod tests {
                 w: 90,
                 h: 22,
             },
-            theme: Theme::new(ThemePreset::CatppuccinMocha, false),
+            theme: Theme::from((ThemePreset::CatppuccinMocha, false)),
             nav,
             hits: &mut hits,
         });

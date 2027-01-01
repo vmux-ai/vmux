@@ -218,7 +218,7 @@ fn arm_deadline(
         let deadline = presented.0 + Duration::from_secs(20);
         commands
             .entity(owner)
-            .insert(Deadline::<SplashTimeout>::at(deadline));
+            .insert(Deadline::<SplashTimeout>::from(deadline));
     }
 }
 

@@ -47,9 +47,14 @@ fn empty_view() -> dioxus_core::Element {
     dioxus_core::VNode::empty()
 }
 
-static EXTRACT_PAGE: Page = Page::pane("app://extract-counter/", empty_view)
-    .titled("Extract Counter")
-    .with_contract::<CounterUiState, ()>();
+static EXTRACT_PAGE: Page = Page {
+    url: "app://extract-counter/",
+    component: empty_view,
+    title: "Extract Counter",
+    permissions: vmux_page::ContractBinding::<CounterUiState, ()>::PERMISSIONS,
+    contract: vmux_page::ContractBinding::<CounterUiState, ()>::INSTALL,
+    ..Page::DEFAULT
+};
 
 fn capture_and_deliver(trigger: On<UiEmitEvent>, mut delivered: ResMut<DeliveredEmits>) {
     if trigger.event().id != CounterUiState::id() {

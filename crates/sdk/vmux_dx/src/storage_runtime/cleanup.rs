@@ -15,6 +15,7 @@ use super::{
 };
 use crate::execution::Failure;
 use crate::policy::{IsHashedArtifact, PrunableDeps, StaleDeps};
+use crate::product::ProductMetadata;
 use crate::storage_runtime::jobs::{Capture, DirectoryBatch, Io, ToolOutput};
 
 pub(super) struct CleanupPlugin;
@@ -178,9 +179,7 @@ fn select(
                             .entity(entity)
                             .insert(Failed(Failure::from("Invalid current build revision")));
                     } else {
-                        let host_name = settings
-                            .0
-                            .product(&checkout.root)
+                        let host_name = ProductMetadata::try_from((&settings.0, &checkout.root))
                             .map(|product| product["VMUX_HOST_NAME"].to_owned())
                             .unwrap_or_else(|_| "Vmux".to_owned());
                         commands

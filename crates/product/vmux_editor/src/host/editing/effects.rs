@@ -15,7 +15,7 @@ use crate::host::wrap::{WrapPosition, WrapView};
 use crate::lsp::manager::LintRan;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{Commands, Entity, EntityEvent, Has, NonSend, On, Query, With};
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, can_emit_to};
 use vmux_contract::event::{FileEncoding, FileEncodingEvent};
 use vmux_contract::layout::tab::TabHierarchy;
 use vmux_ecs::Dirty;
@@ -154,7 +154,7 @@ fn save(
             tracing::warn!(path = %path.display(), "editor save refused: {unmappable}");
             if browsers
                 .as_deref()
-                .is_some_and(|browsers| browsers.can_emit_to(&entity))
+                .is_some_and(|browsers| can_emit_to(browsers, &entity))
             {
                 commands.trigger(vmux_contract::FileUiStateWrite::from_event(
                     entity,
@@ -191,7 +191,7 @@ fn save(
             if (event.encoding.is_some() || encoding_changed)
                 && browsers
                     .as_deref()
-                    .is_some_and(|browsers| browsers.can_emit_to(&entity))
+                    .is_some_and(|browsers| can_emit_to(browsers, &entity))
             {
                 commands.trigger(vmux_contract::FileUiStateWrite::from_event(
                     entity,
@@ -207,7 +207,7 @@ fn save(
             tracing::warn!(path = %path.display(), "editor save failed: {e}");
             if browsers
                 .as_deref()
-                .is_some_and(|browsers| browsers.can_emit_to(&entity))
+                .is_some_and(|browsers| can_emit_to(browsers, &entity))
             {
                 commands.trigger(vmux_contract::FileUiStateWrite::from_event(
                     entity,
@@ -275,7 +275,7 @@ fn scroll(
     if let Some(scroll) = ViewportScrollDelta::from((&mut *vp, target)).0
         && browsers
             .as_deref()
-            .is_some_and(|browsers| browsers.can_emit_to(&entity))
+            .is_some_and(|browsers| can_emit_to(browsers, &entity))
     {
         commands.trigger(vmux_contract::FileUiStateWrite::from_event(entity, &scroll));
     }
@@ -323,7 +323,7 @@ fn scroll_cursor(
     if let Some(scroll) = ViewportScrollDelta::from((&mut *vp, target)).0
         && browsers
             .as_deref()
-            .is_some_and(|browsers| browsers.can_emit_to(&entity))
+            .is_some_and(|browsers| can_emit_to(browsers, &entity))
     {
         commands.trigger(vmux_contract::FileUiStateWrite::from_event(entity, &scroll));
     }

@@ -1,13 +1,13 @@
 use std::error::Error;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::{Output, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::{env, fs};
 
 use vmux_path::AtomicFile;
 
 use crate::Result;
-use crate::environment::Environment;
+use crate::environment::{CommandSpec, Environment, RequiredEnvVar};
 use crate::execution::Execution;
 use crate::temporary::Temporary;
 
@@ -23,7 +23,7 @@ impl TryFrom<(&Path, &Environment)> for Keychain {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((root, environment): (&Path, &Environment)) -> Result<Self> {
-        let mut command = environment.command("security", root);
+        let mut command = Command::from(CommandSpec(&environment, "security", root));
         command.args(["list-keychains", "-d", "user"]);
         let output = String::from_utf8(Output::try_from(Execution::from(command))?.stdout)?;
         let mut original = Vec::new();
@@ -51,12 +51,15 @@ impl TryFrom<(&Path, &Environment, &mut Keychain)> for KeychainSetup {
     fn try_from(
         (root, environment, keychain): (&Path, &Environment, &mut Keychain),
     ) -> Result<Self> {
-        let certificate = environment.required("APPLE_CERTIFICATE")?.to_os_string();
-        let import_password = environment
-            .required("APPLE_CERTIFICATE_PASSWORD")?
+        let certificate = RequiredEnvVar::try_from((&environment, "APPLE_CERTIFICATE"))
+            .map(|v| v.0)?
             .to_os_string();
-        let identity = environment
-            .required("APPLE_SIGNING_IDENTITY")?
+        let import_password =
+            RequiredEnvVar::try_from((&environment, "APPLE_CERTIFICATE_PASSWORD"))
+                .map(|v| v.0)?
+                .to_os_string();
+        let identity = RequiredEnvVar::try_from((&environment, "APPLE_SIGNING_IDENTITY"))
+            .map(|v| v.0)?
             .to_os_string();
         keychain.temporary = Some(Temporary::try_from((&env::temp_dir(), "vmux-build"))?);
         let directory = &keychain
@@ -67,7 +70,7 @@ impl TryFrom<(&Path, &Environment, &mut Keychain)> for KeychainSetup {
         let path = directory.join("signing.keychain-db");
         let certificate_path = directory.join("cert.p12");
         keychain.path = Some(path.clone());
-        let mut decode_command = environment.command("base64", root);
+        let mut decode_command = Command::from(CommandSpec(&environment, "base64", root));
         decode_command.arg("--decode");
         let certificate = Output::try_from(Execution::from((
             decode_command,
@@ -76,7 +79,7 @@ impl TryFrom<(&Path, &Environment, &mut Keychain)> for KeychainSetup {
         .stdout;
         AtomicFile::write_private(&certificate_path, &certificate)?;
         let _cert_cleanup = TempCertificate(certificate_path.clone());
-        let command = environment.command("uuidgen", root);
+        let command = Command::from(CommandSpec(&environment, "uuidgen", root));
         let password = String::from_utf8(Output::try_from(Execution::from(command))?.stdout)?;
         let password = password.trim();
         for args in [
@@ -118,18 +121,18 @@ impl TryFrom<(&Path, &Environment, &mut Keychain)> for KeychainSetup {
                 path.as_os_str().to_owned(),
             ],
         ] {
-            let mut command = environment.command("security", root);
+            let mut command = Command::from(CommandSpec(&environment, "security", root));
             command.args(args);
             <()>::try_from(Execution::from(command))?;
         }
         drop(_cert_cleanup);
-        let mut activate = environment.command("security", root);
+        let mut activate = Command::from(CommandSpec(&environment, "security", root));
         activate
             .args(["list-keychains", "-d", "user", "-s"])
             .arg(&path)
             .args(&keychain.original);
         <()>::try_from(Execution::from(activate))?;
-        let mut find = environment.command("security", root);
+        let mut find = Command::from(CommandSpec(&environment, "security", root));
         find.args(["find-identity", "-v", "-p", "codesigning"])
             .arg(&path);
         let output = String::from_utf8(Output::try_from(Execution::from(find))?.stdout)?;
@@ -151,9 +154,7 @@ impl Drop for TempCertificate {
 impl Drop for Keychain {
     fn drop(&mut self) {
         if !self.original.is_empty() || self.path.is_some() {
-            let _ = self
-                .environment
-                .command("security", &self.root)
+            let _ = Command::from(CommandSpec(&self.environment, "security", &self.root))
                 .args(["list-keychains", "-d", "user", "-s"])
                 .args(&self.original)
                 .stdout(Stdio::null())
@@ -161,9 +162,7 @@ impl Drop for Keychain {
                 .status();
         }
         if let Some(path) = &self.path {
-            let _ = self
-                .environment
-                .command("security", &self.root)
+            let _ = Command::from(CommandSpec(&self.environment, "security", &self.root))
                 .arg("delete-keychain")
                 .arg(path)
                 .stdout(Stdio::null())

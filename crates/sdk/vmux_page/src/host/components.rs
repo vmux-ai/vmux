@@ -58,7 +58,7 @@ impl From<&'static Page> for HostedPage {
     fn from(page: &'static Page) -> Self {
         Self {
             url: page.url,
-            document_url: page.document_url(),
+            document_url: page.document_url.unwrap_or(page.url),
             title: page.title,
             owns_subtree: page.owns_subtree,
             permissions: page.permissions,

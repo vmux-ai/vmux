@@ -2,13 +2,15 @@ use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Output;
+use std::process::{Command, Output};
 use std::sync::{Arc, Mutex};
 
 use sha2::{Digest, Sha256};
 
 use crate::Result;
-use crate::environment::Environment;
+use crate::environment::{
+    CargoIncremental, CommandSpec, EnvPresent, EnvVar, Environment, RequiredEnvVar,
+};
 use crate::execution::{Execution, Failure};
 use crate::fs_jobs::{CopyFile, CreateDirAll, OpenRead, RemoveDirAll, Rename};
 use crate::product::ProductMetadata;
@@ -56,7 +58,7 @@ impl TryFrom<&Native> for ProductMetadata {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(native: &Native) -> Result<Self> {
-        Environment::from(native).product(&native.checkout.root)
+        ProductMetadata::try_from((&Environment::from(native), &native.checkout.root))
     }
 }
 
@@ -65,12 +67,15 @@ pub(crate) struct NativeEnvValue(pub(crate) Option<OsString>);
 impl From<(&Native, &str)> for NativeEnvValue {
     fn from((native, name): (&Native, &str)) -> Self {
         Self(
-            native
-                .environment
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .get(name)
-                .map(OsStr::to_os_string),
+            EnvVar::from((
+                &*(native
+                    .environment
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())),
+                name,
+            ))
+            .0
+            .map(OsStr::to_os_string),
         )
     }
 }
@@ -80,12 +85,14 @@ pub(crate) struct NativeEnvEq(pub(crate) bool);
 impl From<(&Native, &str, &str)> for NativeEnvEq {
     fn from((native, name, expected): (&Native, &str, &str)) -> Self {
         Self(
-            native
-                .environment
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .get(name)
-                == Some(OsStr::new(expected)),
+            EnvVar::from((
+                &*(native
+                    .environment
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())),
+                name,
+            ))
+            .0 == Some(OsStr::new(expected)),
         )
     }
 }
@@ -95,11 +102,14 @@ pub(crate) struct NativeEnvPresent(pub(crate) bool);
 impl From<(&Native, &str)> for NativeEnvPresent {
     fn from((native, name): (&Native, &str)) -> Self {
         Self(
-            native
-                .environment
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .present(name),
+            EnvPresent::from((
+                &*(native
+                    .environment
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())),
+                name,
+            ))
+            .0,
         )
     }
 }
@@ -111,12 +121,15 @@ impl TryFrom<(&Native, &str)> for NativeEnvRequired {
 
     fn try_from((native, name): (&Native, &str)) -> Result<Self> {
         Ok(Self(
-            native
-                .environment
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .required(name)?
-                .to_os_string(),
+            RequiredEnvVar::try_from((
+                &*(native
+                    .environment
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())),
+                name,
+            ))
+            .map(|v| v.0)?
+            .to_os_string(),
         ))
     }
 }
@@ -126,12 +139,15 @@ pub(crate) struct NativeIncremental(pub(crate) OsString);
 impl From<(&Native, Option<&OsStr>)> for NativeIncremental {
     fn from((native, subcommand): (&Native, Option<&OsStr>)) -> Self {
         Self(
-            native
-                .environment
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .incremental(subcommand)
-                .to_os_string(),
+            CargoIncremental::from((
+                &*(native
+                    .environment
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())),
+                subcommand,
+            ))
+            .0
+            .to_os_string(),
         )
     }
 }
@@ -154,7 +170,11 @@ impl TryFrom<(&Native, &OsStr, &[&OsStr])> for NativeRun {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((native, program, args): (&Native, &OsStr, &[&OsStr])) -> Result<Self> {
-        let mut command = Environment::from(native).command(program, &native.checkout.root);
+        let mut command = Command::from(CommandSpec(
+            &Environment::from(native),
+            program,
+            &native.checkout.root,
+        ));
         command.args(args);
         <()>::try_from(Execution::from(command))?;
         Ok(Self)
@@ -168,7 +188,11 @@ impl TryFrom<(&Native, &OsStr, &[&OsStr])> for NativeOutput {
 
     fn try_from((native, program, args): (&Native, &OsStr, &[&OsStr])) -> Result<Self> {
         let name = program.to_string_lossy().into_owned();
-        let mut command = Environment::from(native).command(program, &native.checkout.root);
+        let mut command = Command::from(CommandSpec(
+            &Environment::from(native),
+            program,
+            &native.checkout.root,
+        ));
         command.args(args);
         match Output::try_from(Execution::from(command)) {
             Ok(output) => Ok(Self(output.stdout)),
@@ -269,8 +293,11 @@ impl TryFrom<NativeCargo<'_>> for () {
                 let program_path = key
                     .and_then(|key| NativeEnvValue::from((&native, key)).0)
                     .unwrap_or_else(|| program.to_os_string());
-                let mut command =
-                    Environment::from(&native).command(program_path, &native.checkout.root);
+                let mut command = Command::from(CommandSpec(
+                    &Environment::from(&native),
+                    program_path,
+                    &native.checkout.root,
+                ));
                 command.args(args);
                 if program == "dx"
                     && args
@@ -290,7 +317,8 @@ impl TryFrom<NativeCargo<'_>> for () {
                     .environment
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .set("CARGO_INCREMENTAL", incremental);
+                    .values
+                    .insert(("CARGO_INCREMENTAL").into(), incremental);
                 let result = (|| -> Result<()> {
                     Self::try_from(NativeCargo::Tool(native.clone(), OsStr::new("cargo"), args))?;
                     if matches!(
@@ -308,8 +336,12 @@ impl TryFrom<NativeCargo<'_>> for () {
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner());
                     match original {
-                        Some(value) => env.set("CARGO_INCREMENTAL", value),
-                        None => env.remove("CARGO_INCREMENTAL"),
+                        Some(value) => {
+                            env.values.insert("CARGO_INCREMENTAL".into(), value);
+                        }
+                        None => {
+                            env.values.remove(OsStr::new("CARGO_INCREMENTAL"));
+                        }
                     }
                 }
                 result
@@ -332,7 +364,11 @@ impl TryFrom<NativeWeb<'_>> for () {
             NativeWeb::Css(native) => {
                 let binary = Option::<OsString>::from(&tailwind::NativeTailwind(native.clone()))
                     .unwrap_or_else(|| OsString::from("tailwindcss"));
-                let mut command = Environment::from(&native).command(binary, &native.checkout.root);
+                let mut command = Command::from(CommandSpec(
+                    &Environment::from(&native),
+                    binary,
+                    &native.checkout.root,
+                ));
                 command
                     .current_dir(native.checkout.root.join("website"))
                     .args([
@@ -370,17 +406,18 @@ impl TryFrom<NativeWeb<'_>> for () {
                 }
                 let mut environment = Environment::from(&native);
                 for key in ["CARGO_BUILD_TARGET", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"] {
-                    environment.remove(key);
+                    environment.values.remove(OsStr::new(key));
                 }
                 let target_dir =
                     crate::repository::CheckoutToolsRoot::from((&native.checkout, &environment))
                         .0
                         .join(".vmux/demo");
-                let program = environment
-                    .get("CARGO_BIN")
+                let program = EnvVar::from((&environment, "CARGO_BIN"))
+                    .0
                     .unwrap_or(OsStr::new("cargo"))
                     .to_owned();
-                let mut command = environment.command(program, &native.checkout.root);
+                let mut command =
+                    Command::from(CommandSpec(&environment, program, &native.checkout.root));
                 command
                     .args([
                         "run",

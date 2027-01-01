@@ -15,10 +15,10 @@ use vmux_manifest::cli::CliArgumentManifest;
 use vmux_manifest::manifest::FeatureManifest;
 
 use catalog::CliCatalog;
-use parser::{CliParseError, CliParser};
+use parser::{CliParseError, CliParser, ParsedCli};
 #[cfg(feature = "runtime")]
 pub use post_mortem::CliPostMortem;
-use prompt::TerminalPrompt;
+use prompt::{TerminalArgPrompt, TerminalPrompt};
 
 mod catalog;
 mod parser;
@@ -125,12 +125,15 @@ fn parse_arguments(
     mut exits: MessageWriter<CliExitRequest>,
     mut commands: Commands,
 ) {
-    let terminal = TerminalPrompt::detect();
+    let terminal = TerminalPrompt::default();
     for (entity, arguments, catalog) in &processes {
-        let prompter = terminal
-            .is_interactive()
-            .then_some(|arg: &CliArgumentManifest| terminal.prompt_argument(arg));
-        match CliParser::from(catalog).parse_with_prompter(arguments.0.clone(), prompter) {
+        let prompter = terminal.interactive.then_some(|arg: &CliArgumentManifest| {
+            String::try_from(TerminalArgPrompt(terminal, arg))
+        });
+        let parser = CliParser::from(catalog);
+        match ParsedCli::try_from((&parser, arguments.0.as_slice(), prompter))
+            .map(CliInvocation::from)
+        {
             Ok(invocation) => {
                 commands
                     .entity(entity)

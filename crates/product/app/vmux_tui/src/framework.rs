@@ -225,7 +225,7 @@ pub struct TuiScreen {
 
 impl From<TuiScreen> for Theme {
     fn from(screen: TuiScreen) -> Self {
-        Self::new(screen.theme, screen.color)
+        Self::from((screen.theme, screen.color))
     }
 }
 

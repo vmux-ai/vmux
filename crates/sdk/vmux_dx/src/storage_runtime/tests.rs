@@ -82,12 +82,12 @@ impl Fixture {
     }
 
     fn run_with_batch(&self, request: Spec, batch: ScanBatch) -> u8 {
-        let mut environment = crate::environment::Environment::current();
+        let mut environment = crate::environment::Environment::default();
         let path = format!(
             "{}:/usr/bin:/bin:/usr/sbin:/sbin",
             self.checkout.root.join("bin").display()
         );
-        environment.set("PATH", path);
+        environment.values.insert(("PATH").into(), (path).into());
         let mut app = App::new();
         app.add_plugins((TimePlugin, vmux_ecs::OperationPlugin, crate::DxPlugin));
         let operation = app

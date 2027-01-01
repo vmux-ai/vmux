@@ -1,5 +1,7 @@
 #[cfg(feature = "development")]
 use std::path::Path;
+#[cfg(feature = "development")]
+use std::process::Command;
 
 use super::Host;
 #[cfg(feature = "development")]
@@ -7,7 +9,7 @@ use super::{BinaryenHomeDir, CefHelperCacheDir, CefSdkCacheDir, QuarantineCleare
 #[cfg(feature = "development")]
 use crate::doctor::{BrowserRuntimeProbe, BrowserRuntimeState};
 #[cfg(feature = "development")]
-use crate::environment::Environment;
+use crate::environment::{CommandSpec, Environment};
 
 impl Host {
     pub const IS_MACOS: bool = false;
@@ -104,7 +106,7 @@ impl From<(&Path, &Environment)> for BrowserRuntimeProbe {
         let found = ["webkit2gtk-4.1", "webkit2gtk-4.0"]
             .into_iter()
             .find(|pkg| {
-                env.command("pkg-config", root)
+                Command::from(CommandSpec(env, "pkg-config", root))
                     .args(["--exists", pkg])
                     .status()
                     .is_ok_and(|status| status.success())

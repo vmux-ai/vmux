@@ -295,7 +295,8 @@ fn reuse_or_queue_wanted(
                 let same_page = ptr::eq(current.page, page);
                 let same_document = !same_page
                     && current.page.transparent == page.transparent
-                    && current.page.document_url() == page.document_url();
+                    && current.page.document_url.unwrap_or(current.page.url)
+                        == page.document_url.unwrap_or(page.url);
                 (same_page || same_document).then_some((current, same_page, same_document))
             });
         let Some((current, same_page, same_document)) = reusable else {

@@ -80,12 +80,12 @@ fn clock_deadlines_debounce_retry_and_timestamps_work_deterministically_through_
         .spawn((
             ChildOf(root),
             CreatedAt::default(),
-            Deadline::<Refresh>::after(&clock, Duration::from_secs(2)),
-            Debounce::<Autosave>::new(Duration::from_secs(3)),
+            Deadline::<Refresh>::from((&clock, Duration::from_secs(2))),
+            Debounce::<Autosave>::from(Duration::from_secs(3)),
             RetryBackoff::<Reconnect>::from((
                 BackoffPolicy {
                     max_attempts: Some(3),
-                    ..BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(3))
+                    ..BackoffPolicy::from((Duration::from_secs(1), Duration::from_secs(3)))
                 },
                 &clock,
             )),
@@ -173,11 +173,8 @@ fn job_wake_automatically_wires_time_wake_for_coalesced_deadlines() {
 
     let clock = app.world().resource::<Clock>().clone();
     app.world_mut()
-        .spawn(Deadline::<Refresh>::after(&clock, Duration::from_secs(20)));
-    app.world_mut().spawn(Deadline::<Refresh>::after(
-        &clock,
-        Duration::from_millis(20),
-    ));
+        .spawn(Deadline::<Refresh>::from((&clock, Duration::from_secs(20))));
+    app.world_mut().spawn(Deadline::<Refresh>::from((&clock, Duration::from_millis(20))));
 
     rx.recv_timeout(Duration::from_secs(2)).unwrap();
     assert_eq!(count.load(Ordering::SeqCst), 1);

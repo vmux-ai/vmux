@@ -139,10 +139,10 @@ fn start(
                 if !has_deadline && let Some(clock) = clock.as_deref() {
                     commands
                         .entity(entity)
-                        .insert(Deadline::<SummaryRefreshDeadline>::after(
+                        .insert(Deadline::<SummaryRefreshDeadline>::from((
                             clock,
                             REFRESH_INTERVAL.saturating_sub(elapsed),
-                        ));
+                        )));
                 }
                 continue;
             }
@@ -198,10 +198,10 @@ fn finish(
         let mut target = commands.entity(entity);
         target.remove::<SummaryTask>();
         if let Some(clock) = clock.as_deref() {
-            target.insert(Deadline::<SummaryRefreshDeadline>::after(
+            target.insert(Deadline::<SummaryRefreshDeadline>::from((
                 clock,
                 REFRESH_INTERVAL,
-            ));
+            )));
         }
         state.checked = Some(now);
         state.result.loading = false;

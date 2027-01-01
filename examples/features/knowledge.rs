@@ -27,12 +27,16 @@ fn main() {
     .unwrap();
     let initial_snapshot = Some(RawSnapshot::capture(&root).unwrap());
 
-    let mut config = DesktopConfig::new("Vmux Knowledge")
-        .size(760, 520)
-        .page(&KNOWLEDGE_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("Vmux Knowledge").into(),
+        width: 760,
+        height: 520,
+        startup_page: Some(&KNOWLEDGE_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
 
     App::new()
@@ -51,12 +55,16 @@ fn main() {
         .run();
 }
 
-static KNOWLEDGE_PAGE: Page = Page::pane("app://feature-knowledge/", KnowledgePageView)
-    .titled("Knowledge")
-    .with_permissions(&[
+static KNOWLEDGE_PAGE: Page = Page {
+    url: "app://feature-knowledge/",
+    component: KnowledgePageView,
+    title: "Knowledge",
+    permissions: &[
         KnowledgeUiState::PERMISSION,
         SearchKnowledgeEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 // Materializes the vault snapshot into KnowledgeGraphPlugin and syncs search hits to the UI.
 struct KnowledgeDemoPlugin;

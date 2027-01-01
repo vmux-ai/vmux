@@ -7,12 +7,16 @@ use vmux_app::prelude::*;
 use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
-    let mut config = DesktopConfig::new("Vmux Annotations")
-        .size(920, 620)
-        .page(&ANNOTATION_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("Vmux Annotations").into(),
+        width: 920,
+        height: 620,
+        startup_page: Some(&ANNOTATION_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
 
     App::new()
@@ -24,14 +28,18 @@ fn main() {
         .run();
 }
 
-static ANNOTATION_PAGE: Page = Page::pane("app://feature-annotation/", AnnotationPageView)
-    .titled("Annotations")
-    .with_permissions(&[
+static ANNOTATION_PAGE: Page = Page {
+    url: "app://feature-annotation/",
+    component: AnnotationPageView,
+    title: "Annotations",
+    permissions: &[
         AnnotationDemoUiState::PERMISSION,
         AddDemoAnnotation::PERMISSION,
         ToggleDemoAnnotation::PERMISSION,
         DispatchDemoAnnotations::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 struct AnnotationDemoPlugin;
 

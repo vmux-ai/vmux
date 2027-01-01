@@ -9,7 +9,7 @@ use vmux_cef::prelude::{
     MediaPermissionReceiver, PendingMediaPermissions, resolve_media_permission_in,
 };
 use vmux_command::ResolvedLocale;
-use vmux_i18n::{Locale, TranslationValue};
+use vmux_i18n::{FormattedText, Locale, LocalizedText, TranslationValue};
 use vmux_store::{DocumentFormat, DocumentPlugin, DocumentStoreConfig};
 
 use crate::platform::{MediaPermissionPromptOutcome, MediaPermissionPromptRequest};
@@ -85,24 +85,27 @@ impl From<OriginPolicy<'_>> for (String, String) {
         let kind = i64::from(policy.categories.camera)
             + 2 * i64::from(policy.categories.microphone)
             + 4 * i64::from(policy.categories.screen);
-        let devices = policy.locale.translate_with(
+        let devices = String::from(FormattedText(
+            policy.locale,
             "media-permission-devices",
             &[("kind", TranslationValue::Number(kind))],
-        );
-        let title = policy.locale.translate_with(
+        ));
+        let title = String::from(FormattedText(
+            policy.locale,
             "media-permission-title",
             &[
                 ("host", TranslationValue::String(<&str>::from(policy))),
                 ("devices", TranslationValue::String(&devices)),
             ],
-        );
-        let description = policy.locale.translate_with(
+        ));
+        let description = String::from(FormattedText(
+            policy.locale,
             "media-permission-remember",
             &[(
                 "product",
                 TranslationValue::String(vmux_profile::Product::NAME),
             )],
-        );
+        ));
         (title, description)
     }
 }
@@ -209,8 +212,8 @@ fn drain_media_requests(
             Resolution::Deny => false,
             Resolution::Prompt => {
                 let (title, description) = <(String, String)>::from(policy);
-                let allow_label = locale.0.translate("media-permission-allow");
-                let block_label = locale.0.translate("media-permission-block");
+                let allow_label = String::from(LocalizedText(&locale.0, "media-permission-allow"));
+                let block_label = String::from(LocalizedText(&locale.0, "media-permission-block"));
                 let symbol = if categories.camera {
                     "video.fill"
                 } else if categories.microphone {

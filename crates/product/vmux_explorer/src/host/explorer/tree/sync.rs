@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, can_emit_to};
 use vmux_contract::event::*;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::time::Clock;
@@ -325,7 +325,7 @@ fn reveal_on_file_change(
             tree: tree_of.0,
             path: view.path.clone(),
         });
-        if browsers.is_some_and(|browsers| browsers.can_emit_to(&entity)) {
+        if browsers.is_some_and(|browsers| can_emit_to(browsers, &entity)) {
             state.focus_revision = state.focus_revision.wrapping_add(1).max(1);
             let effect = ExplorerFocusEvent {
                 revision: state.focus_revision,
@@ -359,7 +359,7 @@ fn emit(
     mut commands: Commands,
 ) {
     for (entity, view, mut state, tree_of) in &mut query {
-        if !browsers.can_emit_to(&entity) {
+        if !can_emit_to(&browsers, &entity) {
             continue;
         }
         let Ok(tree) = trees.get(tree_of.0) else {

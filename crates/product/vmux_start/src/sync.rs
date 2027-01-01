@@ -20,7 +20,7 @@ use vmux_contract::space::SpaceSelectorProjects;
 use vmux_ecs::{KeyboardOwner, PageMetadata, UiStateWrite};
 use vmux_git::worktree::RepoInfo;
 use vmux_git::{RepoInfoCache, RepoInfoLeaseReleased, RepoInfoSnapshot};
-use vmux_i18n::{Locale, TranslationValue};
+use vmux_i18n::{FormattedText, Locale, LocalizedText, TranslationValue};
 use vmux_manifest::command::{
     ClaimedUrl, CommandBarContextSnapshot, CommandBarContribution, CommandBarContributionFilter,
     CommandBarOpenProjection, CommandBarPagesSnapshot, CommandBarProjectRoots,
@@ -338,7 +338,7 @@ fn gather_launcher_tabs(
         .iter()
         .next()
         .map(|locale| locale.0.clone())
-        .unwrap_or_else(Locale::preferred);
+        .unwrap_or_default();
     let space_name = context.label.as_str();
     for (entity, sync) in &pending {
         let mut bar_tabs = Vec::new();
@@ -365,22 +365,24 @@ fn gather_launcher_tabs(
                     let pane_number = pane_pos as i64 + 1;
                     let stack_number = tab_index as i64 + 1;
                     let location = if space_name.is_empty() {
-                        locale.translate_with(
+                        String::from(FormattedText(
+                            &locale,
                             "command-pane-stack-location",
                             &[
                                 ("pane", TranslationValue::Number(pane_number)),
                                 ("stack", TranslationValue::Number(stack_number)),
                             ],
-                        )
+                        ))
                     } else {
-                        locale.translate_with(
+                        String::from(FormattedText(
+                            &locale,
                             "command-space-pane-stack-location",
                             &[
                                 ("space", TranslationValue::String(space_name)),
                                 ("pane", TranslationValue::Number(pane_number)),
                                 ("stack", TranslationValue::Number(stack_number)),
                             ],
-                        )
+                        ))
                     };
                     if let Some(browser) = surfaces.current(child)
                         && let Ok((_, Some(meta), true, _)) = nodes.get(browser)
@@ -440,8 +442,10 @@ fn emit_launchers(
         ))
         .0;
         let base = CommandBarPromptContext {
-            slash_commands: SlashCommands::from((false, |key: &str| locale.translate(key)))
-                .commands,
+            slash_commands: SlashCommands::from((false, |key: &str| {
+                String::from(LocalizedText(locale, key))
+            }))
+            .commands,
             space_id: spaces.id(entity).unwrap_or_default(),
             offline_only: spaces.offline_only(entity),
             ..Default::default()

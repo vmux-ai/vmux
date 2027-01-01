@@ -11,7 +11,7 @@ use vmux_contract::session::{Session, SessionId};
 use vmux_ecs::{Cwd, EntityTarget, OperationBundle, ProcessAnchor, ProcessId};
 use vmux_git::worktree::{CheckoutInfo, WorktreeInfo};
 use vmux_test::TempDir;
-use vmux_ui::i18n::Locale;
+use vmux_ui::i18n::{Locale, LocalizedText};
 use vmux_window::dialog::FolderPickOutcome;
 
 use super::selection::InitializeGitAgentChoice;
@@ -95,10 +95,13 @@ fn initialize_git_choice_uses_new_project_root_directly() {
         .spawn((
             PendingAgentChoice {
                 session_entity: session,
-                question: Locale::from("en-US").translate(InitializeGitAgentChoice::QUESTION_ID),
+                question: String::from(LocalizedText(
+                    &Locale::from("en-US"),
+                    InitializeGitAgentChoice::QUESTION_ID,
+                )),
                 options: InitializeGitAgentChoice::OPTION_IDS
                     .into_iter()
-                    .map(|id| Locale::from("en-US").translate(id))
+                    .map(|id| String::from(LocalizedText(&Locale::from("en-US"), id)))
                     .collect(),
             },
             InitializeGitAgentChoice {

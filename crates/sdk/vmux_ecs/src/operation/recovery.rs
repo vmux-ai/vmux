@@ -51,7 +51,10 @@ fn arm_timeout(
     }
     commands
         .entity(entity)
-        .try_insert(Deadline::<TimeoutDeadline>::after(&clock, timeout.duration));
+        .try_insert(Deadline::<TimeoutDeadline>::from((
+            &*clock,
+            timeout.duration,
+        )));
 }
 
 fn on_timeout(
@@ -152,6 +155,9 @@ fn on_retry_due(
     let mut entry = commands.entity(entity);
     entry.try_remove::<(OperationRetryWaiting, OperationError)>();
     if let Some(timeout) = timeout {
-        entry.try_insert(Deadline::<TimeoutDeadline>::after(&clock, timeout.duration));
+        entry.try_insert(Deadline::<TimeoutDeadline>::from((
+            &*clock,
+            timeout.duration,
+        )));
     }
 }

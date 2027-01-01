@@ -42,7 +42,11 @@ pub use terminal_plugin::{
     TuiTerminalPlugin, TuiViewport,
 };
 #[cfg(feature = "tui-theme")]
-pub use theme::{BarPosition, Palette, Rgb, Theme, ThemePreset};
+pub use theme::{
+    AnsiBold, AnsiFgBg, AnsiFgBgBold, AnsiMuted, AnsiPrimary, AnsiText, BarPosition, DisplayWidth,
+    FittedTitle, HeaderRow, Palette, Rgb, ShortTitle, SidebarEdge, SpaceHeaderRow, SurfaceRow,
+    Theme, ThemeList, ThemePreset, TruncatedText,
+};
 #[cfg(feature = "tui")]
 pub use theme::{TuiPalette, TuiThemeRef, use_tui_palette};
 

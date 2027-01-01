@@ -4,10 +4,11 @@ use std::path::Path;
 use super::Host;
 #[cfg(feature = "development")]
 use super::{BinaryenHomeDir, CefHelperCacheDir, CefSdkCacheDir, QuarantineCleared, ToolCacheDir};
-#[cfg(feature = "development")]
 use crate::doctor::{BrowserRuntimeProbe, BrowserRuntimeState};
 #[cfg(feature = "development")]
-use crate::environment::Environment;
+use crate::environment::{CommandSpec, Environment};
+#[cfg(feature = "development")]
+use std::process::Command;
 
 impl Host {
     pub const IS_MACOS: bool = true;
@@ -74,8 +75,7 @@ impl From<(&Path, Option<&Path>)> for BinaryenHomeDir {
 #[cfg(feature = "development")]
 impl From<(&Environment, &Path, &Path)> for QuarantineCleared {
     fn from((environment, cwd, path): (&Environment, &Path, &Path)) -> Self {
-        let _ = environment
-            .command("xattr", cwd)
+        let _ = Command::from(CommandSpec(&environment, "xattr", cwd))
             .args(["-d", "com.apple.quarantine"])
             .arg(path)
             .status();

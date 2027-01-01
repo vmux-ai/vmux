@@ -7,7 +7,7 @@ use bevy_ecs::prelude::Component;
 use vmux_ecs::time::Clock;
 
 use super::preferences::DxThemePrefs;
-use crate::environment::Environment;
+use crate::environment::{EnvVar, Environment};
 use crate::platform::RawTerminal;
 use crate::tui_render::CockpitInput;
 use crate::tui_theme::ThemePreset;
@@ -24,13 +24,17 @@ impl From<&Environment> for TerminalProbe {
         let stdout_tty = io::stdout().is_terminal();
         let stderr_tty = io::stderr().is_terminal();
         let stdin_tty = io::stdin().is_terminal();
-        let ci = env.get("CI").is_some_and(|value| !value.is_empty());
-        let dumb = env.get("TERM").is_some_and(|value| value == "dumb");
-        let disabled = env
-            .get("VMUX_NO_TUI")
+        let ci = EnvVar::from((&env, "CI"))
+            .0
+            .is_some_and(|value| !value.is_empty());
+        let dumb = EnvVar::from((&env, "TERM"))
+            .0
+            .is_some_and(|value| value == "dumb");
+        let disabled = EnvVar::from((&env, "VMUX_NO_TUI"))
+            .0
             .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
         let interactive = stdout_tty && stderr_tty && stdin_tty && !ci && !dumb && !disabled;
-        let color = interactive && env.get("NO_COLOR").is_none();
+        let color = interactive && EnvVar::from((&env, "NO_COLOR")).0.is_none();
         let width = if stderr_tty {
             crate::platform::TerminalSize::from(()).0.0
         } else {

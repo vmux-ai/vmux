@@ -16,6 +16,7 @@ use crate::ci::runtime::io::fs::{
     Bytes, CapturedSources, Location, Print, Publish, ReadFile, SourceFacts, Written,
 };
 use crate::ci::runtime::io::process::{Capture, Captured, CapturedText};
+use crate::environment::EnvVar;
 
 pub(super) struct PlanPlugin;
 
@@ -76,8 +77,8 @@ fn inputs_start(
                 .insert(Completed::from("Invalid CI cache partition"));
             continue;
         }
-        let workspace = env
-            .get("VMUX_CACHE_WORKSPACE")
+        let workspace = EnvVar::from((&env, "VMUX_CACHE_WORKSPACE"))
+            .0
             .and_then(OsStr::to_str)
             .filter(|value| !value.is_empty())
             .unwrap_or(".")
@@ -89,8 +90,8 @@ fn inputs_start(
                 continue;
             }
         };
-        let target = env
-            .get("VMUX_CACHE_TARGET")
+        let target = EnvVar::from((&env, "VMUX_CACHE_TARGET"))
+            .0
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("target"));
         if let Err(error) = PathBuf::try_from(&Location::from((&scope.root, target.clone()))) {

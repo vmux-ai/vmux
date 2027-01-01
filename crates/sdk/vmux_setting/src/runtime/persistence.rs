@@ -16,7 +16,7 @@ use vmux_ecs::time::Debounce;
 use vmux_ecs::watch::{
     FileWatch, FileWatchBatch, FileWatchEventKind, FileWatchSet, WatchTargetFile,
 };
-use vmux_i18n::Locale;
+use vmux_i18n::{CurrentLocale, Locale, OverridesLoaded};
 use vmux_manifest::command::ResolvedLocale;
 use vmux_manifest::manifest::{FeatureManifest, ParsedManifestSection};
 use vmux_manifest::settings::{RawRonFields, SettingsRegistry, SettingsSection, SettingsStore};
@@ -275,11 +275,11 @@ impl Command for CommitLoadedSettings {
         });
         let locale_str = AppearanceSettings::get_in(world)
             .map_or_else(|| "system".to_string(), |a| a.locale.clone());
-        let locale = Locale::requested(Some(&locale_str));
+        let locale = Locale::from(Some(&locale_str));
         if let Some(dir) = self.locale_dir {
-            locale.load_overrides(&dir);
+            let _ = OverridesLoaded::from((&locale, &dir));
         }
-        locale.make_current();
+        let _ = CurrentLocale::from(&locale);
         let locale_entity = world
             .query_filtered::<Entity, With<ResolvedLocale>>()
             .iter(world)
@@ -379,14 +379,14 @@ fn sync_resolved_locale(
     let Some(mut resolved_locale) = resolved_locales.iter_mut().next() else {
         return;
     };
-    let next = Locale::requested(Some(&appearance.locale));
+    let next = Locale::from(Some(&appearance.locale));
     if resolved_locale.0 == next {
         return;
     }
     if let Ok(profile) = profiles.single() {
-        next.load_overrides(&profile.directories.0.config().join("locales"));
+        let _ = OverridesLoaded::from((&next, &profile.directories.0.config().join("locales")));
     }
-    next.make_current();
+    let _ = CurrentLocale::from(&next);
     resolved_locale.0 = next;
 }
 

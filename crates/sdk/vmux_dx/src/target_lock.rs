@@ -11,7 +11,7 @@ use vmux_job::CancelToken;
 use vmux_path::{BoundedFile, FileLock};
 
 use crate::Result;
-use crate::environment::Environment;
+use crate::environment::{EnvVar, Environment};
 use crate::fs_jobs::{CreateDirAll, ReadSymlinkMetadata};
 use crate::platform::{OpenedLockNofollow, PermissionsModeSet, SignalChecked};
 use crate::tui::progress_feed::{FEED, LockHolder, LockHolderSet};
@@ -47,7 +47,7 @@ impl TryFrom<(&Path, &Path, &CancelToken)> for TargetLock {
         Self::try_from((
             path.as_path(),
             || {
-                if !TerminalProbe::from(&Environment::current()).interactive {
+                if !TerminalProbe::from(&Environment::default()).interactive {
                     if let Some(holder) = LockHolder::from(&*FEED).0 {
                         eprintln!(
                             "waiting for target cache lock: {} (held by {holder})",
@@ -161,11 +161,11 @@ impl TryFrom<(&Path, &Path)> for TargetLockPath {
         let resolved = PathBuf::from(vmux_path::PathIdentity::resolve(target));
         let key = TargetHash::try_from((root, resolved.as_path()))?.0;
         let uid = CurrentUid::try_from(())?.0;
-        let environment = Environment::current();
-        let lock_root = match environment.get("VMUX_TARGET_LOCK_ROOT") {
+        let environment = Environment::default();
+        let lock_root = match EnvVar::from((&environment, "VMUX_TARGET_LOCK_ROOT")).0 {
             Some(path) if !path.is_empty() => PathBuf::from(path),
             _ => {
-                let temporary = match environment.get("TMPDIR") {
+                let temporary = match EnvVar::from((&environment, "TMPDIR")).0 {
                     Some(path) if !path.is_empty() => PathBuf::from(path),
                     _ => PathBuf::from("/tmp"),
                 };

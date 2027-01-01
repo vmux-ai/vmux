@@ -70,7 +70,7 @@ struct OsMenuState {
 impl Default for OsMenuState {
     fn default() -> Self {
         Self {
-            locale: Locale::preferred(),
+            locale: Locale::default(),
             last_menu_command_at: None,
             last_stack_close_at: None,
             last_tab_close_at: None,

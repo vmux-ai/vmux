@@ -143,7 +143,7 @@ fn open_windows(
                     needs_present: true,
                 },
                 TuiPointerState::default(),
-                Deadline::<TuiWindowTick>::after(&clock, Duration::from_millis(33)),
+                Deadline::<TuiWindowTick>::from((&*clock, Duration::from_millis(33))),
             ))
             .id();
         sessions.hosts.insert(window_entity, host);
@@ -235,10 +235,10 @@ fn tick(
         } else {
             commands
                 .entity(window_entity)
-                .insert(Deadline::<TuiWindowTick>::after(
-                    &clock,
+                .insert(Deadline::<TuiWindowTick>::from((
+                    &*clock,
                     Duration::from_millis(33),
-                ));
+                )));
         }
     }
     for entity in exiting {

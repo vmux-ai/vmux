@@ -35,8 +35,8 @@ impl Plugin for PageContractPlugin {
         app.add_systems(PreStartup, move |mut commands: Commands| {
             let mut document_urls = Vec::new();
             for &page in &pages {
-                commands.spawn(page.page_permissions());
-                let doc_url = page.document_url();
+                commands.spawn(vmux_api::UiEventPermissions::from(page));
+                let doc_url = page.document_url.unwrap_or(page.url);
                 if doc_url != page.url && !document_urls.contains(&doc_url) {
                     document_urls.push(doc_url);
                     commands.spawn(vmux_api::UiEventPermissions {

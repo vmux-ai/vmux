@@ -195,10 +195,10 @@ fn activate_revealed_window(
         } else if let Some(clock) = clock.as_deref() {
             commands
                 .entity(entity)
-                .insert(Deadline::<RevealActivationRetry>::after(
+                .insert(Deadline::<RevealActivationRetry>::from((
                     clock,
                     Duration::from_millis(50),
-                ));
+                )));
         } else if let Some(proxy) = proxy.as_ref() {
             let _ = proxy.send_event(bevy_winit::WinitUserEvent::WakeUp);
         }

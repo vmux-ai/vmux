@@ -5,12 +5,16 @@ use vmux_sdk::prelude::*;
 use vmux_sdk::widgets::*;
 
 fn main() {
-    let mut config = DesktopConfig::new("ECS Primitives: Toast & Tabs")
-        .size(760, 520)
-        .page(&PLUGINS_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("ECS Primitives: Toast & Tabs").into(),
+        width: 760,
+        height: 520,
+        startup_page: Some(&PLUGINS_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
     App::new()
         .add_plugins((
@@ -22,9 +26,7 @@ fn main() {
         .run();
 }
 
-static PLUGINS_PAGE: Page = Page::pane("app://primitive-ui-state-plugins/", PluginsDemoView)
-    .titled("ECS UI State Plugins")
-    .with_contract::<PluginsDemoUiState, (PushToastEvent, SwitchTabEvent)>();
+static PLUGINS_PAGE: Page = Page { url: "app://primitive-ui-state-plugins/", component: PluginsDemoView, title: "ECS UI State Plugins", permissions: vmux_page::ContractBinding::<PluginsDemoUiState, (PushToastEvent, SwitchTabEvent)>::PERMISSIONS, contract: vmux_page::ContractBinding::<PluginsDemoUiState, (PushToastEvent, SwitchTabEvent)>::INSTALL, ..Page::DEFAULT };
 
 struct UiStatePluginsExamplePlugin;
 

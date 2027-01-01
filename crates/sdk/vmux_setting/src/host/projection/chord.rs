@@ -1,5 +1,5 @@
 use serde_json::Value;
-use vmux_i18n::Locale;
+use vmux_i18n::{Locale, LocalizedText};
 
 use crate::state::SettingsBindingRow;
 
@@ -48,7 +48,7 @@ impl From<(&Locale, &Value)> for ChordComboText {
             parts.push(key);
         }
         let text = if parts.is_empty() {
-            locale.translate("settings-none")
+            String::from(LocalizedText(locale, "settings-none"))
         } else {
             parts.join(" + ")
         };
@@ -70,7 +70,7 @@ impl From<(&Locale, usize, &Value)> for SettingsBindingRow {
                 } else if let Some(leader) = entry.get("Leader") {
                     format!(
                         "{} → {}",
-                        locale.translate("schema-leader"),
+                        String::from(LocalizedText(locale, "schema-leader")),
                         ChordComboText::from((locale, leader)).0
                     )
                 } else if let Some(chord) = entry.get("Chord").and_then(Value::as_array) {

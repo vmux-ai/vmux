@@ -7,12 +7,16 @@ use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 // Solves declarative, typed application menus by deriving ECS menu entities and dispatching
 // native or programmatic menu clicks as typed Selected<AppMenu> messages.
 fn main() {
-    let mut config = DesktopConfig::new("ECS Primitive: Declarative Menu")
-        .size(720, 500)
-        .page(&MENU_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("ECS Primitive: Declarative Menu").into(),
+        width: 720,
+        height: 500,
+        startup_page: Some(&MENU_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
     App::new()
         .add_plugins((
@@ -22,13 +26,17 @@ fn main() {
         .run();
 }
 
-static MENU_PAGE: Page = Page::pane("app://primitive-declarative-menu/", MenuView)
-    .titled("Declarative Menu")
-    .with_permissions(&[
+static MENU_PAGE: Page = Page {
+    url: "app://primitive-declarative-menu/",
+    component: MenuView,
+    title: "Declarative Menu",
+    permissions: &[
         MenuUiState::PERMISSION,
         TriggerMenuEvent::PERMISSION,
         ClearMenuLogEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 struct MenuExamplePlugin;
 

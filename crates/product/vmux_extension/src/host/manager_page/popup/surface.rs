@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_window::WindowResized;
-use vmux_cef::prelude::{Browsers, HostWindow};
+use vmux_cef::prelude::{Browsers, HostWindow, execute_js};
 use vmux_contract::browser::{PopupHideRequest, WebviewLoadCompleted};
 use vmux_ecs::{DomainSet, PipelinePlugin, PresentSet};
 
@@ -29,7 +29,7 @@ fn inject_sizing(
         };
         let mut script = format!("globalThis.__vmuxPopupWindowId = {};\n", id.0);
         script.push_str(include_str!("../popup_sizing.js"));
-        browsers.execute_js(&event.webview, &script);
+        execute_js(&browsers, &event.webview, &script);
     }
 }
 

@@ -2,7 +2,9 @@ use std::fmt::Write as _;
 
 use vmux_shell::state::LayoutUiState;
 
-use crate::theme::Theme;
+use crate::theme::{
+    AnsiBold, AnsiMuted, FittedTitle, HeaderRow, ShortTitle, SidebarEdge, SpaceHeaderRow, Theme,
+};
 use crate::world::Rect;
 
 use super::HitMap;
@@ -40,7 +42,12 @@ impl From<SidebarCanvas<'_>> for () {
         ));
         let mut rows = Vec::new();
         hits.sidebar_space_header_row = Some(rect.y);
-        rows.push(theme.space_header_row(&active_space, true, inner));
+        rows.push(String::from(SpaceHeaderRow(
+            theme,
+            &active_space,
+            true,
+            inner,
+        )));
         let settings_row = rect.h.saturating_sub(1);
         let files_row = rect.h.saturating_sub(2);
         let content_end_y = rect.y + if rect.h >= 4 { files_row } else { settings_row };
@@ -57,12 +64,15 @@ impl From<SidebarCanvas<'_>> for () {
                 session.page.url.as_str()
             };
             let clean_title = String::from(SanitizedTerminalText(title));
-            let fitted_title = Theme::short_title(&clean_title, inner.saturating_sub(3));
-            rows.push(format!("  {}", theme.bold(&fitted_title)));
+            let fitted_title = String::from(ShortTitle(&clean_title, inner.saturating_sub(3)));
+            rows.push(format!(
+                "  {}",
+                String::from(AnsiBold(theme, &fitted_title))
+            ));
             if !session.page.url.is_empty() && !session.page.url.starts_with("vmux://terminal/") {
                 let clean_url = String::from(SanitizedTerminalText(&session.page.url));
-                let fitted_url = Theme::fit_title(&clean_url, inner.saturating_sub(3));
-                rows.push(format!("  {}", theme.muted(&fitted_url)));
+                let fitted_url = String::from(FittedTitle(&clean_url, inner.saturating_sub(3)));
+                rows.push(format!("  {}", String::from(AnsiMuted(theme, &fitted_url))));
             }
         }
         () = <()>::from(SidebarProjectsSection {
@@ -87,9 +97,9 @@ impl From<SidebarCanvas<'_>> for () {
         if rect.h >= 4 {
             hits.sidebar_files_row = Some(rect.y + files_row);
         }
-        let files_label = format!(" ⌕ Files     {}", theme.muted("^be"));
-        let settings_label = format!(" ⚙ Settings  {}", theme.muted("^b,"));
-        let edge = theme.sidebar_edge(dragging);
+        let files_label = format!(" ⌕ Files     {}", String::from(AnsiMuted(theme, "^be")));
+        let settings_label = format!(" ⚙ Settings  {}", String::from(AnsiMuted(theme, "^b,")));
+        let edge = String::from(SidebarEdge(theme, dragging));
         for row_idx in 0..rect.h {
             let y = rect.y + row_idx;
             let raw = if row_idx == settings_row {
@@ -101,7 +111,7 @@ impl From<SidebarCanvas<'_>> for () {
                     .map(String::as_str)
                     .unwrap_or("")
             };
-            let line = theme.panel_row(raw, inner);
+            let line = String::from(HeaderRow(theme, raw, inner));
             let _ = write!(out, "\x1b[{y};{}H{line}", rect.x);
             let _ = write!(out, "\x1b[{y};{}H{edge}", hits.sidebar_x_end);
         }
@@ -134,7 +144,10 @@ mod sanitize_tests {
     use vmux_shell::state::LayoutUiState;
 
     use crate::session::{SpacePickerModal, SpacePickerMode};
-    use crate::theme::{Theme, ThemePreset};
+    use crate::theme::{
+        AnsiBold, AnsiMuted, FittedTitle, HeaderRow, ShortTitle, SidebarEdge, SpaceHeaderRow,
+        Theme, ThemePreset,
+    };
     use crate::world::{PaneView, Rect};
 
     use super::super::HitMap;
@@ -191,7 +204,7 @@ mod sanitize_tests {
             w: 60,
             h: 12,
         };
-        let theme = Theme::new(ThemePreset::default(), true);
+        let theme = Theme::from((ThemePreset::default(), true));
         () = <()>::from(StatusBarCanvas {
             out: &mut out,
             theme,
@@ -276,7 +289,7 @@ mod sanitize_tests {
             scroll_top: None,
         };
         let mut out = String::new();
-        let theme = Theme::new(ThemePreset::GithubLight, true);
+        let theme = Theme::from((ThemePreset::GithubLight, true));
         let mut hits = HitMap::default();
         () = <()>::from(SidebarCanvas {
             out: &mut out,

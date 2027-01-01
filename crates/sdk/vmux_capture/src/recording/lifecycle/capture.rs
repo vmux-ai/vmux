@@ -147,7 +147,7 @@ fn start(
                 request.output_dir.clone(),
             )),
             TemporaryOutputs::from((request.temporary_root.as_path(), entity, request.gif)),
-            Deadline::<CaptureTimeout>::after(&clock, Duration::from_secs(8)),
+            Deadline::<CaptureTimeout>::from((&*clock, Duration::from_secs(8))),
         ));
         current.0 = Some(EntityTarget::new(entity));
     }
@@ -321,10 +321,10 @@ fn receive_opened(
                     *phase = Phase::Capturing;
                     commands
                         .entity(receipt.attempt)
-                        .insert(Deadline::<CaptureTimeout>::after(
-                            &clock,
+                        .insert(Deadline::<CaptureTimeout>::from((
+                            &*clock,
                             Duration::from_secs(u64::from(attempt.0.max_secs)),
-                        ));
+                        )));
                 }
                 Err(error) => {
                     *phase = Phase::Canceled;

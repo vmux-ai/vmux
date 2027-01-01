@@ -2,7 +2,7 @@ use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write as _};
 use std::path::PathBuf;
-use std::process::{Output, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::thread;
 use std::time::Duration;
 
@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use vmux_ecs::time::Clock;
 use vmux_job::CancelToken;
 
-use crate::environment::Environment;
+use crate::environment::{CommandSpec, Environment};
 use crate::execution::Failure;
 use crate::package::storage::Payload;
 use crate::temporary::Temporary;
@@ -178,7 +178,7 @@ impl TryFrom<(CleanupCapture, CancelToken)> for Payload<Output> {
     type Error = Failure;
 
     fn try_from((job, _cancel): (CleanupCapture, CancelToken)) -> Result<Self, Failure> {
-        let mut command = job.environment.command("security", &job.directory);
+        let mut command = Command::from(CommandSpec(&job.environment, "security", &job.directory));
         command
             .args(job.arguments)
             .stdin(Stdio::null())

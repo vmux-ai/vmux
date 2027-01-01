@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::bookmark::BookmarkStateEvent;
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, can_emit_to};
 pub use vmux_contract::layout::{LayoutGeometryRevision, ProjectionReceipt, StateRevision};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::ui::UiIpcReady;
@@ -176,7 +176,7 @@ impl<T: Send + Sync + 'static> LayoutProjection<'_, '_, T> {
             || self
                 .browsers
                 .as_ref()
-                .is_some_and(|browsers| browsers.can_emit_to(&entity));
+                .is_some_and(|browsers| can_emit_to(browsers, &entity));
         if !delivery_ready {
             return None;
         }

@@ -4,7 +4,7 @@ use EditMode::{Visual, VisualBlock, VisualLine};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::editor::{EditMode, WordWrap};
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, can_emit_to};
 use vmux_contract::FileUiStateWrite;
 use vmux_contract::event::{
     FileCursorEvent, FileFoldToggle, FileResizeEvent, FileScrollByEvent, FileScrollEvent,
@@ -250,7 +250,7 @@ fn render(
     mut commands: Commands,
 ) {
     let entity = trigger.entity;
-    if !browsers.as_deref().is_some_and(|b| b.can_emit_to(&entity)) {
+    if !browsers.as_deref().is_some_and(|b| can_emit_to(b, &entity)) {
         return;
     }
     let Ok((mut edit, viewport)) = views.get_mut(entity) else {
@@ -281,7 +281,7 @@ fn render_cursor(
     mut commands: Commands,
 ) {
     let entity = trigger.entity;
-    if !browsers.as_deref().is_some_and(|b| b.can_emit_to(&entity)) {
+    if !browsers.as_deref().is_some_and(|b| can_emit_to(b, &entity)) {
         return;
     }
     let Ok((mut edit, keymap, viewport)) = views.get_mut(entity) else {
@@ -417,7 +417,7 @@ fn sync_wrap_settings(
         if viewport.rows > 0 {
             if let Some(scroll) = ViewportScrollDelta::from((&mut *viewport, wanted.unwrap_or(0))).0
                 && has_file_view
-                && browsers.as_deref().is_some_and(|b| b.can_emit_to(&entity))
+                && browsers.as_deref().is_some_and(|b| can_emit_to(b, &entity))
             {
                 commands.trigger(FileUiStateWrite::from_event(entity, &scroll));
             }

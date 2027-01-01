@@ -16,6 +16,7 @@ use crate::ci::runtime::io::fs::{
     SourceFacts, Written,
 };
 use crate::ci::runtime::io::process::{Capture, Captured, CapturedText};
+use crate::environment::EnvVar;
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum HydratePhase {
@@ -99,9 +100,8 @@ fn restore_start(
         if !(invocation.command == "dx.ci.cache-restore") {
             continue;
         }
-        let workspace = settings
+        let workspace = EnvVar::from((&settings.0, "INPUT_WORKSPACE"))
             .0
-            .get("INPUT_WORKSPACE")
             .and_then(OsStr::to_str)
             .filter(|value| !value.is_empty())
             .unwrap_or(".");
@@ -126,14 +126,13 @@ fn restore_start(
                 continue;
             }
         };
-        let receipt = settings
+        let receipt = EnvVar::from((&settings.0, "INPUT_RECEIPT"))
             .0
-            .get("INPUT_RECEIPT")
             .and_then(OsStr::to_str)
             .filter(|value| !value.is_empty())
             .map(str::to_owned)
             .unwrap_or_else(|| format!("{snapshot}.restore"));
-        let save = settings.0.get("INPUT_SAVE") == Some(OsStr::new("true"));
+        let save = EnvVar::from((&settings.0, "INPUT_SAVE")).0 == Some(OsStr::new("true"));
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,

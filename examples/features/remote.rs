@@ -14,12 +14,16 @@ use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     // Launch a live feature-flag evaluator for `remote.live` cloud snapshots and dev overrides.
-    let mut config = DesktopConfig::new("Vmux Remote Admission")
-        .size(760, 440)
-        .page(&REMOTE_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("Vmux Remote Admission").into(),
+        width: 760,
+        height: 440,
+        startup_page: Some(&REMOTE_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
 
     App::new()
@@ -30,13 +34,17 @@ fn main() {
         .run();
 }
 
-static REMOTE_PAGE: Page = Page::pane("app://feature-remote/", RemotePageView)
-    .titled("Remote")
-    .with_permissions(&[
+static REMOTE_PAGE: Page = Page {
+    url: "app://feature-remote/",
+    component: RemotePageView,
+    title: "Remote",
+    permissions: &[
         RemoteDemoUiState::PERMISSION,
         PushCloudFlagEvent::PERMISSION,
         SetDevOverrideEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 struct RemoteDemoPlugin;
 

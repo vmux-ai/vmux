@@ -476,10 +476,10 @@ fn flush_lsp_changes(
             if !has_deadline && let Some(clock) = clock.as_deref() {
                 commands
                     .entity(entity)
-                    .insert(Deadline::<LspChangeElapsed>::after(
+                    .insert(Deadline::<LspChangeElapsed>::from((
                         clock,
                         FLUSH_DELAY.saturating_sub(current),
-                    ));
+                    )));
             }
             continue;
         }

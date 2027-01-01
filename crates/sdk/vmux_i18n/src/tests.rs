@@ -5,7 +5,10 @@ use unic_langid::CharacterDirection;
 
 use crate::candidates::{BuiltBundle, ExactEmbeddedCatalog};
 use crate::catalog::{EMBEDDED_CATALOGS, GlobalCatalog, ResolvedTag};
-use crate::{DEFAULT_LOCALE, Locale, TranslationValue, translate};
+use crate::{
+    Autonym, AvailableLocales, CatalogRegistered, CurrentLocale, DEFAULT_LOCALE, FormattedText,
+    HumanizedText, Locale, LocalizedText, OverridesLoaded, TranslationValue, translate,
+};
 
 #[test]
 fn bundled_catalogs_parse_and_have_identical_message_ids() {
@@ -45,17 +48,17 @@ fn bundled_catalogs_parse_and_have_identical_message_ids() {
 
 #[test]
 fn bundled_locales_expose_native_names() {
-    for locale in Locale::available() {
+    for locale in AvailableLocales.into_iter() {
         assert_ne!(
-            locale.name(),
-            locale.as_str(),
+            Autonym::from(&locale).0,
+            locale.as_ref(),
             "missing autonym for {locale}"
         );
     }
-    assert_eq!(Locale::from("en-US").name(), "English (US)");
-    assert_eq!(Locale::from("ja").name(), "日本語");
-    assert_eq!(Locale::from("fr").name(), "français");
-    assert_eq!(Locale::from("ar").name(), "العربية");
+    assert_eq!(Autonym::from(&Locale::from("en-US")).0, "English (US)");
+    assert_eq!(Autonym::from(&Locale::from("ja")).0, "日本語");
+    assert_eq!(Autonym::from(&Locale::from("fr")).0, "français");
+    assert_eq!(Autonym::from(&Locale::from("ar")).0, "العربية");
 }
 
 #[test]
@@ -75,8 +78,14 @@ fn resolves_chinese_and_portuguese_regional_tags_to_bundled_catalogs() {
 
 #[test]
 fn resolves_region_variants_to_language_catalog() {
-    assert_eq!(Locale::from("ja-JP").translate("common-open"), "開く");
-    assert_eq!(Locale::from("en-GB").translate("common-open"), "Open");
+    assert_eq!(
+        String::from(LocalizedText(&Locale::from("ja-JP"), "common-open")),
+        "開く"
+    );
+    assert_eq!(
+        String::from(LocalizedText(&Locale::from("en-GB"), "common-open")),
+        "Open"
+    );
 }
 
 #[test]
@@ -84,45 +93,63 @@ fn missing_dynamic_labels_are_humanized() {
     let english = Locale::from("en-US");
 
     assert_eq!(
-        english.translate_humanized("session-stage-in-progress"),
+        String::from(HumanizedText(&english, "session-stage-in-progress")),
         "In progress"
     );
-    assert_eq!(english.translate_humanized("in_progress"), "In progress");
-    assert_eq!(english.translate_humanized("needs-review"), "Needs review");
+    assert_eq!(
+        String::from(HumanizedText(&english, "in_progress")),
+        "In progress"
+    );
+    assert_eq!(
+        String::from(HumanizedText(&english, "needs-review")),
+        "Needs review"
+    );
 }
 
 #[test]
 fn falls_back_to_english_for_unknown_locale_and_missing_message() {
-    assert_eq!(Locale::from("zz-ZZ").translate("common-open"), "Open");
-    Locale::from("da")
-        .register_catalog("common-open = Åbn")
-        .unwrap();
-    assert_eq!(Locale::from("da").translate("common-close"), "Close");
+    assert_eq!(
+        String::from(LocalizedText(&Locale::from("zz-ZZ"), "common-open")),
+        "Open"
+    );
+    CatalogRegistered::try_from((&Locale::from("da"), "common-open = Åbn")).unwrap();
+    assert_eq!(
+        String::from(LocalizedText(&Locale::from("da"), "common-close")),
+        "Close"
+    );
 }
 
 #[test]
 fn formats_variables_and_plurals() {
     let visible = |value: String| value.replace(['\u{2068}', '\u{2069}'], "");
     assert_eq!(
-        visible(
-            Locale::from("en-US")
-                .translate_with("common-items", &[("count", TranslationValue::Number(2))])
-        ),
+        visible(String::from(FormattedText(
+            &Locale::from("en-US"),
+            "common-items",
+            &[("count", TranslationValue::Number(2))]
+        ))),
         "2 items"
     );
     assert_eq!(
-        visible(
-            Locale::from("ja")
-                .translate_with("common-items", &[("count", TranslationValue::Number(2))])
-        ),
+        visible(String::from(FormattedText(
+            &Locale::from("ja"),
+            "common-items",
+            &[("count", TranslationValue::Number(2))]
+        ))),
         "2 件"
     );
 }
 
 #[test]
 fn reports_script_direction() {
-    assert_eq!(Locale::from("en-US").direction(), CharacterDirection::LTR);
-    assert_eq!(Locale::from("ar").direction(), CharacterDirection::RTL);
+    assert_eq!(
+        CharacterDirection::from(&Locale::from("en-US")),
+        CharacterDirection::LTR
+    );
+    assert_eq!(
+        CharacterDirection::from(&Locale::from("ar")),
+        CharacterDirection::RTL
+    );
 }
 
 #[test]
@@ -132,26 +159,28 @@ fn converts_locale_into_string() {
 
 #[test]
 fn registered_catalog_overrides_english_and_keeps_fallback() {
-    Locale::from("nb")
-        .register_catalog("common-open = Åpne")
-        .unwrap();
-    assert_eq!(Locale::from("nb-NO").translate("common-open"), "Åpne");
-    assert_eq!(Locale::from("nb-NO").translate("common-close"), "Close");
+    CatalogRegistered::try_from((&Locale::from("nb"), "common-open = Åpne")).unwrap();
+    assert_eq!(
+        String::from(LocalizedText(&Locale::from("nb-NO"), "common-open")),
+        "Åpne"
+    );
+    assert_eq!(
+        String::from(LocalizedText(&Locale::from("nb-NO"), "common-close")),
+        "Close"
+    );
 }
 
 #[test]
 fn current_locale_translation_invalidates_cache_on_switch_and_registration() {
-    let previous = Locale::current();
-    Locale::from("sv-SE").make_current();
+    let previous = Locale::from(CurrentLocale);
+    let _ = CurrentLocale::from(&Locale::from("sv-SE"));
     assert_eq!(translate("common-open"), "Open");
-    Locale::from("sv")
-        .register_catalog("common-open = Öppna")
-        .unwrap();
+    CatalogRegistered::try_from((&Locale::from("sv"), "common-open = Öppna")).unwrap();
     assert_eq!(translate("common-open"), "Öppna");
     assert_eq!(translate("common-close"), "Close");
-    Locale::from("en-US").make_current();
+    let _ = CurrentLocale::from(&Locale::from("en-US"));
     assert_eq!(translate("common-open"), "Open");
-    previous.make_current();
+    let _ = CurrentLocale::from(&previous);
 }
 
 #[test]
@@ -163,13 +192,22 @@ fn load_overrides_applies_language_then_region_and_preserves_valid_catalogs_on_e
     fs::write(dir.join("pt-PT.ftl"), "common-open = Abrir PT-PT\n").unwrap();
 
     let locale = Locale::from("pt-PT");
-    locale.load_overrides(&dir);
-    assert_eq!(locale.translate("common-open"), "Abrir PT-PT");
-    assert_eq!(Locale::from("pt").translate("common-open"), "Abrir PT");
+    let _ = OverridesLoaded::from((&locale, &dir));
+    assert_eq!(
+        String::from(LocalizedText(&locale, "common-open")),
+        "Abrir PT-PT"
+    );
+    assert_eq!(
+        String::from(LocalizedText(&Locale::from("pt"), "common-open")),
+        "Abrir PT"
+    );
 
     fs::write(dir.join("pt-PT.ftl"), "not valid = { $unterminated\n").unwrap();
-    locale.load_overrides(&dir);
-    assert_eq!(locale.translate("common-open"), "Abrir PT-PT");
+    let _ = OverridesLoaded::from((&locale, &dir));
+    assert_eq!(
+        String::from(LocalizedText(&locale, "common-open")),
+        "Abrir PT-PT"
+    );
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -178,25 +216,25 @@ fn load_overrides_applies_language_then_region_and_preserves_valid_catalogs_on_e
 fn slash_command_description_keys_localize_across_catalogs() {
     let english = Locale::from("en-US");
     assert_eq!(
-        english.translate("slash-command-upload-description"),
+        String::from(LocalizedText(&english, "slash-command-upload-description")),
         "Attach files"
     );
     assert_eq!(
-        english.translate("slash-command-resume-description"),
+        String::from(LocalizedText(&english, "slash-command-resume-description")),
         "Resume a past session"
     );
     assert_eq!(
-        english.translate("connectors-command-description"),
+        String::from(LocalizedText(&english, "connectors-command-description")),
         "Choose connectors for this conversation"
     );
 
     let japanese = Locale::from("ja");
     assert_eq!(
-        japanese.translate("slash-command-upload-description"),
+        String::from(LocalizedText(&japanese, "slash-command-upload-description")),
         "ファイルを添付"
     );
     assert_eq!(
-        japanese.translate("slash-command-model-description"),
+        String::from(LocalizedText(&japanese, "slash-command-model-description")),
         "モデルを選択"
     );
 }

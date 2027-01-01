@@ -222,7 +222,7 @@ fn schedule_flush(
                     .max(Duration::from_millis(1));
                 commands
                     .entity(session)
-                    .insert(Deadline::<StreamFlush>::after(clock, remaining));
+                    .insert(Deadline::<StreamFlush>::from((clock, remaining)));
             }
         } else if has_deadline {
             commands.entity(session).remove::<Deadline<StreamFlush>>();

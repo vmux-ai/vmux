@@ -22,7 +22,7 @@ use vmux_transport::quic::{
     Accepted, ClientSetup, CloseCode, MessageType, RelaySetup, SessionAccepted,
 };
 use vmux_transport::{ClientCredential, DeviceId, PeerRole};
-use vmux_ui::i18n::{TranslationValue, translate, translate_with};
+use vmux_ui::i18n::{CurrentLocale, TranslationValue, translate, translate_with};
 
 use super::rpc::ApiError;
 use crate::client::credentials::Credentials;
@@ -467,7 +467,7 @@ mod tests {
 
     #[test]
     fn a_refusal_explains_what_to_do() {
-        Locale::from("en-US").make_current();
+        let _ = CurrentLocale::from(&Locale::from("en-US"));
         assert_eq!(
             QuicError::Refused(SharedFailure::NoDesktop).to_string(),
             "Open the Vmux window on your Mac."

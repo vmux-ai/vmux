@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, can_emit_to};
 use vmux_contract::event::{
     ExplorerDocument, ExplorerFindInFilesRequest, ExplorerGoto, ExplorerGotoLineRequest,
     ExplorerSearchCompleted, ExplorerSearchEvent,
@@ -192,7 +192,7 @@ fn emit(
     mut commands: Commands,
 ) {
     for (entity, form, results) in &query {
-        if !documents.contains(entity) || !browsers.can_emit_to(&entity) {
+        if !documents.contains(entity) || !can_emit_to(&browsers, &entity) {
             continue;
         }
         let event = match results {

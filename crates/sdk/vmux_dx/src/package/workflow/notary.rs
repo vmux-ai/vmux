@@ -8,6 +8,7 @@ use super::state::Owner;
 use super::state::Phase;
 use super::state::Purpose;
 use super::state::PurposeKind;
+use crate::environment::{EnvVar, RequiredEnvVar};
 use crate::execution::Failure;
 use crate::storage_runtime::jobs::ToolOutput;
 use crate::{CheckoutSettings, CheckoutSettingsItem};
@@ -101,7 +102,7 @@ fn notarize(
             continue;
         };
         if *phase == Phase::NotaryArchive {
-            if settings.0.get("SKIP_NOTARIZE") == Some(OsStr::new("1")) {
+            if EnvVar::from((&settings.0, "SKIP_NOTARIZE")).0 == Some(OsStr::new("1")) {
                 commands.entity(entity).insert(Complete);
                 *phase = Phase::Done;
             } else {
@@ -123,20 +124,21 @@ fn notarize(
             }
         } else if *phase == Phase::NotarySubmit {
             let result = (|| -> crate::Result<Vec<OsString>> {
-                Ok(vec![
+                let mut args = vec![
                     "notarytool".into(),
                     "submit".into(),
                     bundle.0.with_extension("notarize.zip").into_os_string(),
-                    "--apple-id".into(),
-                    settings.0.required("APPLE_ID")?.to_owned(),
-                    "--password".into(),
-                    settings.0.required("APPLE_APP_PASSWORD")?.to_owned(),
-                    "--team-id".into(),
-                    settings.0.required("APPLE_TEAM_ID")?.to_owned(),
-                    "--wait".into(),
-                    "--output-format".into(),
-                    "json".into(),
-                ])
+                ];
+                for (flag, key) in [
+                    ("--apple-id", "APPLE_ID"),
+                    ("--password", "APPLE_APP_PASSWORD"),
+                    ("--team-id", "APPLE_TEAM_ID"),
+                ] {
+                    args.push(flag.into());
+                    args.push(RequiredEnvVar::try_from((&settings.0, key))?.0.to_owned());
+                }
+                args.extend(["--wait".into(), "--output-format".into(), "json".into()]);
+                Ok(args)
             })();
             match result {
                 Ok(arguments) => {

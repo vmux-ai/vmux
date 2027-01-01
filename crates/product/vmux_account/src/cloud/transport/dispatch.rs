@@ -222,10 +222,10 @@ fn delay(
             let mut entity = commands.entity(request.entity);
             entity.remove::<PollReady>();
             if let Some(clock) = clock.as_deref() {
-                entity.insert(Deadline::<PollDelay>::after(
+                entity.insert(Deadline::<PollDelay>::from((
                     clock,
                     Duration::from_secs(request.seconds.min(60)),
-                ));
+                )));
             } else {
                 entity.insert(PollReady);
             }

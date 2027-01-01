@@ -1,4 +1,4 @@
-use vmux_i18n::Locale;
+use vmux_i18n::{Locale, LocalizedText};
 
 use super::{MenuSection, MenuSurface, ResolvedMenuItem, ResolvedMenuItemKind};
 
@@ -62,7 +62,7 @@ impl<'a> From<(TreeLocales<'a>, Vec<(TreeInsert<'a>, ResolvedMenuItem)>)> for Tr
                 ))
                 .0;
                 let label = match &message_id {
-                    Some(id) => locales.locale.translate(id),
+                    Some(id) => String::from(LocalizedText(locales.locale, id)),
                     None => segment.clone(),
                 };
                 let position = current
@@ -211,12 +211,12 @@ impl From<(&str, usize, &[String], &Locale)> for GroupMessageId {
         } else {
             format!("command-group-{kebab}")
         };
-        if english.translate(&primary) != primary {
+        if String::from(LocalizedText(english, &primary)) != primary {
             return Self(Some(primary));
         }
         if index > 0 {
             let fallback = format!("menu-{kebab}");
-            if english.translate(&fallback) != fallback {
+            if String::from(LocalizedText(english, &fallback)) != fallback {
                 return Self(Some(fallback));
             }
         }

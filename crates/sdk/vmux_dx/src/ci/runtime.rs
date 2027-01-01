@@ -256,7 +256,7 @@ fn initialize(input: Query<&Input>, mut commands: Commands) {
             Name::new("CI input"),
             Input {
                 root,
-                environment: Environment::current(),
+                environment: Environment::default(),
             },
         ));
     }

@@ -11,6 +11,7 @@ use super::PlanStep;
 use crate::Settings;
 use crate::ci::runtime::io::fs::{Print, Written};
 use crate::ci::runtime::io::process::{Capture, Captured, CapturedText};
+use crate::environment::EnvVar;
 
 pub(super) struct MaterializePlugin;
 
@@ -85,21 +86,18 @@ fn checkout_start(
         if !(invocation.command == "dx.ci.checkout") {
             continue;
         }
-        let base = settings
+        let base = EnvVar::from((&settings.0, "VMUX_CI_BASE"))
             .0
-            .get("VMUX_CI_BASE")
             .and_then(OsStr::to_str)
             .unwrap_or("")
             .to_owned();
-        let head = settings
+        let head = EnvVar::from((&settings.0, "VMUX_CI_HEAD"))
             .0
-            .get("VMUX_CI_HEAD")
             .and_then(OsStr::to_str)
             .unwrap_or("")
             .to_owned();
-        let tree = settings
+        let tree = EnvVar::from((&settings.0, "VMUX_CI_TREE"))
             .0
-            .get("VMUX_CI_TREE")
             .and_then(OsStr::to_str)
             .unwrap_or("")
             .to_owned();
@@ -248,7 +246,10 @@ fn checkout_date(
             ("GIT_AUTHOR_DATE", date.as_str()),
             ("GIT_COMMITTER_DATE", date.as_str()),
         ] {
-            process.environment.set(key, value);
+            process
+                .environment
+                .values
+                .insert((key).into(), (value).into());
         }
         process.input = Some(b"CI merge validation\n".to_vec());
         commands.spawn(IoRequest::from((

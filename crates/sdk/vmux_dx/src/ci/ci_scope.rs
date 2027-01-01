@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
-use std::process::Output;
+use std::process::{Command, Output};
 
 use analyze::{MacosLintCheck, SelectedScope, VariantsApplied};
 use comparison::{Comparison, ComparisonFiles};
@@ -12,6 +12,7 @@ use selection::{EmittedScope, RustPackages, Selection};
 
 use crate::Result;
 use crate::ci::check::CheckScope;
+use crate::environment::{CommandSpec, EnvVar};
 use crate::execution::Execution;
 
 mod analyze;
@@ -291,12 +292,12 @@ impl TryFrom<&Path> for JsonWorkspace {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(root: &Path) -> Result<Self> {
-        let env = crate::environment::Environment::current();
-        let cargo = env
-            .get("CARGO_BIN")
+        let env = crate::environment::Environment::default();
+        let cargo = EnvVar::from((&env, "CARGO_BIN"))
+            .0
             .unwrap_or_else(|| OsStr::new("cargo"))
             .to_owned();
-        let mut command = env.command(cargo, root);
+        let mut command = Command::from(CommandSpec(&env, cargo, root));
         command.args(["metadata", "--locked", "--no-deps", "--format-version=1"]);
         let output = Output::try_from(Execution::from(command))?;
         let value: serde_json::Value = serde_json::from_slice(&output.stdout)?;

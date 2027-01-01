@@ -42,11 +42,20 @@ impl Fixture {
             target: target.clone(),
             build_target: None,
         };
-        let mut environment = Environment::current();
-        environment.set("VMUX_BUILD_STORAGE_MIN_GIB", "0");
-        environment.set("VMUX_BUILD_STORAGE_WARN_GIB", "0");
-        environment.set("PATH", format!("{}:/usr/bin:/bin", bin.display()));
-        environment.set("TEST_ROOT", root.as_os_str());
+        let mut environment = Environment::default();
+        environment
+            .values
+            .insert(("VMUX_BUILD_STORAGE_MIN_GIB").into(), ("0").into());
+        environment
+            .values
+            .insert(("VMUX_BUILD_STORAGE_WARN_GIB").into(), ("0").into());
+        environment.values.insert(
+            ("PATH").into(),
+            (format!("{}:/usr/bin:/bin", bin.display())).into(),
+        );
+        environment
+            .values
+            .insert(("TEST_ROOT").into(), (root.as_os_str()).into());
         let storage = Storage::from(Policy::try_from(&environment).unwrap());
         let mut app = App::new();
         app.add_plugins((
@@ -117,12 +126,22 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted\nfixture 20971520
             .world_mut()
             .get_mut::<Settings>(self.operation)
             .unwrap();
-        settings.0.set("CARGO_BIN", self.root.join("bin/cargo"));
-        settings.0.set("RUSTUP_BIN", self.root.join("bin/rustup"));
         settings
             .0
-            .set("CARGO_BUILD_TARGET", "wasm32-unknown-unknown");
-        settings.0.set("RUSTFLAGS", "inherited flags");
+            .values
+            .insert(("CARGO_BIN").into(), (self.root.join("bin/cargo")).into());
+        settings
+            .0
+            .values
+            .insert(("RUSTUP_BIN").into(), (self.root.join("bin/rustup")).into());
+        settings.0.values.insert(
+            ("CARGO_BUILD_TARGET").into(),
+            ("wasm32-unknown-unknown").into(),
+        );
+        settings
+            .0
+            .values
+            .insert(("RUSTFLAGS").into(), ("inherited flags").into());
     }
 
     fn run(&mut self, work: super::Run) -> u8 {
@@ -211,13 +230,16 @@ fn compiler_preparation_and_tool_failures_prevent_later_steps() {
                 fs::create_dir(&outside).unwrap();
                 symlink(&outside, fixture.root.join(".vmux")).unwrap();
             }
-            "install" => fixture
-                .app
-                .world_mut()
-                .get_mut::<Settings>(fixture.operation)
-                .unwrap()
-                .0
-                .set("COMPILER_FAIL_INSTALL", "1"),
+            "install" => {
+                fixture
+                    .app
+                    .world_mut()
+                    .get_mut::<Settings>(fixture.operation)
+                    .unwrap()
+                    .0
+                    .values
+                    .insert("COMPILER_FAIL_INSTALL".into(), "1".into());
+            }
             _ => unreachable!(),
         }
         assert_ne!(
@@ -248,10 +270,22 @@ fn compiler_capacity_refusals_before_and_after_lock_release_all_loans() {
             .world_mut()
             .get_mut::<Settings>(fixture.operation)
             .unwrap();
-        settings.0.set("VMUX_BUILD_STORAGE_MIN_GIB", "1");
-        settings.0.set("VMUX_BUILD_STORAGE_WARN_GIB", "1");
-        settings.0.set("COMPILER_FREE_FIRST", before);
-        settings.0.set("COMPILER_FREE_SECOND", after);
+        settings
+            .0
+            .values
+            .insert(("VMUX_BUILD_STORAGE_MIN_GIB").into(), ("1").into());
+        settings
+            .0
+            .values
+            .insert(("VMUX_BUILD_STORAGE_WARN_GIB").into(), ("1").into());
+        settings
+            .0
+            .values
+            .insert(("COMPILER_FREE_FIRST").into(), (before).into());
+        settings
+            .0
+            .values
+            .insert(("COMPILER_FREE_SECOND").into(), (after).into());
         assert_ne!(
             fixture.run(super::Run {
                 fixtures: true,

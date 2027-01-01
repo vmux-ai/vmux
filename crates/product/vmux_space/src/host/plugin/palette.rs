@@ -11,7 +11,7 @@ use vmux_ecs::{DomainSet, PipelinePlugin, UiEvent};
 use vmux_manifest::command::{CommandBarDismiss, CommandBarOpenRequest, ResolvedLocale};
 use vmux_path::NavigationText;
 use vmux_profile::ActiveProfileQuery;
-use vmux_ui::i18n::{Locale, TranslationValue, translate, translate_with};
+use vmux_ui::i18n::{LocalizedText, TranslationValue, translate, translate_with};
 
 use super::{CommandBarSpaceOpenRequest, SpaceListRow, SpacePlugin};
 use crate::event::{SpaceAttachRequest, SpaceRow};
@@ -49,10 +49,10 @@ fn open_command_bar(
         .iter()
         .next()
         .map(|locale| locale.0.clone())
-        .unwrap_or_else(Locale::preferred);
+        .unwrap_or_default();
     open.write(CommandBarOpenRequest {
         picker: Some(CommandBarPicker::new(SpaceContribution::PICKER_ID)),
-        picker_placeholder: locale.translate("command-switch-space"),
+        picker_placeholder: String::from(LocalizedText(&locale, "command-switch-space")),
         picker_numbered: true,
         keep_open: true,
         ..Default::default()

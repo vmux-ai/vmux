@@ -32,9 +32,14 @@ fn main() {
         .run();
 }
 
-static NOTES_PAGE: Page = Page::pane("app://notes/", NotesPageView)
-    .titled("Notes")
-    .with_contract::<NotesUiState, AddNoteRequest>();
+static NOTES_PAGE: Page = Page {
+    url: "app://notes/",
+    component: NotesPageView,
+    title: "Notes",
+    permissions: vmux_page::ContractBinding::<NotesUiState, AddNoteRequest>::PERMISSIONS,
+    contract: vmux_page::ContractBinding::<NotesUiState, AddNoteRequest>::INSTALL,
+    ..Page::DEFAULT
+};
 
 struct NotesPlugin;
 
@@ -101,7 +106,7 @@ fn seed_notes(mut bootstrap: ResMut<NotesBootstrap>, mut commands: Commands) {
         AutoSavePolicy {
             debounce: Duration::from_millis(500),
             periodic: Some(Duration::from_secs(2)),
-            retry: BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(8)),
+            retry: BackoffPolicy::from((Duration::from_secs(1), Duration::from_secs(8))),
         },
         StorePath(bootstrap.store_path.clone()),
     ));

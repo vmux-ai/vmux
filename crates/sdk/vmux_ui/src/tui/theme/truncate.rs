@@ -1,11 +1,14 @@
-use super::Theme;
+use super::DisplayWidth;
 
-impl Theme {
-    pub fn truncate_ellipsis(text: &str, max_width: usize) -> String {
+#[derive(Clone, Copy, Debug)]
+pub struct TruncatedText<'a>(pub &'a str, pub usize);
+
+impl From<TruncatedText<'_>> for String {
+    fn from(TruncatedText(text, max_width): TruncatedText<'_>) -> Self {
         if max_width == 0 {
             return String::new();
         }
-        if Self::display_width(text) <= max_width {
+        if DisplayWidth::from(text).0 <= max_width {
             return text.to_owned();
         }
         let limit = max_width.saturating_sub(1);
@@ -31,7 +34,7 @@ impl Theme {
                 }
                 continue;
             }
-            let w = Self::char_width(ch);
+            let w = DisplayWidth::from(ch).0;
             if width + w > limit {
                 out.push('…');
                 if saw_ansi {

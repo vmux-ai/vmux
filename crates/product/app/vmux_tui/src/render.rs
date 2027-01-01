@@ -27,7 +27,7 @@ use crate::session::{
 use crate::terminal::TerminalDriver;
 use crate::theme::Theme;
 #[cfg(test)]
-use crate::theme::{BarPosition, ThemePreset};
+use crate::theme::{AnsiFgBg, BarPosition, ThemePreset};
 use crate::tty_session::{DegradedFrame, TtySessionProfile};
 #[cfg(test)]
 use crate::world::SplitAxis;
@@ -260,7 +260,7 @@ fn compose_base(
         .then(|| projection.terminal_palette())
         .flatten();
     let theme = palette.map_or_else(
-        || Theme::new(display.theme, display.color),
+        || Theme::from((display.theme, display.color)),
         |p| Theme::from((display.theme, p, display.color)),
     );
     let layout = FrameLayout {
@@ -585,10 +585,13 @@ mod tests {
             w: 20,
             h: 10,
         });
-        let theme = Theme::new(ThemePreset::Nord, true);
+        let theme = Theme::from((ThemePreset::Nord, true));
         let out = String::from(DividersCanvas(ws, &dividers, focused, &[], theme));
-        let p = theme.palette();
-        let expected_corner = format!("\x1b[10;20H{}", theme.fg_bg(p.primary, p.bg, "┌"));
+        let p = theme.palette;
+        let expected_corner = format!(
+            "\x1b[10;20H{}",
+            String::from(AnsiFgBg(theme, p.primary, p.bg, "┌"))
+        );
         assert!(out.contains(&expected_corner));
 
         let left_focused = Some(Rect {
@@ -598,7 +601,10 @@ mod tests {
             h: 20,
         });
         let left_out = String::from(DividersCanvas(ws, &dividers, left_focused, &[], theme));
-        let expected_straight = format!("\x1b[10;20H{}", theme.fg_bg(p.primary, p.bg, "│"));
+        let expected_straight = format!(
+            "\x1b[10;20H{}",
+            String::from(AnsiFgBg(theme, p.primary, p.bg, "│"))
+        );
         assert!(left_out.contains(&expected_straight));
 
         let dragged = [PaneDragTarget {
@@ -614,7 +620,10 @@ mod tests {
             next_grow: 1.0,
         }];
         let dragged_out = String::from(DividersCanvas(ws, &dividers, focused, &dragged, theme));
-        let expected_dragged = format!("\x1b[5;20H{}", theme.fg_bg(p.gold, p.bg, "│"));
+        let expected_dragged = format!(
+            "\x1b[5;20H{}",
+            String::from(AnsiFgBg(theme, p.gold, p.bg, "│"))
+        );
         assert!(dragged_out.contains(&expected_dragged));
     }
 
@@ -661,8 +670,8 @@ mod tests {
         assert_eq!(ws_wide.w, 60);
 
         let ui = LayoutUiState::default();
-        let theme = Theme::new(ThemePreset::Nord, true);
-        let p = theme.palette();
+        let theme = Theme::from((ThemePreset::Nord, true));
+        let p = theme.palette;
         let (frame, hits) = FrameCanvas {
             cols: 120,
             rows: 30,
@@ -675,7 +684,10 @@ mod tests {
             frame::FrameOverlays::default(),
         );
         assert_eq!(hits.sidebar_x_end, 32);
-        let expected_edge = format!("\x1b[1;32H{}", theme.fg_bg(p.gold, p.header, "│"));
+        let expected_edge = format!(
+            "\x1b[1;32H{}",
+            String::from(AnsiFgBg(theme, p.gold, p.header, "│"))
+        );
         assert!(frame.contains(&expected_edge));
     }
 

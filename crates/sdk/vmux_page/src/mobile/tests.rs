@@ -70,9 +70,14 @@ fn SharedCounterView() -> Element {
     }
 }
 
-static SHARED_COUNTER_PAGE: Page = Page::pane("app://counter/", SharedCounterView)
-    .titled("Counter")
-    .with_contract::<SharedCounterState, SharedCounterDelta>();
+static SHARED_COUNTER_PAGE: Page = Page {
+    url: "app://counter/",
+    component: SharedCounterView,
+    title: "Counter",
+    permissions: crate::ContractBinding::<SharedCounterState, SharedCounterDelta>::PERMISSIONS,
+    contract: crate::ContractBinding::<SharedCounterState, SharedCounterDelta>::INSTALL,
+    ..Page::DEFAULT
+};
 
 fn flush_dom(dom: &mut VirtualDom) {
     let mut cx = Context::from_waker(Waker::noop());

@@ -15,7 +15,7 @@ use vmux_api::command_bar::{
 use vmux_api::open_target::OpenTarget;
 use vmux_ecs::UiStateWrite;
 use vmux_ecs::time::Clock;
-use vmux_i18n::translate;
+use vmux_i18n::{LocalizedText, translate};
 use vmux_manifest::{CommandBarContribution, CommandBarQueryChanged};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -248,13 +248,15 @@ fn match_contributions(
             if !contribution.title_message_id.is_empty() {
                 row.title = locale.map_or_else(
                     || translate(&contribution.title_message_id),
-                    |locale| locale.0.translate(&contribution.title_message_id),
+                    |locale| String::from(LocalizedText(&locale.0, &contribution.title_message_id)),
                 );
             }
             if !contribution.subtitle_message_id.is_empty() {
                 row.subtitle = locale.map_or_else(
                     || translate(&contribution.subtitle_message_id),
-                    |locale| locale.0.translate(&contribution.subtitle_message_id),
+                    |locale| {
+                        String::from(LocalizedText(&locale.0, &contribution.subtitle_message_id))
+                    },
                 );
             }
             next.rows.push(row);

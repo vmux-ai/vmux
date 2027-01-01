@@ -227,7 +227,7 @@ fn adopt_team(
         }
         commands
             .entity(root_entity)
-            .insert(Deadline::<TeamPoll>::at(
+            .insert(Deadline::<TeamPoll>::from(
                 clock.deadline(TeamPollState::POLL_INTERVAL),
             ));
         match &receipt.0 {

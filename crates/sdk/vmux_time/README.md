@@ -28,7 +28,7 @@ fn main() {
 }
 
 fn schedule_refresh(mut commands: Commands, clock: Res<Clock>) {
-    commands.spawn(Deadline::<RefreshTimer>::after(&clock, Duration::from_secs(2)));
+    commands.spawn(Deadline::<RefreshTimer>::from((&*clock, Duration::from_secs(2))));
 }
 
 fn on_refresh(_trigger: On<DeadlineReached<RefreshTimer>>) {}

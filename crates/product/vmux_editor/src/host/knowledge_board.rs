@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, can_emit_to};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiPageReady};
 
 use bevy_app::prelude::*;
@@ -276,7 +276,7 @@ fn publish_board(
     mut commands: Commands,
 ) {
     for (entity, file, directory, mode) in &mut directories {
-        if !browsers.can_emit_to(&entity) {
+        if !can_emit_to(&browsers, &entity) {
             continue;
         }
         let dirty = mode

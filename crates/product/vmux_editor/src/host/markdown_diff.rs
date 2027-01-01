@@ -1,7 +1,7 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, can_emit_to};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -93,7 +93,7 @@ fn publish_diff(
     mut commands: Commands,
 ) {
     for (entity, file, edit, mut baseline) in &mut files {
-        if MarkdownParser::try_from(&file.path).is_err() || !browsers.can_emit_to(&entity) {
+        if MarkdownParser::try_from(&file.path).is_err() || !can_emit_to(&browsers, &entity) {
             continue;
         }
         let current = edit.core.buffer.rope.to_string();

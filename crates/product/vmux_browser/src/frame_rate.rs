@@ -257,10 +257,10 @@ fn request_layout_frame_burst(
     if let Some(clock) = clock.as_deref() {
         commands
             .entity(trigger.webview)
-            .insert(Deadline::<LayoutFrameRateDeadline>::after(
+            .insert(Deadline::<LayoutFrameRateDeadline>::from((
                 clock,
                 LayoutFrameRateState::INPUT_BURST,
-            ));
+            )));
     }
     if let Some(proxy) = proxy {
         let _ = proxy.send_event(WinitUserEvent::WakeUp);
@@ -383,7 +383,7 @@ fn sync_layout_cef(
                 if deadline.is_none_or(|current| current.at != due) {
                     commands
                         .entity(entity)
-                        .insert(Deadline::<LayoutFrameRateDeadline>::at(due));
+                        .insert(Deadline::<LayoutFrameRateDeadline>::from(due));
                 }
             }
         } else if deadline.is_some() {

@@ -15,12 +15,16 @@ use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 fn main() {
     let temp_dir = tempfile::tempdir().unwrap();
     let store_path = temp_dir.path().join("notes.txt");
-    let mut config = DesktopConfig::new("ECS Primitive: AutoSave Store")
-        .size(720, 520)
-        .page(&AUTOSAVE_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("ECS Primitive: AutoSave Store").into(),
+        width: 720,
+        height: 520,
+        startup_page: Some(&AUTOSAVE_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
     App::new()
         .insert_resource(StoreBootstrap {
@@ -36,13 +40,17 @@ fn main() {
         .run();
 }
 
-static AUTOSAVE_PAGE: Page = Page::pane("app://primitive-autosave/", AutoSaveView)
-    .titled("AutoSave Store")
-    .with_permissions(&[
+static AUTOSAVE_PAGE: Page = Page {
+    url: "app://primitive-autosave/",
+    component: AutoSaveView,
+    title: "AutoSave Store",
+    permissions: &[
         AutoSaveUiState::PERMISSION,
         AddNoteEvent::PERMISSION,
         BumpNoteEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 struct AutoSaveExamplePlugin;
 
@@ -139,7 +147,7 @@ fn seed_store(bootstrap: Res<StoreBootstrap>, mut commands: Commands) {
         AutoSavePolicy {
             debounce: Duration::from_millis(500),
             periodic: Some(Duration::from_secs(2)),
-            retry: BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(8)),
+            retry: BackoffPolicy::from((Duration::from_secs(1), Duration::from_secs(8))),
         },
     ));
     commands.spawn((Note, Title("Initial draft".into())));

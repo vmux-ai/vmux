@@ -10,12 +10,16 @@ use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     // Launch an interactive demo for remembering and checking ACP tool approval grants.
-    let mut config = DesktopConfig::new("Vmux ACP Tool Approvals")
-        .size(780, 460)
-        .page(&ACP_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("Vmux ACP Tool Approvals").into(),
+        width: 780,
+        height: 460,
+        startup_page: Some(&ACP_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
 
     App::new()
@@ -26,13 +30,17 @@ fn main() {
         .run();
 }
 
-static ACP_PAGE: Page = Page::pane("app://feature-acp/", AcpPageView)
-    .titled("ACP Approvals")
-    .with_permissions(&[
+static ACP_PAGE: Page = Page {
+    url: "app://feature-acp/",
+    component: AcpPageView,
+    title: "ACP Approvals",
+    permissions: &[
         AcpDemoUiState::PERMISSION,
         GrantToolEvent::PERMISSION,
         CheckToolEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 // Wires ApprovalPlugin with a seeded session and UI grant/check controls.
 struct AcpDemoPlugin;

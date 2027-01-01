@@ -79,7 +79,7 @@ fn dismiss(
         panel.dismissing = true;
         commands.entity(owner).insert((
             FadeStarted(clock.now()),
-            Deadline::<SplashFade>::after(&clock, Duration::from_millis(280)),
+            Deadline::<SplashFade>::from((&*clock, Duration::from_millis(280))),
         ));
     }
 }

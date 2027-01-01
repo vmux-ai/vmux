@@ -134,7 +134,7 @@ impl Plugin for ExtensionHostPlugin {
             )));
         }
         let policy = AutoSavePolicy {
-            retry: BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(60)),
+            retry: BackoffPolicy::from((Duration::from_secs(1), Duration::from_secs(60))),
             ..AutoSavePolicy::IMMEDIATE
         };
         world.entity_mut(root).insert((

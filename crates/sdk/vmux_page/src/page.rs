@@ -1,3 +1,4 @@
+use std::marker::PhantomData;
 use std::ptr;
 
 #[cfg(native_webview)]
@@ -28,73 +29,62 @@ pub struct Page {
 }
 
 impl Page {
-    pub fn preserves_dom_for(&self, next: &Self) -> bool {
-        ptr::eq(self, next)
-            || (self.document_url() == next.document_url()
-                && self.dom_group.is_some()
-                && self.dom_group == next.dom_group)
-    }
+    pub const DEFAULT: Self = Self {
+        url: "",
+        document_url: None,
+        title: "",
+        reports_title: true,
+        favicon: true,
+        component: dioxus_core::VNode::empty,
+        dom_group: None,
+        root_id: "main",
+        root_class: "flex min-h-0 min-w-0 flex-1 flex-col",
+        stylesheet: "./assets/index.css",
+        html_attributes: r#"lang="en" class="h-full""#,
+        body_class: "m-0 flex h-full min-h-0 flex-col overflow-hidden bg-background p-0 text-foreground antialiased",
+        transparent: false,
+        owns_subtree: false,
+        permissions: &[],
+        contract: None,
+    };
+}
 
-    pub const fn document_url(&self) -> &'static str {
-        match self.document_url {
-            Some(url) => url,
-            None => self.url,
-        }
-    }
+#[derive(Clone, Copy, Debug)]
+pub struct ContractBinding<S, E>(PhantomData<fn() -> (S, E)>);
 
-    pub const fn page_permissions(&self) -> vmux_api::UiEventPermissions {
-        vmux_api::UiEventPermissions {
-            url: self.url,
-            owns_subtree: self.owns_subtree,
-            permissions: self.permissions,
-        }
-    }
+impl<S: vmux_api::UiStateSet, E: vmux_api::UiEventSet> ContractBinding<S, E> {
+    pub const PERMISSIONS: &'static [&'static str] =
+        vmux_api::UiContractPermissions::<S, E>::PERMISSIONS;
+    #[cfg(feature = "host")]
+    pub const INSTALL: Option<fn(&mut bevy_app::App)> = Some(|app| {
+        app.add_plugins(vmux_ecs::UiPlugin::<S, E>::default());
+    });
+    #[cfg(not(feature = "host"))]
+    pub const INSTALL: Option<fn(&mut bevy_app::App)> = None;
+}
 
-    pub const fn owning_subtree(mut self) -> Self {
-        self.owns_subtree = true;
-        self
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DomPreserved(pub bool);
 
-    pub const fn pane(url: &'static str, component: crate::PageComponent) -> Self {
+impl From<(&Page, &Page)> for DomPreserved {
+    fn from((current, next): (&Page, &Page)) -> Self {
+        Self(
+            ptr::eq(current, next)
+                || (current.document_url.unwrap_or(current.url)
+                    == next.document_url.unwrap_or(next.url)
+                    && current.dom_group.is_some()
+                    && current.dom_group == next.dom_group),
+        )
+    }
+}
+
+impl From<&Page> for vmux_api::UiEventPermissions {
+    fn from(page: &Page) -> Self {
         Self {
-            url,
-            title: "",
-            reports_title: true,
-            favicon: true,
-            component,
-            dom_group: None,
-            root_id: "main",
-            root_class: "flex min-h-0 min-w-0 flex-1 flex-col",
-            stylesheet: "./assets/index.css",
-            html_attributes: r#"lang="en" class="h-full""#,
-            body_class: "m-0 flex h-full min-h-0 flex-col overflow-hidden bg-background p-0 text-foreground antialiased",
-            transparent: false,
-            owns_subtree: false,
-            permissions: &[],
-            contract: None,
-            document_url: None,
+            url: page.url,
+            owns_subtree: page.owns_subtree,
+            permissions: page.permissions,
         }
-    }
-
-    pub const fn titled(mut self, title: &'static str) -> Self {
-        self.title = title;
-        self
-    }
-
-    pub const fn with_permissions(mut self, permissions: &'static [&'static str]) -> Self {
-        self.permissions = permissions;
-        self
-    }
-
-    pub const fn with_contract<S: vmux_api::UiStateSet, E: vmux_api::UiEventSet>(mut self) -> Self {
-        self.permissions = vmux_api::UiContractPermissions::<S, E>::PERMISSIONS;
-        #[cfg(feature = "host")]
-        {
-            self.contract = Some(|app| {
-                app.add_plugins(vmux_ecs::UiPlugin::<S, E>::default());
-            });
-        }
-        self
     }
 }
 
@@ -117,10 +107,11 @@ impl From<PageShell<'_>> for Response<Vec<u8>> {
             crate::webview::Appearance::Light => "light",
             crate::webview::Appearance::Dark | crate::webview::Appearance::System => "dark",
         };
+        let document_url = page.document_url.unwrap_or(page.url);
         let favicon = if page.favicon {
             String::try_from(FaviconUrl(page.url))
                 .ok()
-                .or_else(|| String::try_from(FaviconUrl(page.document_url())).ok())
+                .or_else(|| String::try_from(FaviconUrl(document_url)).ok())
                 .map(|url| format!(r#"<link rel="icon" type="image/svg+xml" href="{url}"/>"#))
                 .unwrap_or_default()
         } else {
@@ -144,7 +135,7 @@ impl From<PageShell<'_>> for Response<Vec<u8>> {
         );
         let mut shell = crate::InterpreterShell::from((
             page.root_id,
-            PlatformDocumentUrl::from(page.document_url()).0,
+            PlatformDocumentUrl::from(document_url).0,
         ));
         shell.head = head;
         shell.html_attributes = html_attributes;
@@ -161,8 +152,11 @@ mod shell_tests {
 
     fn page() -> Page {
         Page {
+            url: "file://",
             document_url: Some("vmux://files/"),
-            ..Page::pane("file://", || unreachable!()).titled("Files")
+            title: "Files",
+            component: || unreachable!(),
+            ..Page::DEFAULT
         }
     }
 
@@ -192,7 +186,12 @@ mod shell_tests {
 
     #[test]
     fn the_page_registers_its_vmux_favicon() {
-        let page = Page::pane("vmux://history/", || unreachable!()).titled("History");
+        let page = Page {
+            url: "vmux://history/",
+            title: "History",
+            component: || unreachable!(),
+            ..Page::DEFAULT
+        };
         let html = String::from_utf8(
             Response::from(PageShell {
                 page: &page,
@@ -209,7 +208,12 @@ mod shell_tests {
 
     #[test]
     fn the_page_shell_paints_its_surface_before_the_component_mounts() {
-        let page = Page::pane("vmux://start/", || unreachable!()).titled("Start");
+        let page = Page {
+            url: "vmux://start/",
+            title: "Start",
+            component: || unreachable!(),
+            ..Page::DEFAULT
+        };
         let html = String::from_utf8(
             Response::from(PageShell {
                 page: &page,
@@ -229,7 +233,12 @@ mod shell_tests {
 
     #[test]
     fn the_page_shell_uses_the_resolved_light_surface_before_styles_load() {
-        let page = Page::pane("vmux://start/", || unreachable!()).titled("Start");
+        let page = Page {
+            url: "vmux://start/",
+            title: "Start",
+            component: || unreachable!(),
+            ..Page::DEFAULT
+        };
         let html = String::from_utf8(
             Response::from(PageShell {
                 page: &page,
@@ -246,7 +255,12 @@ mod shell_tests {
 
     #[test]
     fn the_page_shell_emits_csp_nonce_and_nosniff_headers() {
-        let page = Page::pane("vmux://start/", || unreachable!()).titled("Start");
+        let page = Page {
+            url: "vmux://start/",
+            title: "Start",
+            component: || unreachable!(),
+            ..Page::DEFAULT
+        };
         let response = Response::from(PageShell {
             page: &page,
             appearance: crate::Appearance::Dark,
@@ -286,36 +300,65 @@ mod tests {
 
     #[test]
     fn a_logical_route_change_preserves_the_matching_document_dom() {
-        let mut directory = Page::pane("vmux://knowledge/", first);
-        directory.document_url = Some("vmux://files/");
-        directory.dom_group = Some("editor");
-        let mut file = Page::pane("file://", second);
-        file.document_url = Some("vmux://files/");
-        file.dom_group = Some("editor");
+        let directory = Page {
+            url: "vmux://knowledge/",
+            document_url: Some("vmux://files/"),
+            component: first,
+            dom_group: Some("editor"),
+            ..Page::DEFAULT
+        };
+        let file = Page {
+            url: "file://",
+            document_url: Some("vmux://files/"),
+            component: second,
+            dom_group: Some("editor"),
+            ..Page::DEFAULT
+        };
 
-        assert!(directory.preserves_dom_for(&file));
+        assert!(DomPreserved::from((&directory, &file)).0);
     }
 
     #[test]
     fn a_route_owned_by_the_same_page_preserves_its_dom() {
-        let page = Page::pane("vmux://sessions/", first).owning_subtree();
+        let page = Page {
+            url: "vmux://sessions/",
+            component: first,
+            owns_subtree: true,
+            ..Page::DEFAULT
+        };
 
-        assert!(page.preserves_dom_for(&page));
+        assert!(DomPreserved::from((&page, &page)).0);
     }
 
     #[test]
     fn an_unshared_group_or_document_change_replaces_the_dom() {
-        let mut current = Page::pane("vmux://knowledge/", first);
-        current.dom_group = Some("editor");
-        let unshared = Page::pane("file://", first);
-        let mut other_group = Page::pane("file://", first);
-        other_group.dom_group = Some("other");
-        let mut document_changed = Page::pane("file://", first);
-        document_changed.document_url = Some("vmux://files/");
-        document_changed.dom_group = Some("editor");
+        let current = Page {
+            url: "vmux://knowledge/",
+            component: first,
+            dom_group: Some("editor"),
+            ..Page::DEFAULT
+        };
+        let unshared = Page {
+            url: "file://",
+            component: first,
+            ..Page::DEFAULT
+        };
+        let other_group = Page {
+            url: "file://",
+            component: first,
+            dom_group: Some("other"),
+            ..Page::DEFAULT
+        };
+        let document_changed = Page {
+            url: "file://",
+            document_url: Some("vmux://files/"),
+            component: first,
+            dom_group: Some("editor"),
+            ..Page::DEFAULT
+        };
 
-        assert!(!current.preserves_dom_for(&unshared));
-        assert!(!current.preserves_dom_for(&other_group));
-        assert!(!current.preserves_dom_for(&document_changed));
+        assert!(!DomPreserved::from((&current, &unshared)).0);
+        assert!(!DomPreserved::from((&current, &other_group)).0);
+        assert!(!DomPreserved::from((&current, &document_changed)).0);
     }
 }

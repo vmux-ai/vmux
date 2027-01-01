@@ -6,7 +6,7 @@ use vmux_capture::recording::{
     RecordingFinishRequest, RecordingPauseRequest, RecordingResumeRequest, RecordingStatus,
 };
 use vmux_command::{CommandDefinition, CommandMessageBinding, ReadCommandRequests, ResolvedLocale};
-use vmux_i18n::Locale;
+use vmux_i18n::LocalizedText;
 use vmux_window::tray::{TrayIconData, TrayIconUpdate, TrayItem, TrayItemUpdate, WindowTraySet};
 
 use crate::tray::{DefaultTrayIcon, LocalizedTrayItem};
@@ -110,12 +110,12 @@ fn contribute_items(locales: Query<&ResolvedLocale>, mut commands: Commands) {
         .iter()
         .next()
         .map(|resolved| resolved.0.clone())
-        .unwrap_or_else(Locale::preferred);
+        .unwrap_or_default();
     commands.spawn((
         Name::new("Tray item pause"),
         TrayItem {
             id: ITEM_PAUSE.into(),
-            label: locale.translate("tray-pause-recording"),
+            label: String::from(LocalizedText(&locale, "tray-pause-recording")),
             enabled: false,
             separator_before: true,
             order: 2,
@@ -134,7 +134,7 @@ fn contribute_items(locales: Query<&ResolvedLocale>, mut commands: Commands) {
         Name::new("Tray item resume"),
         TrayItem {
             id: ITEM_RESUME.into(),
-            label: locale.translate("tray-resume-recording"),
+            label: String::from(LocalizedText(&locale, "tray-resume-recording")),
             enabled: false,
             separator_before: false,
             order: 3,
@@ -153,7 +153,7 @@ fn contribute_items(locales: Query<&ResolvedLocale>, mut commands: Commands) {
         Name::new("Tray item finish"),
         TrayItem {
             id: ITEM_FINISH.into(),
-            label: locale.translate("tray-finish-recording"),
+            label: String::from(LocalizedText(&locale, "tray-finish-recording")),
             enabled: false,
             separator_before: false,
             order: 4,

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use crate::session::PaneDragTarget;
-use crate::theme::{Rgb, Theme};
+use crate::theme::{AnsiFgBg, Rgb, Theme};
 use crate::world::{Divider, Rect, SplitAxis};
 
 #[derive(Clone, Copy)]
@@ -104,7 +104,7 @@ impl From<DividersCanvas<'_>> for String {
                 }
             }
         }
-        let p = theme.palette();
+        let p = theme.palette;
         let muted = Rgb::from((p.bg, p.fg, 24, 100));
         for (&(x, y), &(mask, active, dragged)) in &cells {
             let up = y > ws.y
@@ -149,7 +149,11 @@ impl From<DividersCanvas<'_>> for String {
             } else {
                 muted
             };
-            let _ = write!(out, "\x1b[{y};{x}H{}", theme.fg_bg(color, p.bg, glyph));
+            let _ = write!(
+                out,
+                "\x1b[{y};{x}H{}",
+                String::from(AnsiFgBg(theme, color, p.bg, glyph))
+            );
         }
         out
     }

@@ -8,6 +8,7 @@ use source::Source;
 
 use crate::Result;
 use crate::ci::ci_scope::PolicyPath;
+use crate::environment::EnvVar;
 use crate::project_config::DxProjectConfig;
 
 mod condition;
@@ -22,9 +23,8 @@ impl TryFrom<(PathBuf, &[OsString])> for Changes {
 
     fn try_from((root, args): (PathBuf, &[OsString])) -> Result<Self> {
         let git = GitChanges::try_from(root)?;
-        let default_base = git
-            .env
-            .get("VMUX_CI_BASE")
+        let default_base = EnvVar::from((&git.env, "VMUX_CI_BASE"))
+            .0
             .and_then(OsStr::to_str)
             .filter(|base| !base.is_empty())
             .map(str::to_owned);

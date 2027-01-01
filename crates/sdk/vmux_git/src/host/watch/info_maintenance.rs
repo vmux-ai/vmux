@@ -182,7 +182,7 @@ impl Command for RepoInfoDeadlineUpdate {
             entity.remove::<Deadline<RepoInfoMaintenanceDeadline>>();
             return;
         }
-        entity.insert(Deadline::<RepoInfoMaintenanceDeadline>::at(self.next_gc));
+        entity.insert(Deadline::<RepoInfoMaintenanceDeadline>::from(self.next_gc));
     }
 }
 

@@ -366,10 +366,10 @@ fn activate(
         } else if let Some(clock) = clock.as_deref() {
             commands
                 .entity(entity)
-                .insert(Deadline::<ActivationRetry>::after(
+                .insert(Deadline::<ActivationRetry>::from((
                     clock,
                     Duration::from_millis(50),
-                ));
+                )));
         } else if let Some(proxy) = &proxy {
             let _ = proxy.send_event(WinitUserEvent::WakeUp);
         }

@@ -7,12 +7,16 @@ use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 // Solves FIFO reader/writer coordination on a shared resource key with automatic release
 // when the holder entity is despawned.
 fn main() {
-    let mut config = DesktopConfig::new("ECS Primitive: LeasePlugin")
-        .size(720, 500)
-        .page(&LEASE_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("ECS Primitive: LeasePlugin").into(),
+        width: 720,
+        height: 500,
+        startup_page: Some(&LEASE_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
     App::new()
         .add_plugins((
@@ -23,13 +27,17 @@ fn main() {
         .run();
 }
 
-static LEASE_PAGE: Page = Page::pane("app://primitive-lease/", LeaseView)
-    .titled("Leases")
-    .with_permissions(&[
+static LEASE_PAGE: Page = Page {
+    url: "app://primitive-lease/",
+    component: LeaseView,
+    title: "Leases",
+    permissions: &[
         LeaseUiState::PERMISSION,
         SpawnLeaseEvent::PERMISSION,
         ReleaseLeaseEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 struct LeaseExamplePlugin;
 

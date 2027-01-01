@@ -88,7 +88,52 @@ pub enum ServerOverride {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "WireServerSpec")]
 pub enum ServerSpec {
+    Stdio {
+        command: String,
+        args: Vec<String>,
+        env: BTreeMap<String, String>,
+        cwd: Option<String>,
+        enabled: bool,
+        agents: Vec<String>,
+        disclosure: Disclosure,
+    },
+    Http {
+        url: String,
+        headers: BTreeMap<String, String>,
+        header_env: BTreeMap<String, String>,
+        bearer_token_env_var: Option<String>,
+        auth: AuthSpec,
+        enabled: bool,
+        agents: Vec<String>,
+        disclosure: Disclosure,
+    },
+    Sse {
+        url: String,
+        headers: BTreeMap<String, String>,
+        header_env: BTreeMap<String, String>,
+        bearer_token_env_var: Option<String>,
+        auth: AuthSpec,
+        enabled: bool,
+        agents: Vec<String>,
+        disclosure: Disclosure,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(transparent)]
+struct DefaultTrue(bool);
+
+impl Default for DefaultTrue {
+    fn default() -> Self {
+        Self(true)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename = "ServerSpec")]
+enum WireServerSpec {
     Stdio {
         command: String,
         #[serde(default)]
@@ -97,8 +142,8 @@ pub enum ServerSpec {
         env: BTreeMap<String, String>,
         #[serde(default)]
         cwd: Option<String>,
-        #[serde(default = "ServerSpec::default_enabled")]
-        enabled: bool,
+        #[serde(default)]
+        enabled: DefaultTrue,
         #[serde(default)]
         agents: Vec<String>,
         #[serde(default)]
@@ -114,8 +159,8 @@ pub enum ServerSpec {
         bearer_token_env_var: Option<String>,
         #[serde(default)]
         auth: AuthSpec,
-        #[serde(default = "ServerSpec::default_enabled")]
-        enabled: bool,
+        #[serde(default)]
+        enabled: DefaultTrue,
         #[serde(default)]
         agents: Vec<String>,
         #[serde(default)]
@@ -131,8 +176,8 @@ pub enum ServerSpec {
         bearer_token_env_var: Option<String>,
         #[serde(default)]
         auth: AuthSpec,
-        #[serde(default = "ServerSpec::default_enabled")]
-        enabled: bool,
+        #[serde(default)]
+        enabled: DefaultTrue,
         #[serde(default)]
         agents: Vec<String>,
         #[serde(default)]
@@ -140,9 +185,65 @@ pub enum ServerSpec {
     },
 }
 
-impl ServerSpec {
-    fn default_enabled() -> bool {
-        true
+impl From<WireServerSpec> for ServerSpec {
+    fn from(wire: WireServerSpec) -> Self {
+        match wire {
+            WireServerSpec::Stdio {
+                command,
+                args,
+                env,
+                cwd,
+                enabled,
+                agents,
+                disclosure,
+            } => Self::Stdio {
+                command,
+                args,
+                env,
+                cwd,
+                enabled: enabled.0,
+                agents,
+                disclosure,
+            },
+            WireServerSpec::Http {
+                url,
+                headers,
+                header_env,
+                bearer_token_env_var,
+                auth,
+                enabled,
+                agents,
+                disclosure,
+            } => Self::Http {
+                url,
+                headers,
+                header_env,
+                bearer_token_env_var,
+                auth,
+                enabled: enabled.0,
+                agents,
+                disclosure,
+            },
+            WireServerSpec::Sse {
+                url,
+                headers,
+                header_env,
+                bearer_token_env_var,
+                auth,
+                enabled,
+                agents,
+                disclosure,
+            } => Self::Sse {
+                url,
+                headers,
+                header_env,
+                bearer_token_env_var,
+                auth,
+                enabled: enabled.0,
+                agents,
+                disclosure,
+            },
+        }
     }
 }
 

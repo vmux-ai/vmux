@@ -305,7 +305,7 @@ fn adopt_start_chat_poll(
                 } else {
                     commands
                         .entity(entity)
-                        .insert(Deadline::<StartChatPoll>::at(
+                        .insert(Deadline::<StartChatPoll>::from(
                             clock.deadline(StartChatOperation::POLL_INTERVAL),
                         ));
                 }
@@ -333,7 +333,7 @@ fn adopt_start_chat_poll(
                 } else {
                     commands
                         .entity(entity)
-                        .insert(Deadline::<StartChatPoll>::at(
+                        .insert(Deadline::<StartChatPoll>::from(
                             clock.deadline(StartChatOperation::POLL_INTERVAL),
                         ));
                 }

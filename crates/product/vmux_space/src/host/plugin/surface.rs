@@ -5,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, can_emit_to};
 use vmux_contract::layout::projection::{SpaceFormProjection, SpacesProjection};
 use vmux_contract::layout::space::{FocusedSpace, Space, SpaceHierarchy, SpaceId};
 use vmux_contract::layout::surface::LayoutCef;
@@ -345,7 +345,7 @@ fn broadcast_spaces_to_views(
         let can_emit = surface_ready
             || browsers
                 .as_ref()
-                .is_some_and(|browsers| browsers.can_emit_to(&entity));
+                .is_some_and(|browsers| can_emit_to(browsers, &entity));
         if !can_emit {
             continue;
         }

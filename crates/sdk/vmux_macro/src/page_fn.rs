@@ -16,19 +16,9 @@ pub(crate) fn expand(
     let ident = &func.sig.ident;
     let vis = &func.vis;
     let url = &args.url;
-    let mut page_expr = quote!(#page_path::Page::pane(#url, #ident));
-    if let Some(title) = &args.title {
-        page_expr = quote!(#page_expr.titled(#title));
-    }
-    if args.subtree {
-        page_expr = quote!(#page_expr.owning_subtree());
-    }
-    if args.no_favicon {
-        page_expr = quote!(#page_path::Page {
-            favicon: false,
-            ..#page_expr
-        });
-    }
+    let title_field = args.title.as_ref().map(|title| quote!(title: #title,));
+    let subtree_field = args.subtree.then(|| quote!(owns_subtree: true,));
+    let favicon_field = args.no_favicon.then(|| quote!(favicon: false,));
     let mut perms: Vec<TokenStream> = Vec::new();
     for state in &args.states {
         perms.push(quote!(<#state as #api_path::BinEvent>::PERMISSION));
@@ -39,9 +29,16 @@ pub(crate) fn expand(
     for perm in &args.permissions {
         perms.push(quote!(#perm));
     }
-    if !perms.is_empty() {
-        page_expr = quote!(#page_expr.with_permissions(&[#(#perms),*]));
-    }
+    let permissions_field = (!perms.is_empty()).then(|| quote!(permissions: &[#(#perms),*],));
+    let page_expr = quote!(#page_path::Page {
+        url: #url,
+        component: #ident,
+        #title_field
+        #subtree_field
+        #favicon_field
+        #permissions_field
+        ..#page_path::Page::DEFAULT
+    });
     Ok(quote! {
         #[allow(non_snake_case)]
         #func
@@ -159,9 +156,11 @@ mod tests {
         assert!(expanded.contains("pub enum TodoPageView"));
         assert!(expanded.contains("impl TodoPageView"));
         assert!(expanded.contains("pub const PAGE : & 'static :: vmux_page :: Page"));
-        assert!(expanded.contains("Page :: pane (\"app://todo/\" , TodoPageView)"));
-        assert!(expanded.contains("titled (\"Todo\")"));
-        assert!(expanded.contains("owning_subtree ()"));
+        assert!(expanded.contains("url : \"app://todo/\""));
+        assert!(expanded.contains("component : TodoPageView"));
+        assert!(expanded.contains("title : \"Todo\""));
+        assert!(expanded.contains("owns_subtree : true"));
+        assert!(expanded.contains(".. :: vmux_page :: Page :: DEFAULT"));
         assert!(expanded.contains("TodoUiState as :: vmux_api :: BinEvent"));
         assert!(expanded.contains("AddTodo as :: vmux_api :: BinEvent"));
     }

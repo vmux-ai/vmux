@@ -394,7 +394,7 @@ fn a_late_native_start_after_timeout_drains_without_publication() {
         .app
         .world_mut()
         .entity_mut(entity)
-        .insert(Deadline::<CaptureTimeout>::at(
+        .insert(Deadline::<CaptureTimeout>::from(
             Instant::now() - Duration::from_secs(1),
         ));
     fixture.app.update();
@@ -580,7 +580,7 @@ fn pause_keeps_the_deadline_and_expiry_finishes_the_current_attempt() {
         .app
         .world_mut()
         .entity_mut(entity)
-        .insert(Deadline::<CaptureTimeout>::at(
+        .insert(Deadline::<CaptureTimeout>::from(
             Instant::now() - Duration::from_secs(1),
         ));
     fixture.app.update();

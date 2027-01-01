@@ -170,7 +170,7 @@ fn push(
             Some((at, ttl_ms)) => {
                 commands.entity(entity).try_insert((
                     ToastExpiresAt { expires_at_ms: at },
-                    Deadline::<ToastExpiry>::after(&clock, Duration::from_millis(ttl_ms)),
+                    Deadline::<ToastExpiry>::from((&*clock, Duration::from_millis(ttl_ms))),
                 ));
             }
             None => {
@@ -185,7 +185,7 @@ fn push(
         if let Some((at, ttl_ms)) = ttl_info {
             commands.entity(entity).try_insert((
                 ToastExpiresAt { expires_at_ms: at },
-                Deadline::<ToastExpiry>::after(&clock, Duration::from_millis(ttl_ms)),
+                Deadline::<ToastExpiry>::from((&*clock, Duration::from_millis(ttl_ms))),
             ));
         }
     }
@@ -232,7 +232,7 @@ fn resume(
                 ToastExpiresAt {
                     expires_at_ms: now.saturating_add(remaining),
                 },
-                Deadline::<ToastExpiry>::after(&clock, Duration::from_millis(remaining as u64)),
+                Deadline::<ToastExpiry>::from((&*clock, Duration::from_millis(remaining as u64))),
             ));
         }
     }

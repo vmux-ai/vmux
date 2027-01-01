@@ -18,7 +18,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::ffi::c_void;
 use vmux_contract::{Bookmark, Folder, OpenPolicy, OpenRequest, Pin};
 use vmux_ecs::{Active, Collapsed, PageMetadata, Uuid};
-use vmux_i18n::Locale;
+use vmux_i18n::{CurrentLocale, Locale};
 use vmux_manifest::command::{ResolvedMenuItem, ResolvedMenuItemKind};
 use vmux_window::menu::{ContextMenu, Entry, Separator};
 
@@ -195,8 +195,8 @@ fn show(
     let locale = appearances
         .iter()
         .next()
-        .map(|appearance| Locale::requested(Some(&appearance.locale)))
-        .unwrap_or_else(Locale::current);
+        .map(|appearance| Locale::from(Some(&appearance.locale)))
+        .unwrap_or_else(|| Locale::from(CurrentLocale));
     let mut folders = Vec::new();
     for (entity, uuid, name, _, _, _, folder, _, parent) in &entries {
         if folder {

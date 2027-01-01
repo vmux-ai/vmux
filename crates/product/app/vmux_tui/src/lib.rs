@@ -1,5 +1,9 @@
 pub use storage::theme::ThemeStore;
-pub use vmux_ui::tui::theme::{BarPosition, Palette, Rgb, Theme, ThemePreset};
+pub use vmux_ui::tui::theme::{
+    AnsiBold, AnsiFgBg, AnsiFgBgBold, AnsiMuted, AnsiPrimary, AnsiText, BarPosition, DisplayWidth,
+    FittedTitle, HeaderRow, Palette, Rgb, ShortTitle, SidebarEdge, SpaceHeaderRow, SurfaceRow,
+    Theme, ThemeList, ThemePreset, TruncatedText,
+};
 
 #[cfg(feature = "runtime")]
 pub use cli::TuiPlugin;
@@ -29,15 +33,19 @@ pub use window_host::{TuiWindowHost, TuiWindowHostMut};
 pub(crate) mod theme {
     #[cfg(feature = "framework")]
     pub use crate::storage::theme::ThemeStore;
-    #[cfg(feature = "runtime")]
-    pub use vmux_ui::tui::theme::BarPosition;
+    pub use vmux_ui::tui::theme::DisplayWidth;
     #[cfg(any(feature = "runtime", test))]
     pub use vmux_ui::tui::theme::Palette;
     pub use vmux_ui::tui::theme::Rgb;
+    #[cfg(feature = "runtime")]
+    pub use vmux_ui::tui::theme::{
+        AnsiBold, AnsiMuted, AnsiPrimary, AnsiText, BarPosition, FittedTitle, ShortTitle,
+        SidebarEdge, SpaceHeaderRow, SurfaceRow, ThemeList,
+    };
     #[cfg(any(feature = "framework", test))]
-    pub use vmux_ui::tui::theme::Theme;
-    #[cfg(any(feature = "framework", test))]
-    pub use vmux_ui::tui::theme::ThemePreset;
+    pub use vmux_ui::tui::theme::{
+        AnsiFgBg, AnsiFgBgBold, HeaderRow, Theme, ThemePreset, TruncatedText,
+    };
 }
 
 #[cfg(feature = "framework")]

@@ -13,12 +13,16 @@ fn main() {
     let paths = Paths::at(Profile::named("demo"), temp.path().to_path_buf());
     let config_path = paths.settings().display().to_string();
 
-    let mut config = DesktopConfig::new("Vmux Settings Studio")
-        .size(800, 560)
-        .page(&SETTINGS_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("Vmux Settings Studio").into(),
+        width: 800,
+        height: 560,
+        startup_page: Some(&SETTINGS_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
 
     App::new()
@@ -34,14 +38,18 @@ fn main() {
         .run();
 }
 
-static SETTINGS_PAGE: Page = Page::pane("app://feature-setting/", SettingsPageView)
-    .titled("Settings")
-    .with_permissions(&[
+static SETTINGS_PAGE: Page = Page {
+    url: "app://feature-setting/",
+    component: SettingsPageView,
+    title: "Settings",
+    permissions: &[
         SettingsDemoUiState::PERMISSION,
         SetColorSchemeEvent::PERMISSION,
         SetSearchEngineEvent::PERMISSION,
         AdjustRadiusEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 // Composes SettingsRuntimePlugin with UI mutations and live sparse RON previewing.
 struct SettingsDemoPlugin;

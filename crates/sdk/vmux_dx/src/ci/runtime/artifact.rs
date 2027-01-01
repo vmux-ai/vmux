@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 use super::io::fs::CapturedSources;
 use super::{Context, EnvText, Stage};
 use crate::Settings;
+use crate::environment::EnvVar;
 
 mod digest;
 mod store;
@@ -120,12 +121,15 @@ impl TryFrom<(&Settings, &str, &[u8])> for Identity {
             os,
             arch,
             features: "dx,ci-syntax".into(),
-            compile: if settings.0.get("VMUX_CI_FAST_RUST") == Some(OsStr::new("1")) {
+            compile: if EnvVar::from((&settings.0, "VMUX_CI_FAST_RUST")).0 == Some(OsStr::new("1"))
+            {
                 "opt1-cgu16".into()
             } else {
                 "default".into()
             },
-            build_identity: if settings.0.get("VMUX_CI_VALIDATION") == Some(OsStr::new("1")) {
+            build_identity: if EnvVar::from((&settings.0, "VMUX_CI_VALIDATION")).0
+                == Some(OsStr::new("1"))
+            {
                 "validation".into()
             } else {
                 "product".into()
@@ -377,10 +381,12 @@ impl
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsStr;
     use std::fs;
     use std::os::unix::fs::symlink;
 
     use crate::ci::runtime::tests::Fixture;
+    use crate::environment::EnvVar;
 
     #[test]
     fn cli_identity_waits_for_compiler_toolchain_installation_before_cargo_probes() {
@@ -389,18 +395,24 @@ mod tests {
         let compiler = fixture.execute("rustc", &["-vV"]).stdout;
         fixture.write("compiler-version", compiler);
         let root = fixture.root().to_path_buf();
-        fixture.environment.set("VMUX_TEST_ROOT", root.as_os_str());
+        fixture
+            .environment
+            .values
+            .insert(("VMUX_TEST_ROOT").into(), (root.as_os_str()).into());
         for (name, variable) in [("rustc", "VMUX_TEST_RUSTC"), ("cargo", "VMUX_TEST_CARGO")] {
             let output = fixture.execute("rustup", &["which", name]);
             let path = String::from_utf8(output.stdout).unwrap();
-            fixture.environment.set(variable, path.trim());
+            fixture
+                .environment
+                .values
+                .insert((variable).into(), (path.trim()).into());
         }
         fixture.mock_tool("rustc", "#!/bin/sh\nif [ \"$1\" = '-vV' ]; then\n  sleep 0.2\n  touch \"$VMUX_TEST_ROOT/compiler-ready\"\n  cat \"$VMUX_TEST_ROOT/compiler-version\"\nelse\n  exec \"$VMUX_TEST_RUSTC\" \"$@\"\nfi\n");
         fixture.mock_tool("cargo", "#!/bin/sh\nif [ ! -f \"$VMUX_TEST_ROOT/compiler-ready\" ]; then\n  echo 'Cargo started before compiler toolchain installation completed' >&2\n  exit 1\nfi\nexec \"$VMUX_TEST_CARGO\" \"$@\"\n");
         fixture.mock_tool("compiler-wrapper", "#!/bin/sh\ncd /\nexec \"$@\"\n");
-        fixture.environment.set(
-            "RUSTC_WRAPPER",
-            fixture.root().join("bin/compiler-wrapper").as_os_str(),
+        fixture.environment.values.insert(
+            ("RUSTC_WRAPPER").into(),
+            (fixture.root().join("bin/compiler-wrapper").as_os_str()).into(),
         );
         fixture
             .run("cli-key", &[])
@@ -425,15 +437,24 @@ mod tests {
             ("VMUX_CI_FAST_RUST", "0"),
             ("VMUX_CI_VALIDATION", "0"),
         ] {
-            let original = fixture.environment.get(key).unwrap().to_owned();
-            fixture.environment.set(key, value);
+            let original = EnvVar::from((&fixture.environment, key))
+                .0
+                .unwrap()
+                .to_owned();
+            fixture
+                .environment
+                .values
+                .insert((key).into(), (value).into());
             assert!(
                 fixture
                     .run("artifact-install", &["artifact"])
                     .unwrap_err()
                     .contains("provenance")
             );
-            fixture.environment.set(key, original);
+            fixture
+                .environment
+                .values
+                .insert((key).into(), (original).into());
         }
         fixture.write("artifact/vmux", "tampered");
         assert!(
@@ -492,12 +513,18 @@ mod tests {
             first,
             Fixture::outputs(&fixture.run("cli-key", &[]).unwrap())["key"]
         );
-        fixture.environment.set("VMUX_UPDATE_PUBLIC_KEY", "new key");
+        fixture
+            .environment
+            .values
+            .insert(("VMUX_UPDATE_PUBLIC_KEY").into(), ("new key").into());
         assert_ne!(
             first,
             Fixture::outputs(&fixture.run("cli-key", &[]).unwrap())["key"]
         );
-        fixture.environment.remove("VMUX_UPDATE_PUBLIC_KEY");
+        fixture
+            .environment
+            .values
+            .remove(OsStr::new("VMUX_UPDATE_PUBLIC_KEY"));
         fixture.write(
             "crates/product/app/vmux_cli/src/main.rs",
             "fn main() { println!(\"changed\"); }",

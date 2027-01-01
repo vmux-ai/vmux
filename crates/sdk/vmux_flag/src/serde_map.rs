@@ -2,18 +2,21 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::de::{Error, MapAccess, Visitor};
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-pub struct UniqueMap<K, V>(BTreeMap<K, V>);
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UniqueMap<K, V>(pub BTreeMap<K, V>);
 
-impl<K, V> UniqueMap<K, V> {
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<BTreeMap<K, V>, D::Error>
+impl<K, V> Serialize for UniqueMap<K, V>
+where
+    K: Serialize + Ord,
+    V: Serialize,
+{
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
-        D: Deserializer<'de>,
-        K: Deserialize<'de> + Ord,
-        V: Deserialize<'de>,
+        S: Serializer,
     {
-        <Self as Deserialize<'de>>::deserialize(deserializer).map(|value| value.0)
+        self.0.serialize(serializer)
     }
 }
 

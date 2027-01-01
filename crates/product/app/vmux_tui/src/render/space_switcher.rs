@@ -3,7 +3,10 @@ use std::fmt::Write as _;
 use vmux_shell::state::LayoutUiState;
 
 use crate::session::{SpacePickerModal, SpacePickerMode};
-use crate::theme::Theme;
+use crate::theme::{
+    AnsiBold, AnsiFgBg, AnsiFgBgBold, AnsiMuted, AnsiPrimary, AnsiText, DisplayWidth, HeaderRow,
+    SurfaceRow, Theme, TruncatedText,
+};
 use crate::world::Rect;
 
 use super::SanitizedTerminalText;
@@ -37,76 +40,73 @@ impl From<SpaceSwitcherCanvas<'_>> for () {
         let bx = ws.x + ws.w.saturating_sub(box_w) / 2;
         let by = ws.y + ws.h.saturating_sub(box_h) / 2;
         let inner = usize::from(box_w.saturating_sub(2));
-        let p = theme.palette();
-        let title = Theme::truncate_ellipsis(" Spaces ", inner.saturating_sub(1));
-        let fill = inner.saturating_sub(1 + Theme::display_width(&title));
+        let p = theme.palette;
+        let bdr = |s: &str| String::from(AnsiFgBg(theme, p.primary, p.header, s));
+        let hdr = |s: &str| String::from(HeaderRow(theme, s, inner));
+        let pri = |s: &str| String::from(AnsiPrimary(theme, s));
+        let muted = |s: &str| String::from(AnsiMuted(theme, s));
+        let title = String::from(TruncatedText(" Spaces ", inner.saturating_sub(1)));
+        let fill = inner.saturating_sub(1 + DisplayWidth::from(&title).0);
+        let top_right = format!("{}╮", "─".repeat(fill));
         let _ = write!(
             out,
             "\x1b[{by};{bx}H{}{}{}",
-            theme.fg_bg(p.primary, p.header, "╭─"),
-            theme.fg_bg_bold(p.fg, p.header, &title),
-            theme.fg_bg(p.primary, p.header, &format!("{}╮", "─".repeat(fill)))
+            bdr("╭─"),
+            String::from(AnsiFgBgBold(theme, p.fg, p.header, &title)),
+            bdr(&top_right)
         );
         let max_items = usize::from(box_h.saturating_sub(4)).max(1);
         let start = selected.saturating_sub(max_items / 2);
         let footer_line = match &picker.mode {
             SpacePickerMode::Browse => {
-                theme.muted(" ↑↓ move · ↵ switch · n new · r rename · x del · esc")
+                muted(" ↑↓ move · ↵ switch · n new · r rename · x del · esc")
             }
             SpacePickerMode::Create { draft } => {
                 let clean = String::from(SanitizedTerminalText(draft));
-                format!(" {} {clean}█", theme.primary("New space:"))
+                format!(" {} {clean}█", pri("New space:"))
             }
             SpacePickerMode::Rename { draft, .. } => {
                 let clean = String::from(SanitizedTerminalText(draft));
-                format!(" {} {clean}█", theme.primary("Rename:"))
+                format!(" {} {clean}█", pri("Rename:"))
             }
         };
+        let edge = bdr("│");
         for row_idx in 0..box_h.saturating_sub(2) {
             let y = by + 1 + row_idx;
             let content = if row_idx == box_h.saturating_sub(3) {
-                theme.header_row(&footer_line, inner)
+                hdr(&footer_line)
             } else if let Some(space) = spaces.get(start + usize::from(row_idx)) {
                 let is_sel = start + usize::from(row_idx) == selected;
                 let dot = if space.is_active {
-                    theme.primary("●")
+                    pri("●")
                 } else {
-                    theme.muted("○")
+                    muted("○")
                 };
-                let cursor = if is_sel {
-                    theme.primary("›")
-                } else {
-                    " ".into()
-                };
+                let cursor = if is_sel { pri("›") } else { " ".into() };
                 let clean_name = String::from(SanitizedTerminalText(&space.name));
                 let clean_dir = String::from(SanitizedTerminalText(&space.startup_dir));
                 let label = if is_sel {
-                    theme.bold(&clean_name)
+                    String::from(AnsiBold(theme, &clean_name))
                 } else {
-                    theme.text(&clean_name)
+                    String::from(AnsiText(theme, &clean_name))
                 };
-                let raw = format!(" {cursor} {dot} {label}  {}", theme.muted(&clean_dir));
+                let raw = format!(" {cursor} {dot} {label}  {}", muted(&clean_dir));
                 if is_sel {
-                    theme.surface_row(&raw, inner)
+                    String::from(SurfaceRow(theme, &raw, inner))
                 } else {
-                    theme.header_row(&raw, inner)
+                    hdr(&raw)
                 }
             } else {
-                theme.header_row("", inner)
+                hdr("")
             };
             let right_x = bx + box_w.saturating_sub(1);
             let _ = write!(
                 out,
-                "\x1b[{y};{bx}H{}{content}\x1b[{y};{right_x}H{}",
-                theme.fg_bg(p.primary, p.header, "│"),
-                theme.fg_bg(p.primary, p.header, "│")
+                "\x1b[{y};{bx}H{edge}{content}\x1b[{y};{right_x}H{edge}"
             );
         }
         let bottom_y = by + box_h.saturating_sub(1);
-        let _ = write!(
-            out,
-            "\x1b[{bottom_y};{bx}H{}",
-            theme.fg_bg(p.primary, p.header, &format!("╰{}╯", "─".repeat(inner)))
-        );
+        let bottom = format!("╰{}╯", "─".repeat(inner));
+        let _ = write!(out, "\x1b[{bottom_y};{bx}H{}", bdr(&bottom));
     }
 }

@@ -8,12 +8,16 @@ use vmux_sdk::window::tray::{
 };
 
 fn main() {
-    let mut config = DesktopConfig::new("SDK Primitive: TrayPlugin")
-        .size(640, 440)
-        .page(&TRAY_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("SDK Primitive: TrayPlugin").into(),
+        width: 640,
+        height: 440,
+        startup_page: Some(&TRAY_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
     let icon = TrayIconData::from_rgba([244, 244, 245, 255].repeat(16 * 16), 16, 16);
     App::new()
@@ -25,13 +29,17 @@ fn main() {
         .run();
 }
 
-static TRAY_PAGE: Page = Page::pane("app://primitive-tray/", TrayView)
-    .titled("System Tray")
-    .with_permissions(&[
+static TRAY_PAGE: Page = Page {
+    url: "app://primitive-tray/",
+    component: TrayView,
+    title: "System Tray",
+    permissions: &[
         TrayDemoUiState::PERMISSION,
         ToggleEnabledEvent::PERMISSION,
         RenameLabelEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 struct TrayExamplePlugin;
 

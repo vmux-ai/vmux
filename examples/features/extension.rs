@@ -11,12 +11,16 @@ use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     // Launch a browser-extension catalog demo powered by ExtensionPlugin.
-    let mut config = DesktopConfig::new("Vmux Extensions")
-        .size(720, 440)
-        .page(&EXTENSIONS_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("Vmux Extensions").into(),
+        width: 720,
+        height: 440,
+        startup_page: Some(&EXTENSIONS_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
 
     App::new()
@@ -28,13 +32,17 @@ fn main() {
         .run();
 }
 
-static EXTENSIONS_PAGE: Page = Page::pane("app://feature-extension/", ExtensionsPageView)
-    .titled("Extensions")
-    .with_permissions(&[
+static EXTENSIONS_PAGE: Page = Page {
+    url: "app://feature-extension/",
+    component: ExtensionsPageView,
+    title: "Extensions",
+    permissions: &[
         ExtensionsUiState::PERMISSION,
         ToggleExtensionEvent::PERMISSION,
         PinExtensionEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 // Seeds an in-memory extension index and handles toggle/pin operations from the UI.
 struct ExtensionDemoPlugin;

@@ -1,12 +1,13 @@
 use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
-use std::process::Output;
+use std::process::{Command, Output};
 use std::result;
 
 use super::super::Native;
 use super::super::cef::CefManifest;
 use crate::Result;
+use crate::environment::{CommandSpec, EnvVar};
 use crate::execution::Execution;
 use crate::platform::Host;
 use crate::project_config::{DxProjectConfig, ProjectConfigKind};
@@ -40,20 +41,26 @@ impl TryFrom<&Doctor> for Vec<(String, result::Result<String, String>)> {
         }
         let mut results = Self::new();
         for (key, name) in &tools {
-            let binary = doctor
-                .0
-                .environment
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .get(key)
-                .map(OsStr::to_os_string)
-                .unwrap_or_else(|| OsString::from(name));
-            let mut command = doctor
-                .0
-                .environment
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .command(&binary, &doctor.0.checkout.root);
+            let binary = EnvVar::from((
+                &*(doctor
+                    .0
+                    .environment
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())),
+                key.as_str(),
+            ))
+            .0
+            .map(OsStr::to_os_string)
+            .unwrap_or_else(|| OsString::from(name));
+            let mut command = Command::from(CommandSpec(
+                &*(doctor
+                    .0
+                    .environment
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())),
+                &binary,
+                &doctor.0.checkout.root,
+            ));
             command.arg("--version");
             let status = match Output::try_from(Execution::from((command, false))) {
                 Ok(output) if output.status.success() => {

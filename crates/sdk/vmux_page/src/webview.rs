@@ -204,7 +204,7 @@ impl From<&'static Page> for PageRouteState {
     fn from(page: &'static Page) -> Self {
         Self {
             url: page.url,
-            document_url: page.document_url(),
+            document_url: page.document_url.unwrap_or(page.url),
             dom_group: page.dom_group,
             transparent: page.transparent,
         }
@@ -317,8 +317,9 @@ impl
         ),
     ) -> Self {
         let previous = view.mirror.page.get();
-        let document_changed = previous.document_url() != page.document_url();
-        let remounted = !previous.preserves_dom_for(page);
+        let document_changed =
+            previous.document_url.unwrap_or(previous.url) != page.document_url.unwrap_or(page.url);
+        let remounted = !crate::DomPreserved::from((previous, page)).0;
         *route = PageRouteState::from(page);
         view.mirror.page.set(page);
         if remounted {
@@ -330,7 +331,7 @@ impl
             handler(url);
         }
         if document_changed {
-            let target = PlatformDocumentUrl::from(page.document_url()).0;
+            let target = PlatformDocumentUrl::from(page.document_url.unwrap_or(page.url)).0;
             if let Err(error) = view.raw.load_url(&target) {
                 error!("vmux_page: navigation failed for {}: {error}", page.url);
             }

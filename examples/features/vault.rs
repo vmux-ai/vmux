@@ -15,12 +15,16 @@ fn main() {
     let sample = storage.root().join("settings.ron");
     let managed_check = format!("settings.ron -> managed={}", storage.manages(&sample));
 
-    let mut config = DesktopConfig::new("Vmux Vault Studio")
-        .size(760, 480)
-        .page(&VAULT_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("Vmux Vault Studio").into(),
+        width: 760,
+        height: 480,
+        startup_page: Some(&VAULT_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
 
     App::new()
@@ -38,13 +42,17 @@ fn main() {
         .run();
 }
 
-static VAULT_PAGE: Page = Page::pane("app://feature-vault/", VaultPageView)
-    .titled("Vault")
-    .with_permissions(&[
+static VAULT_PAGE: Page = Page {
+    url: "app://feature-vault/",
+    component: VaultPageView,
+    title: "Vault",
+    permissions: &[
         VaultDemoUiState::PERMISSION,
         GenerateRecoveryEvent::PERMISSION,
         CheckPathEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 // Handles recovery-key generation and managed-path queries for the Vault UI.
 struct VaultDemoPlugin;

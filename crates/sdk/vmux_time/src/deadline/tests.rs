@@ -61,11 +61,11 @@ fn fake_clock_fires_deadlines_and_coalesces_earliest() {
 
     let late = app
         .world_mut()
-        .spawn(Deadline::<Beta>::after(&clock, Duration::from_secs(10)))
+        .spawn(Deadline::<Beta>::from((&clock, Duration::from_secs(10))))
         .id();
     let early = app
         .world_mut()
-        .spawn(Deadline::<Alpha>::after(&clock, Duration::from_secs(3)))
+        .spawn(Deadline::<Alpha>::from((&clock, Duration::from_secs(3))))
         .id();
 
     let scheduler = deadline_scheduler(&app);
@@ -106,11 +106,11 @@ fn despawn_and_remove_cancel_pending_deadlines() {
 
     let despawned = app
         .world_mut()
-        .spawn(Deadline::<Alpha>::after(&clock, Duration::from_secs(5)))
+        .spawn(Deadline::<Alpha>::from((&clock, Duration::from_secs(5))))
         .id();
     let removed = app
         .world_mut()
-        .spawn(Deadline::<Alpha>::after(&clock, Duration::from_secs(5)))
+        .spawn(Deadline::<Alpha>::from((&clock, Duration::from_secs(5))))
         .id();
 
     assert_eq!(usize::from(&deadline_scheduler(&app).0), 2);
@@ -136,7 +136,7 @@ fn debounce_resets_on_reinsert_and_in_place_reset() {
 
     let entity = app
         .world_mut()
-        .spawn(Debounce::<Alpha>::new(Duration::from_millis(500)))
+        .spawn(Debounce::<Alpha>::from(Duration::from_millis(500)))
         .id();
     app.update();
 
@@ -152,7 +152,7 @@ fn debounce_resets_on_reinsert_and_in_place_reset() {
 
     app.world_mut()
         .entity_mut(entity)
-        .insert(Debounce::<Alpha>::new(Duration::from_millis(500)));
+        .insert(Debounce::<Alpha>::from(Duration::from_millis(500)));
     clock.advance(Duration::from_millis(400));
     app.update();
     assert!(app.world().resource::<Hits>().0.is_empty());
@@ -173,7 +173,7 @@ fn debounce_with_max_wait_caps_due_at_ceiling() {
         .add_plugins((TimePlugin, DeadlinePlugin::<Alpha>::default()))
         .add_observer(record_alpha);
 
-    let mut debounce = Debounce::<Alpha>::after(&clock, Duration::from_millis(500));
+    let mut debounce = Debounce::<Alpha>::from((&clock, Duration::from_millis(500)));
     debounce.max_wait = Some(Duration::from_millis(300));
     let entity = app.world_mut().spawn(debounce).id();
     assert_eq!(
@@ -201,7 +201,7 @@ fn retry_backoff_doubles_caps_and_respects_max_attempts() {
 
     let policy = BackoffPolicy {
         max_attempts: Some(3),
-        ..BackoffPolicy::exponential(Duration::from_millis(100), Duration::from_millis(250))
+        ..BackoffPolicy::from((Duration::from_millis(100), Duration::from_millis(250)))
     };
     let entity = app
         .world_mut()
@@ -281,22 +281,27 @@ fn retry_backoff_doubles_caps_and_respects_max_attempts() {
 
 #[test]
 fn backoff_policy_next_delay_reset_and_deterministic_jitter() {
-    let policy = BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(30));
+    let policy = BackoffPolicy::from((Duration::from_secs(1), Duration::from_secs(30)));
     let mut attempts = 0;
     let seq: Vec<u64> = (0..8)
-        .map(|_| policy.next_delay(&mut attempts).unwrap().as_secs())
+        .map(|_| {
+            NextBackoff::from((policy, &mut attempts))
+                .0
+                .unwrap()
+                .as_secs()
+        })
         .collect();
     assert_eq!(seq, vec![1, 2, 4, 8, 16, 30, 30, 30]);
-    policy.reset(&mut attempts);
+    attempts = 0;
     assert_eq!(attempts, 0);
     assert_eq!(
-        policy.next_delay(&mut attempts),
+        NextBackoff::from((policy, &mut attempts)).0,
         Some(Duration::from_secs(1))
     );
 
     let jittered = BackoffPolicy {
         jitter_bps: 2_500,
-        ..BackoffPolicy::exponential(Duration::from_millis(1_000), Duration::from_millis(4_000))
+        ..BackoffPolicy::from((Duration::from_millis(1_000), Duration::from_millis(4_000)))
     };
     let a = BackoffDelay::from((jittered, 1, 42)).0;
     let b = BackoffDelay::from((jittered, 1, 42)).0;
@@ -326,9 +331,9 @@ fn real_scheduler_wakes_once_for_earliest_deadline_and_stops_cleanly_on_drop() {
 
     let now = Instant::now();
     app.world_mut()
-        .spawn(Deadline::<Alpha>::at(now + Duration::from_secs(30)));
+        .spawn(Deadline::<Alpha>::from(now + Duration::from_secs(30)));
     app.world_mut()
-        .spawn(Deadline::<Alpha>::at(now + Duration::from_millis(20)));
+        .spawn(Deadline::<Alpha>::from(now + Duration::from_millis(20)));
 
     rx.recv_timeout(Duration::from_secs(2)).unwrap();
     assert_eq!(count.load(Ordering::SeqCst), 1);
@@ -347,7 +352,7 @@ fn deadline_component_updates_shifted_due_and_clears_when_removed() {
 
     app.world_mut()
         .entity_mut(entity)
-        .insert(Deadline::<Alpha>::at(first));
+        .insert(Deadline::<Alpha>::from(first));
     assert_eq!(
         app.world().get::<Deadline<Alpha>>(entity).map(|d| d.at),
         Some(first)
@@ -355,7 +360,7 @@ fn deadline_component_updates_shifted_due_and_clears_when_removed() {
 
     app.world_mut()
         .entity_mut(entity)
-        .insert(Deadline::<Alpha>::at(shifted));
+        .insert(Deadline::<Alpha>::from(shifted));
     assert_eq!(
         app.world().get::<Deadline<Alpha>>(entity).map(|d| d.at),
         Some(shifted)

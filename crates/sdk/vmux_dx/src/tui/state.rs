@@ -6,7 +6,7 @@ use vmux_ecs::cli::CliInvocation;
 use vmux_ecs::time::Clock;
 
 use super::terminal::RawTerminalSession;
-use crate::environment::Environment;
+use crate::environment::{EnvVar, Environment};
 
 #[derive(Component, Default)]
 pub(crate) struct TerminalSession(pub(crate) RawTerminalSession);
@@ -22,17 +22,17 @@ pub(crate) struct TuiEnvConfig {
 impl From<&Environment> for TuiEnvConfig {
     fn from(process_env: &Environment) -> Self {
         Self {
-            embedded_page: process_env
-                .get("VMUX_PROCESS_ID")
+            embedded_page: EnvVar::from((&process_env, "VMUX_PROCESS_ID"))
+                .0
                 .is_some_and(|v| !v.is_empty()),
-            expanded: process_env
-                .get("VMUX_DX_TUI_EXPANDED")
+            expanded: EnvVar::from((&process_env, "VMUX_DX_TUI_EXPANDED"))
+                .0
                 .is_some_and(|v| v == "1"),
-            header_shown: process_env
-                .get("VMUX_DX_HUD_HEADER")
+            header_shown: EnvVar::from((&process_env, "VMUX_DX_HUD_HEADER"))
+                .0
                 .is_some_and(|v| v == "1"),
-            verbose: process_env
-                .get("VMUX_VERBOSE")
+            verbose: EnvVar::from((&process_env, "VMUX_VERBOSE"))
+                .0
                 .is_some_and(|v| !v.is_empty() && v != "0" && !v.eq_ignore_ascii_case("false")),
         }
     }

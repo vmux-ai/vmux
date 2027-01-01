@@ -16,8 +16,10 @@ use super::state::Purpose;
 use super::state::PurposeKind;
 use super::state::Received;
 use crate::Settings;
+use crate::environment::{EnvPresent, EnvVar};
 use crate::execution::Failure;
 use crate::platform::Host;
+use crate::product::ProductMetadata;
 use crate::repository::Checkout;
 use crate::storage_runtime::jobs::{FileBytes, ReadFile, ToolOutput};
 use crate::tooling::jobs::CreateDirectory;
@@ -76,14 +78,13 @@ fn prepare_desktop(
                 )));
             continue;
         };
-        let fast = settings.0.get("VMUX_CI_FAST_PACKAGE") == Some(OsStr::new("1"));
+        let fast = EnvVar::from((&settings.0, "VMUX_CI_FAST_PACKAGE")).0 == Some(OsStr::new("1"));
         if fast {
-            let event = settings.0.get("GITHUB_EVENT_NAME");
+            let event = EnvVar::from((&settings.0, "GITHUB_EVENT_NAME")).0;
             let feature = event == Some(OsStr::new("push"))
-                && settings.0.get("VMUX_CI_PREFLIGHT") == Some(OsStr::new("true"))
-                && settings
+                && EnvVar::from((&settings.0, "VMUX_CI_PREFLIGHT")).0 == Some(OsStr::new("true"))
+                && EnvVar::from((&settings.0, "GITHUB_REF"))
                     .0
-                    .get("GITHUB_REF")
                     .and_then(OsStr::to_str)
                     .and_then(|reference| reference.strip_prefix("refs/heads/"))
                     .is_some_and(|branch| {
@@ -92,7 +93,7 @@ fn prepare_desktop(
                             && !branch.starts_with("release/")
                     });
             if desktop.profile != "release"
-                || settings.0.get("IS_RELEASE_PR") == Some(OsStr::new("1"))
+                || EnvVar::from((&settings.0, "IS_RELEASE_PR")).0 == Some(OsStr::new("1"))
                 || !(event == Some(OsStr::new("pull_request")) || feature)
             {
                 commands.entity(entity).insert(super::state::Failed(Failure::from("Fast package mode requires a non-release pull request or verified feature preflight")));
@@ -209,7 +210,7 @@ fn configure_desktop(
                 &*settings,
             ))?;
             for (key, value) in labels.env {
-                settings.0.set(key, value);
+                settings.0.values.insert((key).into(), value);
             }
             commands.entity(entity).insert((
                 labels.name,
@@ -258,7 +259,7 @@ impl TryFrom<(&Checkout, &Desktop, bool, &str, Option<String>, &Settings)>
             &Settings,
         ),
     ) -> crate::Result<Self> {
-        let product = settings.0.product(&checkout.root)?;
+        let product = ProductMetadata::try_from((&settings.0, &checkout.root))?;
         let host = &product["VMUX_HOST_NAME"];
         let bundle_id = &product["VMUX_HOST_BUNDLE_ID"];
         let (name, identifier, title) = if desktop.profile == "local" {
@@ -279,7 +280,9 @@ impl TryFrom<(&Checkout, &Desktop, bool, &str, Option<String>, &Settings)>
             .iter()
             .map(|(&key, value)| (key, value.as_str().into()))
             .collect();
-        if (desktop.profile == "local" || is_fast) && !settings.0.present("SKIP_NOTARIZE") {
+        if (desktop.profile == "local" || is_fast)
+            && !EnvPresent::from((&settings.0, "SKIP_NOTARIZE")).0
+        {
             env.push(("SKIP_NOTARIZE", "1".into()));
         }
         let pid = process::id().to_string();
@@ -300,16 +303,14 @@ impl TryFrom<(&Checkout, &Desktop, bool, &str, Option<String>, &Settings)>
             ("VMUX_BUILD_STORAGE_ROOT", checkout.root.as_os_str().into()),
             ("VMUX_DX_BIN", env::current_exe()?.into_os_string()),
         ]);
-        if let Some(binary) = settings
+        if let Some(binary) = EnvVar::from((&settings.0, "TAILWINDCSS_BIN"))
             .0
-            .get("TAILWINDCSS_BIN")
             .filter(|value| !value.is_empty())
             .map(OsStr::to_owned)
         {
             env.push(("TAILWINDCSS", binary));
-        } else if let Some(binary) = settings
+        } else if let Some(binary) = EnvVar::from((&settings.0, "TAILWINDCSS"))
             .0
-            .get("TAILWINDCSS")
             .filter(|value| !value.is_empty())
             .map(OsStr::to_owned)
         {

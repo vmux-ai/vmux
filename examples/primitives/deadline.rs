@@ -11,12 +11,16 @@ use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 // driving Deadline, Debounce, and ExpiresAt auto-despawn.
 fn main() {
     let clock = Clock::fake(START_MS);
-    let mut config = DesktopConfig::new("ECS Primitive: Deadlines & Clock")
-        .size(760, 540)
-        .page(&DEADLINE_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("ECS Primitive: Deadlines & Clock").into(),
+        width: 760,
+        height: 540,
+        startup_page: Some(&DEADLINE_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
     App::new()
         .insert_resource(clock)
@@ -31,14 +35,18 @@ fn main() {
 
 const START_MS: i64 = 1_700_000_000_000;
 
-static DEADLINE_PAGE: Page = Page::pane("app://primitive-deadline/", DeadlineView)
-    .titled("Deadlines & Clock")
-    .with_permissions(&[
+static DEADLINE_PAGE: Page = Page {
+    url: "app://primitive-deadline/",
+    component: DeadlineView,
+    title: "Deadlines & Clock",
+    permissions: &[
         DeadlineUiState::PERMISSION,
         AdvanceClockEvent::PERMISSION,
         ResetDebounceEvent::PERMISSION,
         RespawnTimerEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 struct DeadlineExamplePlugin;
 
@@ -138,10 +146,10 @@ fn DeadlineView() -> Element {
 }
 
 fn spawn_timer_entity(commands: &mut Commands, clock: &Clock, ledger: &mut TimerLedger) {
-    let debounce = Debounce::<Autosave>::after(clock, Duration::from_secs(3));
+    let debounce = Debounce::<Autosave>::from((clock, Duration::from_secs(3)));
     commands.spawn((
         TrackedTimer,
-        Deadline::<Refresh>::after(clock, Duration::from_secs(2)),
+        Deadline::<Refresh>::from((&*clock, Duration::from_secs(2))),
         debounce,
         ExpiresAt::after(clock, Duration::from_secs(10)),
     ));

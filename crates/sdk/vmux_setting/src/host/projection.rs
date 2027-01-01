@@ -5,7 +5,7 @@ use serde_json::Map;
 use serde_json::Value;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::page::PageReady;
-use vmux_i18n::Locale;
+use vmux_i18n::{Autonym, AvailableLocales, Locale, LocalizedText, OverridesLoaded};
 
 use super::state::{Settings, SettingsViewState};
 use crate::event::CurrentUpdateCheckStatus;
@@ -55,8 +55,8 @@ fn localize_metadata(
     If(appearance): If<Single<&AppearanceSettings>>,
     mut views: Populated<&mut PageMetadata, With<Settings>>,
 ) {
-    let locale = Locale::requested(Some(&appearance.locale));
-    let title = locale.translate("settings-title");
+    let locale = Locale::from(Some(&appearance.locale));
+    let title = String::from(LocalizedText(&locale, "settings-title"));
     for mut metadata in &mut views {
         if metadata.title != title {
             metadata.title.clone_from(&title);
@@ -75,7 +75,7 @@ fn project_schema(
     if !appearance.is_changed() && changed_manifests.is_empty() && !added {
         return;
     }
-    let locale = Locale::requested(Some(&appearance.locale));
+    let locale = Locale::from(Some(&appearance.locale));
     let mut schema = SettingsSchema::default();
     for manifest in &manifests {
         schema.sections.extend(manifest.sections.iter().cloned());
@@ -87,15 +87,15 @@ fn project_schema(
         .ok()
         .map(|profile| profile.directories.0.config().join("locales"))
     {
-        locale.load_overrides(&directory);
+        let _ = OverridesLoaded::from((&locale, &directory));
     }
     for section in &mut schema.sections {
-        section.title = locale.translate(&section.title);
+        section.title = String::from(LocalizedText(&locale, &section.title));
         if let Some(description) = &mut section.description {
-            *description = locale.translate(description);
+            *description = String::from(LocalizedText(&locale, description));
         }
         if let Some(preview) = &mut section.preview {
-            preview.caption_key = locale.translate(&preview.caption_key);
+            preview.caption_key = String::from(LocalizedText(&locale, &preview.caption_key));
         }
     }
     for field in &mut schema.fields {
@@ -103,20 +103,20 @@ fn project_schema(
             .into_iter()
             .flatten()
         {
-            *value = locale.translate(value);
+            *value = String::from(LocalizedText(&locale, value));
         }
         for option in &mut field.options {
-            option.label = locale.translate(&option.label);
+            option.label = String::from(LocalizedText(&locale, &option.label));
         }
         if field.options_source == Some(SettingsOptionsSource::Locale) {
             field.options = vec![SettingsSelectOption {
                 value: "system".to_string(),
-                label: locale.translate("schema-system"),
+                label: String::from(LocalizedText(&locale, "schema-system")),
             }];
-            for available in Locale::available() {
+            for available in AvailableLocales.into_iter() {
                 field.options.push(SettingsSelectOption {
-                    value: available.as_str().to_string(),
-                    label: available.name().to_string(),
+                    value: available.as_ref().to_string(),
+                    label: Autonym::from(&available).0.to_string(),
                 });
             }
         }
@@ -145,7 +145,7 @@ fn project_fields(
     let Some(document) = documents.iter().next() else {
         return;
     };
-    let locale = Locale::requested(Some(&appearance.locale));
+    let locale = Locale::from(Some(&appearance.locale));
     let defaults = defaults.iter().next();
     let defaults_changed = defaults.as_ref().is_some_and(|d| d.is_changed());
     let fallback = Map::new();

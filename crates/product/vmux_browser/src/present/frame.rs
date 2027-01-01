@@ -2,7 +2,9 @@ use crate::HostedPageLifecycle;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use vmux_api::avatar::IdenticonSpec;
-use vmux_cef::prelude::{BinIpcSurfaceGeneration, Browsers, set_windowed_interactive};
+use vmux_cef::prelude::{
+    BinIpcSurfaceGeneration, Browsers, set_windowed_hidden, set_windowed_interactive,
+};
 use vmux_contract::layout::stack::ActiveStack;
 use vmux_contract::layout::surface::{SurfaceBlocked, SurfacePaintReady, SurfacePresentationReady};
 use vmux_contract::layout::{LayoutSettings, PendingWebviewReveal};
@@ -232,7 +234,7 @@ impl Command for RecordWindowedVisibility {
         if (self.was_visible || !self.was_raised || !self.was_tracked)
             && let Some(browsers) = world.get_non_send::<Browsers>()
         {
-            browsers.set_windowed_hidden(&self.entity, true);
+            set_windowed_hidden(browsers, &self.entity, true);
         }
         let Ok(mut entity) = world.get_entity_mut(self.entity) else {
             return;

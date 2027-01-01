@@ -12,7 +12,7 @@ use super::io::fs::Print;
 use super::io::{Flight, Guard, Owner, PendingGuard};
 use super::{ReadFilter, ReadRow};
 use crate::Settings;
-use crate::environment::Environment;
+use crate::environment::{EnvVar, Environment};
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Stage {
@@ -190,8 +190,8 @@ impl TryFrom<(&Environment, &str)> for EnvText {
     type Error = String;
 
     fn try_from((environment, key): (&Environment, &str)) -> Result<Self, String> {
-        environment
-            .get(key)
+        EnvVar::from((&environment, key))
+            .0
             .and_then(OsStr::to_str)
             .filter(|value| !value.is_empty())
             .map(|value| Self(value.to_string()))

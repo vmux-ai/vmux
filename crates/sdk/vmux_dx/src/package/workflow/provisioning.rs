@@ -17,6 +17,7 @@ use super::state::Purpose;
 use super::state::PurposeKind;
 use super::state::Received;
 use crate::Lease;
+use crate::environment::EnvPresent;
 use crate::package::storage::cli_jobs::{CreateTemporary, Directory as TemporaryDirectory};
 use crate::storage_runtime::jobs::ToolOutput;
 use crate::{CheckoutSettings, CheckoutSettingsItem};
@@ -149,8 +150,8 @@ fn provision_keychain(
             }
             commands.entity(receipt).despawn();
         }
-        if settings.0.present("APPLE_CERTIFICATE")
-            || settings.0.present("APPLE_CERTIFICATE_PASSWORD")
+        if EnvPresent::from((&settings.0, "APPLE_CERTIFICATE")).0
+            || EnvPresent::from((&settings.0, "APPLE_CERTIFICATE_PASSWORD")).0
         {
             commands.spawn(IoRequest::from((
                 entity,

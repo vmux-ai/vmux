@@ -22,7 +22,7 @@ pub(crate) struct AcceptLanguageList(pub(crate) String);
 
 impl From<&Locale> for AcceptLanguageList {
     fn from(locale: &Locale) -> Self {
-        let locale = locale.as_str().trim();
+        let locale = locale.as_ref().trim();
         let language = locale.split('-').next().unwrap_or(locale);
         let value = if language.eq_ignore_ascii_case("en") {
             if locale.eq_ignore_ascii_case(language) {
@@ -69,7 +69,7 @@ impl
             Option<String>,
         ),
     ) -> Self {
-        let locale = Locale::requested(Some(&appearance.locale));
+        let locale = Locale::from(Some(&appearance.locale));
         let resolved = resolved.unwrap_or_else(|| ResolvedScheme::from((appearance.mode, None)));
         Self(ThemeUiState {
             radius,
@@ -133,8 +133,8 @@ fn webview_ready_send_theme(
     let entity = trigger.event().page;
     let default_appearance = AppearanceState::default();
     let appearance = appearances.iter().next().unwrap_or(&default_appearance);
-    let locale = Locale::requested(Some(&appearance.locale));
-    let tag = locale.as_str();
+    let locale = Locale::from(Some(&appearance.locale));
+    let tag = locale.as_ref();
     let directory = Paths::current().config().join("locales");
     let mut catalog = None;
     for candidate in [tag, tag.split('-').next().unwrap_or(tag)] {
@@ -196,7 +196,7 @@ fn sync_to_cef(
             scheme.0 = mode;
         }
     }
-    let locale = Locale::requested(Some(&appearance.locale));
+    let locale = Locale::from(Some(&appearance.locale));
     let next_accept_language_list = AcceptLanguageList::from(&locale).0;
     let mut updated_lang = false;
     for mut current in &mut accept_languages {
@@ -210,7 +210,7 @@ fn sync_to_cef(
     {
         set_accept_language_list(browsers, &next_accept_language_list);
     }
-    let tag = locale.as_str();
+    let tag = locale.as_ref();
     let directory = Paths::current().config().join("locales");
     let mut catalog = None;
     for candidate in [tag, tag.split('-').next().unwrap_or(tag)] {

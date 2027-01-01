@@ -11,12 +11,16 @@ use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 // Solves stale async-work races (marking older in-flight jobs Stale on edit) and avoids
 // redundant derived-view recalculation by projecting only Dirty entities.
 fn main() {
-    let mut config = DesktopConfig::new("ECS Primitive: Generation & Dirty")
-        .size(720, 520)
-        .page(&GEN_DIRTY_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("ECS Primitive: Generation & Dirty").into(),
+        width: 720,
+        height: 520,
+        startup_page: Some(&GEN_DIRTY_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
     App::new()
         .add_plugins((
@@ -28,14 +32,18 @@ fn main() {
         .run();
 }
 
-static GEN_DIRTY_PAGE: Page = Page::pane("app://primitive-generation-dirty/", GenDirtyView)
-    .titled("Generation & Dirty")
-    .with_permissions(&[
+static GEN_DIRTY_PAGE: Page = Page {
+    url: "app://primitive-generation-dirty/",
+    component: GenDirtyView,
+    title: "Generation & Dirty",
+    permissions: &[
         GenDirtyUiState::PERMISSION,
         EditDocumentEvent::PERMISSION,
         SpawnIndexOpEvent::PERMISSION,
         PruneStaleEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 struct GenDirtyExamplePlugin;
 

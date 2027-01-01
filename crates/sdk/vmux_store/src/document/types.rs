@@ -111,7 +111,7 @@ impl<T> Default for DocumentStoreConfig<T> {
             schema_version: None,
             debounce: Duration::from_millis(500),
             periodic: Some(Duration::from_secs(60)),
-            retry: BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(60)),
+            retry: BackoffPolicy::from((Duration::from_secs(1), Duration::from_secs(60))),
             max_bytes: 4 * 1024 * 1024,
             write_mode: DocumentWriteMode::Default,
             recover_corrupt: true,

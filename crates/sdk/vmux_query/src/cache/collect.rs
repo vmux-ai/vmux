@@ -112,7 +112,7 @@ fn resolve_errors<
                     retry_at_ms: now.saturating_add(delay),
                     attempt: pending.attempt.saturating_add(1),
                 },
-                Deadline::<QueryRetryTimer>::after(&clock, Duration::from_millis(delay as u64)),
+                Deadline::<QueryRetryTimer>::from((&*clock, Duration::from_millis(delay as u64))),
             ));
             *phase = if has_value {
                 Phase::Refreshing
@@ -166,7 +166,7 @@ fn evict<
                     GcDeadline {
                         expires_at_ms: now.saturating_add(gc_ms),
                     },
-                    Deadline::<QueryGcTimer>::after(&clock, Duration::from_millis(gc_ms as u64)),
+                    Deadline::<QueryGcTimer>::from((&*clock, Duration::from_millis(gc_ms as u64))),
                 ));
             }
             Some(_) => {}

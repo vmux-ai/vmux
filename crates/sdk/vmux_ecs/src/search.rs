@@ -195,7 +195,7 @@ fn request<M: Send + Sync + 'static>(
             revision,
             marker: PhantomData,
         },
-        Deadline::<Pending<M>>::after(&clock, debounce.0),
+        Deadline::<Pending<M>>::from((&*clock, debounce.0)),
     ));
 }
 

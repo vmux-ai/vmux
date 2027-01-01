@@ -9,9 +9,11 @@ use vmux_path::AtomicFile;
 use super::super::cef::{CefManifest, CefManifestValue};
 use super::super::{Native, NativeChecksum, NativeEnvValue, NativeRun, NativeText};
 use crate::Result;
+use crate::environment::CommandSpec;
 use crate::execution::Execution;
 use crate::fs_jobs::{OpenAppend, ReadDir};
 use crate::temporary::Temporary;
+use std::process::Command;
 
 const ARCHIVE_SCRIPT: &str = r#"import gzip, pathlib, sys, tarfile
 source = pathlib.Path(sys.argv[1])
@@ -85,14 +87,15 @@ impl TryFrom<CefDistributionInput<'_>> for CefDistribution {
             .next()
             .ok_or("CEF distribution has no release framework")?;
         CefManifest::try_from((input.native, framework.as_path()))?;
+        let native = input.native;
         let mut command = {
-            let mut env = input
-                .native
-                .environment
-                .lock()
-                .unwrap_or_else(|p| p.into_inner());
-            env.set("PATH", input.old_path);
-            env.command("/usr/bin/python3", &input.native.checkout.root)
+            let mut env = native.environment.lock().unwrap_or_else(|p| p.into_inner());
+            env.values.insert("PATH".into(), input.old_path.into());
+            Command::from(CommandSpec(
+                &*env,
+                "/usr/bin/python3",
+                &native.checkout.root,
+            ))
         };
         let name = CefManifestValue::try_from((input.native, "artifact_name"))?.0;
         let artifact = input.dist.join(&name);

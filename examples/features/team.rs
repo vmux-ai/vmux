@@ -7,12 +7,16 @@ use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     // Launch a team roster demo powered by RosterPlugin.
-    let mut config = DesktopConfig::new("Vmux Team Roster")
-        .size(780, 520)
-        .page(&TEAM_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("Vmux Team Roster").into(),
+        width: 780,
+        height: 520,
+        startup_page: Some(&TEAM_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
 
     App::new()
@@ -23,13 +27,17 @@ fn main() {
         .run();
 }
 
-static TEAM_PAGE: Page = Page::pane("app://feature-team/", TeamPageView)
-    .titled("Team")
-    .with_permissions(&[
+static TEAM_PAGE: Page = Page {
+    url: "app://feature-team/",
+    component: TeamPageView,
+    title: "Team",
+    permissions: &[
         TeamDemoUiState::PERMISSION,
         AddAgentEvent::PERMISSION,
         ClearAgentsEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 // Seeds initial members and pushes roster mutations into RosterPlugin.
 struct TeamDemoPlugin;

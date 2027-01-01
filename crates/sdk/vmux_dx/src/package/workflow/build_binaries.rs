@@ -11,6 +11,7 @@ use super::state::Purpose;
 use super::state::PurposeKind;
 use super::state::Received;
 use crate::Settings;
+use crate::environment::{CargoIncremental, EnvPresent, EnvVar, RequiredEnvVar};
 use crate::execution::Failure;
 use crate::repository::Checkout;
 use crate::storage_runtime::jobs::Capture;
@@ -58,57 +59,65 @@ fn prepare_cargo(
             continue;
         };
         let result = (|| -> crate::Result<Option<PathBuf>> {
-            settings
+            settings.0.values.insert(
+                ("VMUX_TARGET_LOCK_TARGET").into(),
+                (checkout.target.as_os_str()).into(),
+            );
+            settings.0.values.insert(
+                ("VMUX_TARGET_LOCK_OWNER_PID").into(),
+                (process::id().to_string()).into(),
+            );
+            settings.0.values.insert(
+                ("VMUX_BUILD_STORAGE_TARGET").into(),
+                (checkout.target.as_os_str()).into(),
+            );
+            settings.0.values.insert(
+                ("VMUX_BUILD_STORAGE_ROOT").into(),
+                (checkout.root.as_os_str()).into(),
+            );
+            settings.0.values.insert(
+                ("VMUX_DX_BIN").into(),
+                (env::current_exe()?.as_os_str()).into(),
+            );
+            if let Some(binary) = EnvVar::from((&settings.0, "TAILWINDCSS_BIN"))
                 .0
-                .set("VMUX_TARGET_LOCK_TARGET", checkout.target.as_os_str());
-            settings
-                .0
-                .set("VMUX_TARGET_LOCK_OWNER_PID", process::id().to_string());
-            settings
-                .0
-                .set("VMUX_BUILD_STORAGE_TARGET", checkout.target.as_os_str());
-            settings
-                .0
-                .set("VMUX_BUILD_STORAGE_ROOT", checkout.root.as_os_str());
-            settings
-                .0
-                .set("VMUX_DX_BIN", env::current_exe()?.as_os_str());
-            if let Some(binary) = settings
-                .0
-                .get("TAILWINDCSS_BIN")
                 .filter(|value| !value.is_empty())
                 .map(OsStr::to_owned)
             {
-                settings.0.set("TAILWINDCSS", binary);
-            } else if let Some(binary) = settings
+                settings.0.values.insert(("TAILWINDCSS").into(), binary);
+            } else if let Some(binary) = EnvVar::from((&settings.0, "TAILWINDCSS"))
                 .0
-                .get("TAILWINDCSS")
                 .filter(|value| !value.is_empty())
                 .map(OsStr::to_owned)
             {
-                settings.0.set("TAILWINDCSS_BIN", binary);
+                settings.0.values.insert(("TAILWINDCSS_BIN").into(), binary);
             }
-            let cache = if let Some(path) = settings
+            let cache = if let Some(path) = EnvVar::from((&settings.0, "VMUX_CEF_SDK_CACHE"))
                 .0
-                .get("VMUX_CEF_SDK_CACHE")
                 .filter(|path| !path.is_empty())
             {
                 Some(PathBuf::from(path))
-            } else if settings.0.get("CI") != Some(OsStr::new("true")) {
-                let home = PathBuf::from(settings.0.required("HOME")?);
+            } else if EnvVar::from((&settings.0, "CI")).0 != Some(OsStr::new("true")) {
+                let home =
+                    PathBuf::from(RequiredEnvVar::try_from((&settings.0, "HOME")).map(|v| v.0)?);
                 Some(
                     crate::platform::CefSdkCacheDir::from((
                         home.as_path(),
-                        settings.0.get("XDG_CACHE_HOME").map(Path::new),
+                        EnvVar::from((&settings.0, "XDG_CACHE_HOME"))
+                            .0
+                            .map(Path::new),
                     ))
                     .0,
                 )
             } else {
                 None
             };
-            settings.0.remove("CEF_PATH");
+            settings.0.values.remove(OsStr::new("CEF_PATH"));
             if let Some(cache) = &cache {
-                settings.0.set("CEF_PATH", cache.as_os_str());
+                settings
+                    .0
+                    .values
+                    .insert(("CEF_PATH").into(), (cache.as_os_str()).into());
             }
             Ok(cache)
         })();
@@ -152,7 +161,7 @@ fn probe_cargo(
         let Ok(CheckoutSettingsItem { checkout, settings }) = contexts.get(scope.context) else {
             continue;
         };
-        if settings.0.get("VMUX_DISABLE_SCCACHE") == Some(OsStr::new("1")) {
+        if EnvVar::from((&settings.0, "VMUX_DISABLE_SCCACHE")).0 == Some(OsStr::new("1")) {
             *phase = CargoPhase::Ready;
             continue;
         };
@@ -211,9 +220,8 @@ fn configure_cargo(
             }
         }
         if *phase == CargoPhase::Version && success {
-            let compiler = settings
+            let compiler = EnvVar::from((&settings.0, "RUSTC"))
                 .0
-                .get("RUSTC")
                 .unwrap_or(OsStr::new("rustc"))
                 .to_owned();
             let receipt = commands
@@ -231,14 +239,17 @@ fn configure_cargo(
         } else {
             if success {
                 for name in ["CMAKE_C_COMPILER_LAUNCHER", "CMAKE_CXX_COMPILER_LAUNCHER"] {
-                    if !settings.0.present(name) {
-                        settings.0.set(name, "sccache");
+                    if !EnvPresent::from((&settings.0, name)).0 {
+                        settings.0.values.insert((name).into(), ("sccache").into());
                     }
                 }
-                if settings.0.get("CI") != Some(OsStr::new("true"))
-                    && !settings.0.present("RUSTC_WRAPPER")
+                if EnvVar::from((&settings.0, "CI")).0 != Some(OsStr::new("true"))
+                    && !EnvPresent::from((&settings.0, "RUSTC_WRAPPER")).0
                 {
-                    settings.0.set("RUSTC_WRAPPER", "sccache");
+                    settings
+                        .0
+                        .values
+                        .insert(("RUSTC_WRAPPER").into(), ("sccache").into());
                 }
             }
             *phase = CargoPhase::Ready;
@@ -317,7 +328,7 @@ fn compile(
                 .as_ref()
                 .and_then(|desktop| desktop.release_feature.as_deref())
                 .unwrap_or("package");
-            if let Some(features) = environment.get("VMUX_DESKTOP_FEATURE_SET") {
+            if let Some(features) = EnvVar::from((&environment, "VMUX_DESKTOP_FEATURE_SET")).0 {
                 arguments.extend([
                     "--no-default-features".into(),
                     "--features".into(),
@@ -330,12 +341,14 @@ fn compile(
                 ]);
             }
         }
-        environment.set(
-            "CARGO_INCREMENTAL",
-            settings.0.incremental(Some(OsStr::new("build"))),
+        environment.values.insert(
+            "CARGO_INCREMENTAL".into(),
+            CargoIncremental::from((&settings.0, Some(OsStr::new("build"))))
+                .0
+                .into(),
         );
-        let program = environment
-            .get("CARGO_BIN")
+        let program = EnvVar::from((&environment, "CARGO_BIN"))
+            .0
             .unwrap_or(OsStr::new("cargo"))
             .to_owned();
         commands.spawn(IoRequest::from((

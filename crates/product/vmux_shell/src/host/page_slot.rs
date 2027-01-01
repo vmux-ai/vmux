@@ -372,6 +372,6 @@ fn schedule_deadline_wake(
         };
         commands
             .entity(entity)
-            .try_insert(Deadline::<PageSlotTimeout>::at(deadline));
+            .try_insert(Deadline::<PageSlotTimeout>::from(deadline));
     }
 }

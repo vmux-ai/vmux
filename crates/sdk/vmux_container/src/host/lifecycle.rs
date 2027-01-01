@@ -63,7 +63,7 @@ fn inspect(
             if clock.is_some() {
                 commands
                     .entity(entity)
-                    .insert(Deadline::<InspectPollDeadline>::at(due));
+                    .insert(Deadline::<InspectPollDeadline>::from(due));
             }
             continue;
         }

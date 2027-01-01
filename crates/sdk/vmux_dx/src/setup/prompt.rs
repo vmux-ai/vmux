@@ -8,7 +8,7 @@ use super::worktree::{
     BranchName, CreatedWorktree, ListedWorktrees, ManagedWorktree, WorktreeInspector,
 };
 use crate::Result;
-use crate::environment::Environment;
+use crate::environment::{Environment, RequiredEnvVar};
 use crate::tui_render::TerminalMode;
 use crate::tui_theme::{Theme, ThemeSurface};
 
@@ -143,7 +143,7 @@ impl
             &mut dyn Write,
         ),
     ) -> Result<Self> {
-        let home = PathBuf::from(prompt.env.required("HOME")?);
+        let home = PathBuf::from(RequiredEnvVar::try_from((&prompt.env, "HOME")).map(|v| v.0)?);
         loop {
             let branch = loop {
                 write!(output, "  Branch name [{DEFAULT_BRANCH}]: ")?;

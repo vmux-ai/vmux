@@ -3,7 +3,10 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use bevy_ecs::system::Commands;
 use bevy_window::prelude::*;
-use vmux_cef::prelude::{Browsers, HostWindow, WebviewWindowed, windowed_has_native_focus};
+use vmux_cef::prelude::{
+    Browsers, HostWindow, WebviewWindowed, has_browser, set_windowed_focus,
+    windowed_has_native_focus,
+};
 use vmux_contract::layout::stack::FocusedStack;
 use vmux_contract::layout::surface::{SurfaceBlocked, SurfaceHandoff};
 use vmux_contract::layout::window::FocusedWindow;
@@ -261,7 +264,7 @@ fn apply_windowed(
         .flatten();
     let (has_browser, has_native_focus) = match windowed {
         Some(webview) => (
-            browsers.has_browser(webview),
+            has_browser(&browsers, webview),
             windowed_has_native_focus(&browsers, &webview),
         ),
         None => (false, None),
@@ -279,14 +282,14 @@ fn apply_windowed(
             WindowedFocus::from((*focus, HostFocusIntent::default(), false, None, selected))
         };
         if let Some(previous) = focus.pending_release.take() {
-            browsers.set_windowed_focus(&previous, false);
+            set_windowed_focus(&browsers, &previous, false);
         }
         if let Some(webview) = focus.pending_target.take() {
             focus_target = Some(webview);
         }
     }
     if let Some(webview) = focus_target {
-        browsers.set_windowed_focus(&webview, true);
+        set_windowed_focus(&browsers, &webview, true);
     }
 }
 

@@ -7,7 +7,7 @@ use std::process::{Command, Output};
 
 use crate::Result;
 use crate::consumer_graph::Graph;
-use crate::environment::Environment;
+use crate::environment::{CommandSpec, EnvVar, Environment};
 use crate::execution::Execution;
 use crate::fs_jobs::{CopyFile, CreateDir, ReadDir};
 use crate::publish_audit::PublishRunner;
@@ -33,13 +33,19 @@ impl TryFrom<(PathBuf, Option<PathBuf>, Environment, Vec<OsString>)> for Consume
         ),
     ) -> Result<Self> {
         let root = root.canonicalize()?;
-        let target = target.or_else(|| environment.get("CARGO_TARGET_DIR").map(PathBuf::from));
+        let target = target.or_else(|| {
+            EnvVar::from((&environment, "CARGO_TARGET_DIR"))
+                .0
+                .map(PathBuf::from)
+        });
         let target = match target {
             Some(target) if target.is_absolute() => target,
             Some(target) => root.join(target),
             None => root.join("target"),
         };
-        environment.set("CARGO_TARGET_DIR", target.as_os_str());
+        environment
+            .values
+            .insert(("CARGO_TARGET_DIR").into(), (target.as_os_str()).into());
         Ok(Self {
             root,
             target,
@@ -93,13 +99,13 @@ struct CargoCommand(Command);
 
 impl From<(&Consumer, &[&str])> for CargoCommand {
     fn from((consumer, args): (&Consumer, &[&str])) -> Self {
-        let mut command = consumer.environment.command(
-            consumer
-                .environment
-                .get("CARGO_BIN")
+        let mut command = Command::from(CommandSpec(
+            &consumer.environment,
+            EnvVar::from((&consumer.environment, "CARGO_BIN"))
+                .0
                 .unwrap_or(OsStr::new("cargo")),
             &consumer.root,
-        );
+        ));
         command.current_dir(&consumer.root).args(args);
         Self(command)
     }
@@ -169,7 +175,7 @@ impl TryFrom<(&Consumer, &Path, Option<&str>)> for HostConsumer {
                 .arg(&manifest)
                 .arg("--target-dir")
                 .arg(&target);
-            for key in consumer.environment.names() {
+            for key in consumer.environment.values.keys() {
                 if key
                     .to_str()
                     .is_some_and(|key| key.starts_with("VMUX_HOST_"))
@@ -288,7 +294,7 @@ impl TryFrom<(&Consumer, &[&str])> for GitOutput {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((consumer, args): (&Consumer, &[&str])) -> Result<Self> {
-        let mut command = consumer.environment.command("git", &consumer.root);
+        let mut command = Command::from(CommandSpec(&consumer.environment, "git", &consumer.root));
         command.current_dir(&consumer.root).args(args);
         let output = Output::try_from(Execution::from(command))?;
         Ok(Self(String::from_utf8(output.stdout)?.trim().to_owned()))
@@ -301,9 +307,8 @@ impl TryFrom<(&Consumer, bool)> for GitConsumer {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((consumer, host): (&Consumer, bool)) -> Result<Self> {
-        let revision = consumer
-            .environment
-            .get("VMUX_SDK_REVISION")
+        let revision = EnvVar::from((&consumer.environment, "VMUX_SDK_REVISION"))
+            .0
             .unwrap_or(OsStr::new("HEAD"))
             .to_string_lossy();
         let revision = GitOutput::try_from((
@@ -311,7 +316,7 @@ impl TryFrom<(&Consumer, bool)> for GitConsumer {
             &["rev-parse", "--verify", &format!("{revision}^{{commit}}")][..],
         ))?
         .0;
-        let repository = match consumer.environment.get("VMUX_SDK_REPOSITORY") {
+        let repository = match EnvVar::from((&consumer.environment, "VMUX_SDK_REPOSITORY")).0 {
             Some(repository) => repository.to_string_lossy().into_owned(),
             None => format!(
                 "file://{}",

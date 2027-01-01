@@ -22,7 +22,7 @@ use vmux_manifest::manifest::FeatureManifest;
 
 fn main() -> AppExit {
     #[cfg(feature = "runtime")]
-    let entrypoint = CliEntrypoint::from_env();
+    let entrypoint = CliEntrypoint::default();
     #[cfg(all(feature = "dx", feature = "runtime"))]
     if env::args_os()
         .nth(1)
@@ -36,7 +36,7 @@ fn main() -> AppExit {
             vmux_tui::TuiPlugin,
             vmux_cli::CliRuntimePlugin,
         ));
-        entrypoint.attach_post_mortem(&mut app);
+        let _ = PostMortemAttached::from((entrypoint, &mut app));
         return app.run();
     }
     #[cfg(feature = "dx")]
@@ -66,13 +66,13 @@ fn main() -> AppExit {
             #[cfg(feature = "demo")]
             app.add_plugins(vmux_cli::DemoDxPlugin);
             #[cfg(feature = "runtime")]
-            entrypoint.attach_post_mortem(&mut app);
+            let _ = PostMortemAttached::from((entrypoint, &mut app));
             return app.run();
         }
     }
     #[cfg(feature = "runtime")]
     {
-        entrypoint.run()
+        AppExit::from(entrypoint)
     }
     #[cfg(not(feature = "runtime"))]
     {
@@ -100,8 +100,8 @@ struct CliEntrypoint {
 }
 
 #[cfg(feature = "runtime")]
-impl CliEntrypoint {
-    fn from_env() -> Self {
+impl Default for CliEntrypoint {
+    fn default() -> Self {
         if let Ok(raw) = env::var("VMUX_INSPECT_SNAPSHOT")
             && !raw.trim().is_empty()
         {
@@ -130,9 +130,16 @@ impl CliEntrypoint {
         }
         Self { snapshot_path }
     }
+}
 
-    fn attach_post_mortem(self, app: &mut App) {
-        if let Some(path) = self.snapshot_path {
+#[cfg(feature = "runtime")]
+#[derive(Clone, Copy)]
+struct PostMortemAttached;
+
+#[cfg(feature = "runtime")]
+impl From<(CliEntrypoint, &mut App)> for PostMortemAttached {
+    fn from((entrypoint, app): (CliEntrypoint, &mut App)) -> Self {
+        if let Some(path) = entrypoint.snapshot_path {
             app.world_mut().spawn((
                 Name::new("CLI runtime"),
                 vmux_inspect::RuntimeIdentity::from(RuntimeKind::Cli),
@@ -140,9 +147,13 @@ impl CliEntrypoint {
             ));
             app.add_plugins(vmux_inspect::InspectProbePlugin);
         }
+        Self
     }
+}
 
-    fn run(self) -> AppExit {
+#[cfg(feature = "runtime")]
+impl From<CliEntrypoint> for AppExit {
+    fn from(entrypoint: CliEntrypoint) -> Self {
         vmux_ecs::AsyncRuntime::new().handle.block_on(async {
             let mut app = App::new();
             let runtime = app
@@ -153,7 +164,7 @@ impl CliEntrypoint {
                 ))
                 .id();
             app.add_plugins((vmux_inspect::InspectProbePlugin, vmux_cli::CliPlugin));
-            if let Some(path) = self.snapshot_path {
+            if let Some(path) = entrypoint.snapshot_path {
                 app.world_mut()
                     .entity_mut(runtime)
                     .insert(vmux_cli::CliPostMortem(path));

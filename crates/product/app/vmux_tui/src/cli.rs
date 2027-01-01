@@ -21,7 +21,7 @@ use crate::service::bridge::TuiWindowRequest;
 use crate::session::{TuiDisplay, TuiSessionPlugin};
 use crate::start_tui::StartInitRequest;
 use crate::terminal::TerminalDriver;
-use crate::theme::{Theme, ThemePreset, ThemeStore};
+use crate::theme::{Theme, ThemeList, ThemePreset, ThemeStore};
 use crate::tty_session::{
     TtySessionLaunchOptions, TtySessionPlugin, TtySessionProfile, TtyTerminalModes,
 };
@@ -68,7 +68,7 @@ fn launch_interactive(
         let mut theme = saved_theme.unwrap_or_default();
         let color = ColorSupported::from(()).0;
         if CliFlag::from((invocation, "list-themes")).0 {
-            let output = Theme::new(theme, color).theme_list(theme);
+            let output = String::from(ThemeList(Theme::from((theme, color)), theme));
             let _ = StdoutWritten::from(output.as_str());
             commands.entity(entity).insert(CliOutcome::default());
             continue;

@@ -2,7 +2,7 @@ use std::iter::repeat_n;
 
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, can_emit_to};
 use vmux_contract::event::{FileIndent, FileLineEnding, FileShapeEvent, FileShapeSet};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
@@ -157,7 +157,7 @@ fn file_set(
     if !has_file_view
         || !browsers
             .as_deref()
-            .is_some_and(|browsers| browsers.can_emit_to(&entity))
+            .is_some_and(|browsers| can_emit_to(browsers, &entity))
     {
         return;
     }

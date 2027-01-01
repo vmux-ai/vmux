@@ -13,7 +13,9 @@ use super::state::RpathsSlot;
 use crate::debug::jobs::CaptureOutput;
 use crate::debug::jobs::CopyFile;
 use crate::debug::jobs::CreateDirectory;
+use crate::environment::{EnvVar, RequiredEnvVar};
 use crate::execution::Failure;
+use crate::product::ProductMetadata;
 use crate::project_config::DxProjectConfig;
 use bevy_app::App;
 use bevy_app::Update;
@@ -80,7 +82,7 @@ fn prepare_signature(
             continue;
         }
         let previous_phase = *phase;
-        let _product = match settings.0.product(&checkout.root) {
+        let _product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
             Ok(product) => product,
             Err(error) => {
                 commands
@@ -135,7 +137,7 @@ fn copy_binary(
             continue;
         }
         let previous_phase = *phase;
-        let _product = match settings.0.product(&checkout.root) {
+        let _product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
             Ok(product) => product,
             Err(error) => {
                 commands
@@ -245,7 +247,7 @@ fn inspect_format(
             continue;
         }
         let previous_phase = *phase;
-        let _product = match settings.0.product(&checkout.root) {
+        let _product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
             Ok(product) => product,
             Err(error) => {
                 commands
@@ -302,7 +304,7 @@ fn sign_bundle(
             continue;
         }
         let previous_phase = *phase;
-        let product = match settings.0.product(&checkout.root) {
+        let product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
             Ok(product) => product,
             Err(error) => {
                 commands
@@ -311,15 +313,16 @@ fn sign_bundle(
                 continue;
             }
         };
-        let identity = match settings.0.required("APPLE_SIGNING_IDENTITY") {
-            Ok(identity) => identity,
-            Err(error) => {
-                commands
-                    .entity(entity)
-                    .insert(Failed(Failure::from(error.to_string())));
-                continue;
-            }
-        };
+        let identity =
+            match RequiredEnvVar::try_from((&settings.0, "APPLE_SIGNING_IDENTITY")).map(|v| v.0) {
+                Ok(identity) => identity,
+                Err(error) => {
+                    commands
+                        .entity(entity)
+                        .insert(Failed(Failure::from(error.to_string())));
+                    continue;
+                }
+            };
         let entitlements: PathBuf = DxProjectConfig::try_from(&checkout.root)
             .ok()
             .and_then(|c| c.targets.desktop)
@@ -341,7 +344,7 @@ fn sign_bundle(
             "--entitlements".into(),
             entitlements.into_os_string(),
         ];
-        if let Some(keychain) = settings.0.get("CODESIGN_KEYCHAIN") {
+        if let Some(keychain) = EnvVar::from((&settings.0, "CODESIGN_KEYCHAIN")).0 {
             arguments.extend(["--keychain".into(), keychain.to_owned()]);
         }
         arguments.push(path.as_os_str().into());
@@ -413,16 +416,13 @@ fn signature_format(
             continue;
         };
         let args = (|| -> Result<Vec<OsString>, String> {
-            let product = settings
-                .0
-                .product(&checkout.root)
+            let product = ProductMetadata::try_from((&settings.0, &checkout.root))
                 .map_err(|e| e.to_string())?;
             if !format.contains("Mach-O") {
                 return Err("Cannot sign a non-Mach-O development binary".into());
             }
-            let identity = settings
-                .0
-                .required("APPLE_SIGNING_IDENTITY")
+            let identity = RequiredEnvVar::try_from((&settings.0, "APPLE_SIGNING_IDENTITY"))
+                .map(|v| v.0)
                 .map_err(|e| e.to_string())?;
             let id = identifier
                 .as_deref()
@@ -445,7 +445,7 @@ fn signature_format(
                 "--entitlements".into(),
                 ent.into_os_string(),
             ];
-            if let Some(keychain) = settings.0.get("CODESIGN_KEYCHAIN") {
+            if let Some(keychain) = EnvVar::from((&settings.0, "CODESIGN_KEYCHAIN")).0 {
                 args.extend(["--keychain".into(), keychain.to_owned()]);
             }
             args.extend(["--identifier".into(), id.into(), path.as_os_str().into()]);

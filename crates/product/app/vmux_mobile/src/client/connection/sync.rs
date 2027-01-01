@@ -115,7 +115,7 @@ fn adopt_refresh_sessions(
         }
         commands
             .entity(op.source)
-            .insert(RefreshDeadline::after(&clock, CatalogRefresh::INTERVAL));
+            .insert(RefreshDeadline::from((&*clock, CatalogRefresh::INTERVAL)));
         match &receipt.0 {
             Ok(sessions) => {
                 reachable.0 = true;

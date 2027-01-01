@@ -72,8 +72,9 @@ fn init_repo(dir: &Path, remote_url: Option<&str>) -> PathBuf {
 }
 
 fn test_env(home: &Path) -> Environment {
-    let mut env = Environment::current();
-    env.set("HOME", home.as_os_str());
+    let mut env = Environment::default();
+    env.values
+        .insert(("HOME").into(), (home.as_os_str()).into());
     env
 }
 
@@ -391,7 +392,7 @@ fn setup_plan_schedules_hooks_and_health_only_for_interactive_onboarding() {
                 OperationBundle::try_new("dx.setup").unwrap().running(),
                 Name::new("dx.setup"),
                 checkout,
-                Settings(Environment::current()),
+                Settings(Environment::default()),
                 Storage::from(Policy::environment().unwrap()),
             ))
             .id();
@@ -450,7 +451,7 @@ fn setup_hooks_step_installs_executable_pre_push_hook() {
             OperationBundle::try_new("dx.setup").unwrap().running(),
             Name::new("dx.setup"),
             checkout,
-            Settings(Environment::current()),
+            Settings(Environment::default()),
             Storage::from(Policy::environment().unwrap()),
         ))
         .id();

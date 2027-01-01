@@ -4,7 +4,7 @@ use vmux_api::command_bar::{
     CommandBarCommandEntry, CommandBarControl, CommandBarOpenEvent, CommandBarTab, OpenId,
 };
 use vmux_api::open_target::OpenTarget;
-use vmux_i18n::{Locale, TranslationValue};
+use vmux_i18n::{FormattedText, Locale, LocalizedText, TranslationValue};
 
 use super::bar::{
     CommandBarContextSnapshot, CommandBarPagesSnapshot, CommandBarProjectRoots,
@@ -74,7 +74,7 @@ impl From<(&mut Vec<CommandBarControl>, &[&CommandDefinition], &Locale)>
             let Some(toolbar) = definition.toolbar else {
                 continue;
             };
-            let title = LocalizedCommandName::from((definition, locale.as_str())).0;
+            let title = LocalizedCommandName::from((definition, locale.as_ref())).0;
             let label = title.rsplit(" > ").next().unwrap_or(&title).to_string();
             let shortcut = definition.shortcut_label.clone().unwrap_or_else(|| {
                 Vec::<Binding>::from(definition)
@@ -139,7 +139,7 @@ impl<'a>
                 .collect();
             out.push(CommandBarCommandEntry {
                 id: command.id.clone(),
-                name: locale.translate_with(&command.message_id, &args),
+                name: String::from(FormattedText(locale, &command.message_id, &args)),
                 shortcut: String::new(),
             });
         }
@@ -184,7 +184,7 @@ impl
         for entry in &projection.pages.pages {
             let mut page = entry.page.clone();
             if let Some(id) = entry.title_message_id.as_deref() {
-                page.title = projection.locale.translate(id);
+                page.title = String::from(LocalizedText(&projection.locale, id));
             }
             if let Some(command_id) = entry.replaces_command.as_deref() {
                 page.shortcut = definitions

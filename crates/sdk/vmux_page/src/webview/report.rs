@@ -127,7 +127,8 @@ impl<'a> Extend<(&'a str, &'a str)> for &PageMessage {
     fn extend<T: IntoIterator<Item = (&'a str, &'a str)>>(&mut self, iter: T) {
         for (source, body) in iter {
             let page = self.page.get();
-            let normalized = NormalizedWebViewUrl::from((source, page.document_url())).0;
+            let normalized =
+                NormalizedWebViewUrl::from((source, page.document_url.unwrap_or(page.url))).0;
             let Ok(Route::Document) = Route::try_from((normalized.as_ref(), page)) else {
                 continue;
             };
@@ -270,12 +271,20 @@ mod tests {
         rsx! {}
     }
 
-    static TEST_PAGE: Page = Page::pane("vmux://test/", TestPage);
+    static TEST_PAGE: Page = Page {
+        url: "vmux://test/",
+        component: TestPage,
+        ..Page::DEFAULT
+    };
     static SESSION_PAGE: Page = Page {
         reports_title: false,
         document_url: Some("vmux://start/"),
         favicon: false,
-        ..Page::pane("vmux://sessions/", TestPage)
+        ..Page {
+            url: "vmux://sessions/",
+            component: TestPage,
+            ..Page::DEFAULT
+        }
     };
 
     fn emitted(id: &str) -> String {

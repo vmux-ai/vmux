@@ -440,26 +440,44 @@ mod tests {
         let checkout = fixture.git(&["rev-parse", "HEAD"]);
         let tree = fixture.git(&["rev-parse", "HEAD^{tree}"]);
         fixture . json ("event.json" , & json ! ({ "pull_request" : { "head" : { "sha" : head } , "base" : { "sha" : base , "ref" : "main" } } }) ,) ;
-        fixture.environment.set(
-            "GITHUB_EVENT_PATH",
-            fixture.root().join("event.json").as_os_str(),
+        fixture.environment.values.insert(
+            ("GITHUB_EVENT_PATH").into(),
+            (fixture.root().join("event.json").as_os_str()).into(),
         );
-        fixture.environment.set("GITHUB_SHA", &checkout);
-        fixture.environment.set("GIT_DIR", "/unrelated/git");
+        fixture
+            .environment
+            .values
+            .insert(("GITHUB_SHA").into(), (&checkout).into());
+        fixture
+            .environment
+            .values
+            .insert(("GIT_DIR").into(), ("/unrelated/git").into());
         let outputs = Fixture::outputs(&fixture.run("plan", &[]).unwrap());
         assert_eq!(outputs["base"], base);
         assert_eq!(outputs["head"], head);
         assert_eq!(outputs["tree"], tree);
         assert_eq!(outputs["release"], "false");
-        fixture.environment.set("VMUX_CI_BASE", &base);
-        fixture.environment.set("VMUX_CI_HEAD", &head);
-        fixture.environment.set("VMUX_CI_TREE", &tree);
+        fixture
+            .environment
+            .values
+            .insert(("VMUX_CI_BASE").into(), (&base).into());
+        fixture
+            .environment
+            .values
+            .insert(("VMUX_CI_HEAD").into(), (&head).into());
+        fixture
+            .environment
+            .values
+            .insert(("VMUX_CI_TREE").into(), (&tree).into());
         fixture.run("checkout", &[]).unwrap();
         let first = fixture.git(&["rev-parse", "HEAD"]);
         assert_eq!(fixture.git(&["rev-parse", "HEAD^{tree}"]), tree);
         fixture.run("checkout", &[]).unwrap();
         assert_eq!(fixture.git(&["rev-parse", "HEAD"]), first);
-        fixture.environment.set("GITHUB_SHA", &head);
+        fixture
+            .environment
+            .values
+            .insert(("GITHUB_SHA").into(), (&head).into());
         assert!(
             fixture
                 .run("plan", &[])
@@ -480,13 +498,14 @@ mod tests {
         fixture.git(&["merge", "--no-ff", "-m", "Merge", &head]);
         fixture.git(&["remote", "add", "origin", fixture.root().to_str().unwrap()]);
         fixture . json ("event.json" , & json ! ({ "pull_request" : { "head" : { "sha" : head } , "base" : { "sha" : supplied , "ref" : "release/staging" } } })) ;
-        fixture.environment.set(
-            "GITHUB_EVENT_PATH",
-            fixture.root().join("event.json").as_os_str(),
+        fixture.environment.values.insert(
+            ("GITHUB_EVENT_PATH").into(),
+            (fixture.root().join("event.json").as_os_str()).into(),
         );
-        fixture
-            .environment
-            .set("GITHUB_SHA", fixture.git(&["rev-parse", "HEAD"]));
+        fixture.environment.values.insert(
+            ("GITHUB_SHA").into(),
+            (fixture.git(&["rev-parse", "HEAD"])).into(),
+        );
         fixture . mock_gh (& format ! ("#!/bin/sh\nprintf '%s\\n' \"$2\" > api-url\necho '{{\"commit\":{{\"sha\":\"{base}\"}}}}'\n")) ;
         assert_eq!(
             Fixture::outputs(&fixture.run("plan", &[]).unwrap())["base"],
@@ -529,11 +548,14 @@ mod tests {
                 "event.json",
                 &json!({"pull_request": {"head": {"sha": head}, "base": {"sha": base, "ref": "base"}}}),
             );
-            fixture.environment.set(
-                "GITHUB_EVENT_PATH",
-                fixture.root().join("event.json").as_os_str(),
+            fixture.environment.values.insert(
+                ("GITHUB_EVENT_PATH").into(),
+                (fixture.root().join("event.json").as_os_str()).into(),
             );
-            fixture.environment.set("GITHUB_SHA", &checkout);
+            fixture
+                .environment
+                .values
+                .insert(("GITHUB_SHA").into(), (&checkout).into());
             fixture.mock_gh(&format!(
                 "#!/bin/sh\necho '{{\"commit\":{{\"sha\":\"{base}\"}}}}'\n"
             ));
@@ -595,13 +617,14 @@ mod tests {
             fixture.git(&["checkout", "--detach", &base]);
             fixture.git(&["merge", "--no-ff", "-m", "Merge", &head]);
             fixture . json ("event.json" , & json ! ({ "pull_request" : { "head" : { "sha" : head } , "base" : { "sha" : base , "ref" : "main" } } })) ;
-            fixture.environment.set(
-                "GITHUB_EVENT_PATH",
-                fixture.root().join("event.json").as_os_str(),
+            fixture.environment.values.insert(
+                ("GITHUB_EVENT_PATH").into(),
+                (fixture.root().join("event.json").as_os_str()).into(),
             );
-            fixture
-                .environment
-                .set("GITHUB_SHA", fixture.git(&["rev-parse", "HEAD"]));
+            fixture.environment.values.insert(
+                ("GITHUB_SHA").into(),
+                (fixture.git(&["rev-parse", "HEAD"])).into(),
+            );
             let output = Fixture::outputs(&fixture.run("plan", &[]).unwrap());
             assert_eq!(output["presentation_only"], (!executable).to_string());
         }

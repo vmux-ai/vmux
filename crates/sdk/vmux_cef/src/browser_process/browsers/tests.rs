@@ -24,7 +24,7 @@ use super::input::{
     modifiers_from_native_mouse_buttons, windowless_frame_interval_from_refresh_millihertz,
     windowless_frame_rate_from_refresh_millihertz,
 };
-use super::{Browsers, WebviewBrowser};
+use super::{Browsers, WebviewBrowser, has_browser};
 
 #[derive(Debug, Default)]
 pub(crate) struct FakeCloseLog {
@@ -159,8 +159,8 @@ fn close_all_force_closes_every_tracked_browser_and_devtools() {
     assert_eq!(closed.len(), 2);
     assert!(closed.contains(&first));
     assert!(closed.contains(&second));
-    assert!(!browsers.has_browser(first));
-    assert!(!browsers.has_browser(second));
+    assert!(!has_browser(&browsers, first));
+    assert!(!has_browser(&browsers, second));
     let recorded = log.lock().expect("lock fake close log");
     assert_eq!(recorded.devtools_closed, 2);
     assert_eq!(recorded.force_closes.len(), 2);

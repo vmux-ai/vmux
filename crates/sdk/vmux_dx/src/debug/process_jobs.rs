@@ -1,6 +1,6 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Output};
+use std::process::{Child, Command, Output};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -8,7 +8,7 @@ use bevy_ecs::prelude::Component;
 use vmux_job::CancelToken;
 
 use super::jobs::{CleanupData, Guard, Payload, Retained};
-use crate::environment::Environment;
+use crate::environment::{CommandSpec, Environment};
 use crate::execution::{Execution, Failure};
 use crate::target_lock::TargetLock;
 
@@ -31,7 +31,7 @@ impl TryFrom<(ProbeProcess, CancelToken, Arc<Guard>)> for Payload<Result<Output,
         if bool::from(&cancel) {
             return Err(Failure::from("Debug IO canceled"));
         }
-        let mut command = job.environment.command(job.program, &job.cwd);
+        let mut command = Command::from(CommandSpec(&job.environment, job.program, &job.cwd));
         command.args(job.arguments);
         let output =
             Output::try_from(Execution::from((command, &cancel, false))).map_err(Failure::from);
@@ -63,7 +63,7 @@ impl TryFrom<(HashInput, CancelToken, Arc<Guard>)> for Payload<Output> {
         if bool::from(&cancel) {
             return Err(Failure::from("Debug IO canceled"));
         }
-        let mut command = job.environment.command("git", &job.cwd);
+        let mut command = Command::from(CommandSpec(&job.environment, "git", &job.cwd));
         command.args(["hash-object", "--stdin"]);
         Output::try_from(Execution::from((command, &cancel, Some(&job.bytes), false)))
             .map(Self)
@@ -141,7 +141,7 @@ impl TryFrom<(CaptureOutput, CancelToken, Arc<Guard>)> for Payload<Output> {
         if bool::from(&cancel) {
             return Err(Failure::from("Debug IO canceled"));
         }
-        let mut command = job.environment.command(job.program, &job.cwd);
+        let mut command = Command::from(CommandSpec(&job.environment, job.program, &job.cwd));
         command.args(job.arguments);
         Output::try_from(Execution::from((command, &cancel, false)))
             .map(Self)
@@ -181,7 +181,7 @@ impl TryFrom<(RunProcess, CancelToken, Arc<Guard>)> for Payload<()> {
         if bool::from(&cancel) {
             return Err(Failure::from("Debug IO canceled"));
         }
-        let mut command = job.environment.command(job.program, &job.cwd);
+        let mut command = Command::from(CommandSpec(&job.environment, job.program, &job.cwd));
         command.args(job.arguments);
         <()>::try_from(Execution::from((command, &cancel)))
             .map(Self)
@@ -227,7 +227,7 @@ impl TryFrom<(SpawnProcess, CancelToken, Arc<Guard>)> for Payload<Arc<Process>> 
             io: guard.complete.clone(),
             route: route.clone(),
         });
-        let mut command = job.environment.command(job.program, &job.cwd);
+        let mut command = Command::from(CommandSpec(&job.environment, job.program, &job.cwd));
         command.args(job.arguments);
         let _ = crate::platform::ProcessGroupConfigured::from(&mut command);
         let child = command

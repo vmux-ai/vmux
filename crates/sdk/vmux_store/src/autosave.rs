@@ -108,7 +108,7 @@ impl Default for AutoSavePolicy {
         Self {
             debounce: Duration::from_millis(500),
             periodic: Some(Duration::from_secs(60)),
-            retry: BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(60)),
+            retry: BackoffPolicy::from((Duration::from_secs(1), Duration::from_secs(60))),
         }
     }
 }
@@ -117,7 +117,12 @@ impl AutoSavePolicy {
     pub const IMMEDIATE: Self = Self {
         debounce: Duration::ZERO,
         periodic: None,
-        retry: BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(60)),
+        retry: BackoffPolicy {
+            initial: Duration::from_secs(1),
+            max: Duration::from_secs(60),
+            max_attempts: None,
+            jitter_bps: 0,
+        },
     };
 }
 
@@ -234,13 +239,16 @@ fn on_dirty<S: Send + Sync + 'static>(
         commands
             .entity(entity)
             .remove::<SaveDue<S>>()
-            .insert(Debounce::<(DebounceTag, S)>::after(&clock, policy.debounce));
+            .insert(Debounce::<(DebounceTag, S)>::from((
+                &*clock,
+                policy.debounce,
+            )));
         if let Some(interval) = policy.periodic
             && !has_periodic
         {
             commands
                 .entity(entity)
-                .insert(Deadline::<(PeriodicTag, S)>::after(&clock, interval));
+                .insert(Deadline::<(PeriodicTag, S)>::from((&*clock, interval)));
         }
     }
 }
@@ -320,7 +328,7 @@ fn arm_dirty<S: Send + Sync + 'static>(
             {
                 commands
                     .entity(entity)
-                    .insert(Deadline::<(PeriodicTag, S)>::after(&clock, interval));
+                    .insert(Deadline::<(PeriodicTag, S)>::from((&*clock, interval)));
             }
             continue;
         }
@@ -331,13 +339,16 @@ fn arm_dirty<S: Send + Sync + 'static>(
         commands
             .entity(entity)
             .remove::<SaveDue<S>>()
-            .insert(Debounce::<(DebounceTag, S)>::after(&clock, policy.debounce));
+            .insert(Debounce::<(DebounceTag, S)>::from((
+                &*clock,
+                policy.debounce,
+            )));
         if let Some(interval) = policy.periodic
             && !has_periodic
         {
             commands
                 .entity(entity)
-                .insert(Deadline::<(PeriodicTag, S)>::after(&clock, interval));
+                .insert(Deadline::<(PeriodicTag, S)>::from((&*clock, interval)));
         }
     }
 }
@@ -430,11 +441,14 @@ fn on_result<S: Send + Sync + 'static>(
                     commands
                         .entity(entity)
                         .remove::<(SaveDue<S>, ForcedSaveDue<S>)>()
-                        .insert(Debounce::<(DebounceTag, S)>::after(&clock, policy.debounce));
+                        .insert(Debounce::<(DebounceTag, S)>::from((
+                            &*clock,
+                            policy.debounce,
+                        )));
                     if let Some(interval) = policy.periodic {
                         commands
                             .entity(entity)
-                            .insert(Deadline::<(PeriodicTag, S)>::after(&clock, interval));
+                            .insert(Deadline::<(PeriodicTag, S)>::from((&*clock, interval)));
                     }
                 }
             }

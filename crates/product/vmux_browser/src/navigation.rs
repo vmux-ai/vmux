@@ -98,7 +98,7 @@ fn drain_committed(
         }
         if ev.is_main_frame
             && let Some(browsers) = browsers.as_ref()
-            && browsers.has_browser(ev.webview)
+            && has_browser(browsers, ev.webview)
         {
             let Some((generation, revision)) =
                 commit_navigation(browsers, &ev.webview, &ev.url, ev.navigation_epoch)
@@ -545,7 +545,7 @@ mod committed_navigation_tests {
     use vmux_cef::core::prelude::{
         TransitionCore, TransitionQualifiers, WebviewCommittedNavigationEvent,
     };
-    use vmux_cef::prelude::WebviewCommittedNavigationReceiver;
+    use vmux_cef::prelude::{WebviewCommittedNavigationReceiver, has_browser};
     use vmux_ecs::channel::ChannelSender;
 
     #[derive(Resource, Default)]

@@ -8,6 +8,7 @@ use super::{
     Compile, Complete, DecideStep, Failed, Io, IoBundle, Owner, Package, Phase, Purpose, Received,
     Scope, Version,
 };
+use crate::environment::{EnvVar, RequiredEnvVar};
 use crate::execution::Failure;
 use crate::package::storage::cli_jobs::{CreateTemporary, Directory};
 use crate::platform::Host;
@@ -50,16 +51,20 @@ fn compile(
             else {
                 continue;
             };
-            if let Err(error) = settings.0.required("VMUX_UPDATE_PUBLIC_KEY") {
+            if let Err(error) =
+                RequiredEnvVar::try_from((&settings.0, "VMUX_UPDATE_PUBLIC_KEY")).map(|v| v.0)
+            {
                 commands.entity(entity).insert(Failed(Failure::from(error)));
                 continue;
             }
             let mut environment = settings.0.clone();
-            environment.remove("CARGO_BUILD_TARGET");
-            environment.remove("CARGO_ENCODED_RUSTFLAGS");
-            environment.remove("RUSTFLAGS");
-            let program = environment
-                .get("CARGO_BIN")
+            environment.values.remove(OsStr::new("CARGO_BUILD_TARGET"));
+            environment
+                .values
+                .remove(OsStr::new("CARGO_ENCODED_RUSTFLAGS"));
+            environment.values.remove(OsStr::new("RUSTFLAGS"));
+            let program = EnvVar::from((&environment, "CARGO_BIN"))
+                .0
                 .unwrap_or(OsStr::new("cargo"))
                 .to_owned();
             let config = crate::project_config::DxProjectConfig::try_from(&checkout.root)
@@ -182,7 +187,9 @@ fn prepare(
                 .entity(entity)
                 .insert((Version(version), Name::new(name)));
             let mut environment = settings.0.clone();
-            environment.set("VMUX_CLI_UPDATE_HANDOFF", "1");
+            environment
+                .values
+                .insert(("VMUX_CLI_UPDATE_HANDOFF").into(), ("1").into());
             *phase = Phase::Probe;
             commands.spawn(IoBundle::from((
                 entity,

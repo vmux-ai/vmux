@@ -1,6 +1,6 @@
 use serde_json::{Map, Value};
 use std::collections::HashSet;
-use vmux_i18n::Locale;
+use vmux_i18n::{Locale, LocalizedText};
 
 use super::items::{FieldProjector, ProjectedObjectFields};
 use super::search::SectionSearchText;
@@ -231,7 +231,7 @@ impl From<(&mut SectionProjector<'_>, &HashSet<String>)> for UnclaimedSectionLis
         let value = Value::Object(extra_scalars);
         let spec = SectionSpec {
             id: "general-extra".to_string(),
-            title: projector.locale.translate("settings-other"),
+            title: String::from(LocalizedText(projector.locale, "settings-other")),
             description: None,
             preview: None,
             synthetic_keys: Vec::new(),

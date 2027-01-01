@@ -216,7 +216,7 @@ fn schedule_deadline_wake(
         }
         commands
             .entity(entity)
-            .try_insert(Deadline::<PresentationTimeout>::at(transition.deadline));
+            .try_insert(Deadline::<PresentationTimeout>::from(transition.deadline));
     }
 }
 

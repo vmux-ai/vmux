@@ -25,12 +25,16 @@ fn main() {
         state.status = error;
     }
 
-    let mut config = DesktopConfig::new("Vmux Service Pairing & Auth")
-        .size(800, 520)
-        .page(&SERVICE_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("Vmux Service Pairing & Auth").into(),
+        width: 800,
+        height: 520,
+        startup_page: Some(&SERVICE_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
 
     App::new()
@@ -42,13 +46,17 @@ fn main() {
         .run();
 }
 
-static SERVICE_PAGE: Page = Page::pane("app://feature-service/", ServicePageView)
-    .titled("Service")
-    .with_permissions(&[
+static SERVICE_PAGE: Page = Page {
+    url: "app://feature-service/",
+    component: ServicePageView,
+    title: "Service",
+    permissions: &[
         ServiceDemoUiState::PERMISSION,
         RotateTokenEvent::PERMISSION,
         SetRelayEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 // Handles relay URL updates and pairing token rotation against RemoteAuthorizationStore.
 struct ServiceDemoPlugin;

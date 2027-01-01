@@ -1,6 +1,5 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_i18n::Locale;
 
 use super::{
     CommandContext, MenuCommandSelected, MenuContribution, MenuResolveInput, MenuTarget,
@@ -51,7 +50,7 @@ fn sync_resolved(
         .iter()
         .next()
         .map(|resolved| resolved.0.clone())
-        .unwrap_or_else(Locale::preferred);
+        .unwrap_or_default();
     let definitions: Vec<&CommandDefinition> = definitions.iter().collect();
     let contributions: Vec<&MenuContribution> = contributions.iter().collect();
     let keymap = keymaps.iter().next().map(|keymap| &keymap.0);

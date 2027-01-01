@@ -144,7 +144,7 @@ fn spawn(
         AutoSavePolicy {
             debounce: Duration::from_millis(500),
             periodic: Some(Duration::from_secs(60)),
-            retry: BackoffPolicy::exponential(Duration::from_secs(60), Duration::from_secs(60)),
+            retry: BackoffPolicy::from((Duration::from_secs(60), Duration::from_secs(60))),
         },
         SnapshotFilter { components },
         WorkspaceRestore::default(),

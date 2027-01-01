@@ -11,7 +11,8 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Commands, Entity};
 use vmux_api::media::{MediaKind, TypedMediaPath};
 use vmux_cef::prelude::{
-    Browsers, MediaAllowlistPermissions, attach_media_overlay, set_media_overlay,
+    Browsers, MediaAllowlistPermissions, attach_media_overlay, can_emit_to, detach_media_overlay,
+    has_browser, set_media_overlay,
 };
 use vmux_contract::event::{
     FileMediaEvent, FileOpenExternalRequest, FilePreviewItem, FilePreviewRequest, FilePreviewState,
@@ -131,7 +132,7 @@ fn send_initial(
     mut commands: Commands,
 ) {
     for (entity, file, media) in &media {
-        if !browsers.can_emit_to(&entity) {
+        if !can_emit_to(&browsers, &entity) {
             continue;
         }
         commands.trigger(vmux_contract::FileUiStateWrite::from_event(
@@ -164,7 +165,7 @@ fn attach_video_overlays(
         if media.kind != MediaKind::Video || !is_native_video {
             continue;
         }
-        if !browsers.has_browser(entity) {
+        if !has_browser(&browsers, entity) {
             continue;
         }
         attach_media_overlay(&browsers, &entity, &file.path.to_string_lossy());
@@ -183,7 +184,7 @@ fn file_video_rect(
     let Ok((file, dir)) = file_views.get(entity) else {
         return;
     };
-    if !browsers.has_browser(entity) {
+    if !has_browser(browsers, entity) {
         return;
     }
     let rect = &trigger.event().payload;
@@ -216,7 +217,7 @@ fn file_video_rect(
 
 fn detach_video_overlay<T: Component>(removed: On<Remove<T>>, browsers: Option<NonSend<Browsers>>) {
     if let Some(browsers) = browsers.as_deref() {
-        browsers.detach_media_overlay(&removed.event_target());
+        detach_media_overlay(browsers, &removed.event_target());
     }
 }
 
@@ -269,7 +270,7 @@ fn load_file_preview(
                 || ext.eq_ignore_ascii_case("mov")
         });
     if !is_native_video && let Some(browsers) = browsers.as_deref() {
-        browsers.detach_media_overlay(&entity);
+        detach_media_overlay(browsers, &entity);
     }
     if request.thumb
         && Option::<&str>::from(TypedMediaPath(MediaKind::Image, &path.to_string_lossy())).is_some()
@@ -303,7 +304,7 @@ fn load_file_preview(
     }
     if !browsers
         .as_deref()
-        .is_some_and(|browsers| browsers.can_emit_to(&entity))
+        .is_some_and(|browsers| can_emit_to(browsers, &entity))
     {
         return;
     }
@@ -350,7 +351,7 @@ fn drain_thumb_tasks(
             && files.contains(webview)
             && browsers
                 .as_deref()
-                .is_some_and(|browsers| browsers.can_emit_to(&webview))
+                .is_some_and(|browsers| can_emit_to(browsers, &webview))
         {
             commands.trigger(FilePreviewReady {
                 webview,

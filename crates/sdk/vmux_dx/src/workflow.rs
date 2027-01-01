@@ -11,7 +11,7 @@ use vmux_ecs::{CreatedAt, Cwd, OperationBundle, OperationState};
 use vmux_path::BoundedFile;
 
 use crate::Result;
-use crate::environment::Environment;
+use crate::environment::{CommandSpec, Environment};
 use crate::execution::Execution;
 use crate::fs_jobs::{ReadDir, ReadMetadata};
 use crate::host_steps::{NativeRunner, NativeStep, ReadyNativeStep};
@@ -25,6 +25,7 @@ use crate::{
     Accepted, Attempt, ExecuteStep, ExecutionSet, IncomingFilter, IncomingRow, Parallel,
     Predecessor, Predecessors, Settings, Step, Tail,
 };
+use std::process::Command;
 
 const MAX_WORKFLOW_BYTES: u64 = 1024 * 1024;
 
@@ -114,7 +115,7 @@ fn prepare_run(requests: Query<IncomingRow, IncomingFilter>, mut commands: Comma
                 continue;
             }
         };
-        let environment = Environment::current();
+        let environment = Environment::default();
         let storage = match Policy::try_from(&environment) {
             Ok(policy) => Storage::from(policy),
             Err(error) => {
@@ -194,7 +195,7 @@ fn execute_step(
                     Some(rel) => checkout.root.join(rel),
                     None => checkout.root.clone(),
                 };
-                let mut command = env.command("sh", &cwd);
+                let mut command = Command::from(CommandSpec(&env, "sh", &cwd));
                 command.args(["-e", "-c", &script]);
                 for (key, value) in &env_pairs {
                     command.env(key, value);

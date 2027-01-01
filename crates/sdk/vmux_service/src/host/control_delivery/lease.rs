@@ -91,10 +91,10 @@ fn offered(
                 commands
                     .entity(parent.parent())
                     .remove::<(Nonce, Connected)>()
-                    .insert(Deadline::<ControlRetryWake>::after(
-                        &clock,
+                    .insert(Deadline::<ControlRetryWake>::from((
+                        &*clock,
                         Duration::from_secs(3),
-                    ));
+                    )));
             }
         }
     }
@@ -172,10 +172,10 @@ fn withdrawn(
                 commands
                     .entity(parent.parent())
                     .remove::<(Nonce, Connected)>()
-                    .insert(Deadline::<ControlRetryWake>::after(
-                        &clock,
+                    .insert(Deadline::<ControlRetryWake>::from((
+                        &*clock,
                         Duration::from_secs(3),
-                    ));
+                    )));
             }
         }
     }

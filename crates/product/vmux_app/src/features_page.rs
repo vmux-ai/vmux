@@ -455,8 +455,8 @@ mod tests {
 
     impl Fixture {
         fn new() -> Self {
-            let previous = Locale::current();
-            Locale::from("en-US").make_current();
+            let previous = Locale::from(CurrentLocale);
+            let _ = CurrentLocale::from(&Locale::from("en-US"));
             Self { previous }
         }
 
@@ -495,7 +495,7 @@ mod tests {
 
     impl Drop for Fixture {
         fn drop(&mut self) {
-            self.previous.make_current();
+            let _ = CurrentLocale::from(&self.previous);
         }
     }
 

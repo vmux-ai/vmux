@@ -267,10 +267,10 @@ fn reconcile(
         if let Some(after) = retry.after.filter(|after| now < *after) {
             commands
                 .entity(node)
-                .try_insert(Deadline::<PrewarmDelay>::after(
-                    &clock,
+                .try_insert(Deadline::<PrewarmDelay>::from((
+                    &*clock,
                     after.saturating_sub(now),
-                ));
+                )));
         } else if retained < limit && remaining > 0 {
             remaining -= 1;
             retry.after = None;
@@ -290,10 +290,10 @@ fn reconcile(
         } else if retained < limit {
             commands
                 .entity(node)
-                .try_insert(Deadline::<PrewarmDelay>::after(
-                    &clock,
+                .try_insert(Deadline::<PrewarmDelay>::from((
+                    &*clock,
                     Duration::from_millis(16),
-                ));
+                )));
         }
         if fresh {
             commands.entity(node).insert(initial);

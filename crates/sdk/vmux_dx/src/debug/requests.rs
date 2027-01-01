@@ -5,6 +5,7 @@ use std::process;
 use bevy_ecs::prelude::*;
 
 use super::Work;
+use crate::environment::EnvVar;
 use crate::repository::Checkout;
 
 #[derive(Component, Clone)]
@@ -44,17 +45,17 @@ pub(super) struct Inheritance {
 
 impl From<&crate::environment::Environment> for Inheritance {
     fn from(environment: &crate::environment::Environment) -> Self {
-        let owner = environment
-            .get("VMUX_TARGET_LOCK_OWNER_PID")
+        let owner = EnvVar::from((&environment, "VMUX_TARGET_LOCK_OWNER_PID"))
+            .0
             .and_then(OsStr::to_str)
             .and_then(|value| value.parse().ok());
         Self {
             owner,
-            root: environment
-                .get("VMUX_BUILD_STORAGE_ROOT")
+            root: EnvVar::from((&environment, "VMUX_BUILD_STORAGE_ROOT"))
+                .0
                 .map(OsStr::to_os_string),
-            target: environment
-                .get("VMUX_TARGET_LOCK_TARGET")
+            target: EnvVar::from((&environment, "VMUX_TARGET_LOCK_TARGET"))
+                .0
                 .map(OsStr::to_os_string),
         }
     }
@@ -62,7 +63,7 @@ impl From<&crate::environment::Environment> for Inheritance {
 
 impl Default for Inheritance {
     fn default() -> Self {
-        Self::from(&crate::environment::Environment::current())
+        Self::from(&crate::environment::Environment::default())
     }
 }
 

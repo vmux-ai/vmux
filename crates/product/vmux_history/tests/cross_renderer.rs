@@ -19,7 +19,7 @@ use vmux_history::event::{
 use vmux_history::state::HistoryUiState;
 use vmux_history::ui::Page;
 use vmux_ui::hooks::UiStateSnapshots;
-use vmux_ui::i18n::{Locale, translate};
+use vmux_ui::i18n::{CurrentLocale, Locale, translate};
 use vmux_ui::page::{PageMountConfig, UiPagePlugin};
 use vmux_ui::surface::Renderer;
 use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
@@ -126,7 +126,7 @@ struct RecordedHistoryEvents {
 
 #[test]
 fn single_history_page_renders_html_dom_and_interactive_ansi_tui_grid() {
-    Locale::from("en-US").make_current();
+    let _ = CurrentLocale::from(&Locale::from("en-US"));
 
     let html = render_html_with_state(sample_history_state(false));
     assert!(html.contains("data-vmux-collection-toolbar"), "{html}");

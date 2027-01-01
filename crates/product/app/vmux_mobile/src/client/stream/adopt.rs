@@ -126,10 +126,10 @@ fn open(
                 connected.0 = false;
                 commands
                     .entity(op.owner)
-                    .insert(StreamReconnectDeadline::after(
-                        &clock,
+                    .insert(StreamReconnectDeadline::from((
+                        &*clock,
                         StreamReconnect::DELAY,
-                    ));
+                    )));
                 commands.entity(entity).insert(OperationState::Failed);
             }
         }
@@ -206,10 +206,10 @@ fn read(
                 connected.0 = false;
                 commands
                     .entity(op.owner)
-                    .insert(StreamReconnectDeadline::after(
-                        &clock,
+                    .insert(StreamReconnectDeadline::from((
+                        &*clock,
                         StreamReconnect::DELAY,
-                    ));
+                    )));
                 OperationState::Failed
             }
             StreamReadOutcome::Refused(ApiError::Unauthorized) => {

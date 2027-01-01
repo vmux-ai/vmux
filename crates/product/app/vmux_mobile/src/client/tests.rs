@@ -33,7 +33,7 @@ use vmux_ecs::time::Clock;
 use vmux_ecs::{OperationRetained, OperationState};
 use vmux_transport::{ClientCredential, DeviceId};
 use vmux_ui::hooks::transport::HostBinding;
-use vmux_ui::i18n::Locale;
+use vmux_ui::i18n::{CurrentLocale, Locale};
 
 use crate::client::RemoteClientDomainPlugin;
 use crate::client::actions::{MountInterestAdded, MountInterestKind};
@@ -148,7 +148,7 @@ struct MobileFixture {
 
 impl MobileFixture {
     fn start() -> Self {
-        Locale::from("en-US").make_current();
+        let _ = CurrentLocale::from(&Locale::from("en-US"));
         let clock = Clock::fake(1_000);
         let mut app = App::new();
         app.insert_resource(clock.clone())

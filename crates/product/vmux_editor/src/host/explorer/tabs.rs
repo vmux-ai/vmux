@@ -370,7 +370,7 @@ fn emit_open_editors(
     mut commands: Commands,
 ) {
     for (entity, file_view, state, edit) in &query {
-        if !browsers.can_emit_to(&entity) {
+        if !can_emit_to(&browsers, &entity) {
             continue;
         }
         let active_dirty = edit.map(|edit| edit.core.revision.dirty).unwrap_or(false);

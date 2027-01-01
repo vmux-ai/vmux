@@ -1,7 +1,7 @@
 use vmux_api::space::ProjectRowKind;
 use vmux_shell::state::LayoutUiState;
 
-use crate::theme::Theme;
+use crate::theme::{AnsiBold, AnsiMuted, AnsiPrimary, SurfaceRow, Theme};
 
 use super::{HitMap, SanitizedTerminalText};
 
@@ -87,28 +87,32 @@ impl From<SidebarProjectsSection<'_>> for () {
                 hits.sidebar_project_rows.push((row_y, path.to_owned()));
             }
             let dot = if is_active {
-                theme.primary("●")
+                String::from(AnsiPrimary(theme, "●"))
             } else {
-                theme.muted("○")
+                String::from(AnsiMuted(theme, "○"))
             };
             let clean_label = String::from(SanitizedTerminalText(label));
             let clean_branch = String::from(SanitizedTerminalText(branch));
             let branch_text = if !clean_branch.is_empty() {
-                format!(" {}", theme.muted(&clean_branch))
+                format!(" {}", String::from(AnsiMuted(theme, &clean_branch)))
             } else {
                 String::new()
             };
             let line = format!(" {dot} {clean_label}{branch_text}");
             if is_active {
-                rows.push(theme.surface_row(&theme.bold(&line), inner));
+                rows.push(String::from(SurfaceRow(
+                    theme,
+                    &String::from(AnsiBold(theme, &line)),
+                    inner,
+                )));
             } else {
-                rows.push(theme.muted(&line));
+                rows.push(String::from(AnsiMuted(theme, &line)));
             }
         }
         let add_y = base_y + rows.len() as u16;
         if add_y < content_end_y {
             hits.sidebar_add_project_row = Some(add_y);
         }
-        rows.push(theme.muted(" + Add project"));
+        rows.push(String::from(AnsiMuted(theme, " + Add project")));
     }
 }

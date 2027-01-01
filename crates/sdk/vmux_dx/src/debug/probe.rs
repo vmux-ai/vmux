@@ -15,7 +15,9 @@ use crate::debug::jobs::PathMetadata;
 use crate::debug::jobs::ReadDirectory;
 use crate::debug::jobs::RunProcess;
 use crate::debug::jobs::SpawnProcess;
+use crate::environment::EnvVar;
 use crate::execution::Failure;
+use crate::product::ProductMetadata;
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
@@ -89,14 +91,12 @@ fn prepare_frontend(
                 SpawnProcess::from((
                     &settings.0,
                     &checkout.root.join("website"),
-                    settings
+                    EnvVar::from((&settings.0, "TAILWINDCSS"))
                         .0
-                        .get("TAILWINDCSS")
                         .filter(|value| !value.is_empty())
                         .or_else(|| {
-                            settings
+                            EnvVar::from((&settings.0, "TAILWINDCSS_BIN"))
                                 .0
-                                .get("TAILWINDCSS_BIN")
                                 .filter(|value| !value.is_empty())
                         })
                         .unwrap_or(OsStr::new("tailwindcss"))
@@ -164,9 +164,8 @@ fn serve(
             RunProcess::from((
                 &settings.0,
                 cwd.as_path(),
-                settings
+                EnvVar::from((&settings.0, "DX_BIN"))
                     .0
-                    .get("DX_BIN")
                     .unwrap_or(OsStr::new("dx"))
                     .to_owned(),
                 arguments,
@@ -276,7 +275,7 @@ fn run_start(
         }
         let profile = &request.profile;
         let previous_phase = *phase;
-        let product = match settings.0.product(&checkout.root) {
+        let product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
             Ok(product) => product,
             Err(error) => {
                 commands
@@ -413,7 +412,7 @@ fn inspect_local(
             }
             continue;
         }
-        if let Err(error) = settings.0.product(&checkout.root) {
+        if let Err(error) = ProductMetadata::try_from((&settings.0, &checkout.root)) {
             commands
                 .entity(entity)
                 .insert(Failed(Failure::from(error.to_string())));

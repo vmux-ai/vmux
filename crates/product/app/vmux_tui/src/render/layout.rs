@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-use crate::theme::{BarPosition, Theme};
+use crate::theme::{AnsiMuted, BarPosition, HeaderRow, Theme};
 use crate::world::Rect;
 
 pub(super) const MIN_COLS: u16 = 20;
@@ -46,7 +46,11 @@ impl From<TooSmallFrame> for String {
             let _ = write!(
                 out,
                 "\x1b[{y};1H{}",
-                frame.theme.panel_row(&frame.theme.muted(text), w)
+                String::from(HeaderRow(
+                    frame.theme,
+                    &String::from(AnsiMuted(frame.theme, text)),
+                    w,
+                ))
             );
         }
         out

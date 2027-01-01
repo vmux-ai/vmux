@@ -355,7 +355,10 @@ fn render_workspace(
         "{}",
         TuiBarDraw {
             rect: header_rect,
-            left: &format!(" {} · Vmux TUI Framework", theme.primary("●")),
+            left: &format!(
+                " {} · Vmux TUI Framework",
+                String::from(vmux_tui::AnsiPrimary(theme, "●"))
+            ),
             right: &format!("theme: {} ", screen.theme.as_ref()),
             theme,
         }

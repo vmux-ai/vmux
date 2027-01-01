@@ -110,10 +110,10 @@ fn send(
             .insert((vmux_ecs::OperationState::Running, CatalogStarted(now)))
             .remove::<CatalogQueued>();
         if let Some(clock) = clock.as_deref() {
-            target.insert(Deadline::<CatalogTimeout>::after(
+            target.insert(Deadline::<CatalogTimeout>::from((
                 clock,
                 CATALOG_REQUEST_TIMEOUT,
-            ));
+            )));
         }
         commands
             .entity(parent.parent())

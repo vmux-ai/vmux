@@ -254,7 +254,7 @@ mod tests {
             .world_mut()
             .spawn((
                 NativePeer,
-                Deadline::<PollDelay>::after(&clock, Duration::from_secs(1)),
+                Deadline::<PollDelay>::from((&*clock, Duration::from_secs(1))),
             ))
             .id();
         app.update();
@@ -262,7 +262,10 @@ mod tests {
 
         app.world_mut()
             .entity_mut(peer)
-            .insert(Deadline::<PollDelay>::after(&clock, Duration::from_secs(3)));
+            .insert(Deadline::<PollDelay>::from((
+                &*clock,
+                Duration::from_secs(3),
+            )));
 
         clock.advance(Duration::from_secs(1));
         app.update();

@@ -2,7 +2,10 @@ use super::frame::{CommandBarWindowedOpen, WindowedFrameRect};
 use crate::host::CommandBarRoute;
 use bevy_ecs::prelude::*;
 use bevy_math::prelude::*;
-use vmux_cef::prelude::{Browsers, set_windowed_corner_radius, set_windowed_frame};
+use vmux_cef::prelude::{
+    Browsers, nudge_windowed_repaint, raise_windowed_to_front, resize_browser,
+    set_windowed_corner_radius, set_windowed_focus, set_windowed_frame, set_windowed_hidden,
+};
 use vmux_contract::command_bar::CommandBarNativeSize;
 use vmux_page::webview::WindowedPageFrames;
 
@@ -166,7 +169,7 @@ impl Command for SyncCommandBarWindowed {
         {
             let browsers = world.non_send::<Browsers>();
             match frame_res {
-                Err(()) => browsers.set_windowed_hidden(&self.entity, true),
+                Err(()) => set_windowed_hidden(browsers, &self.entity, true),
                 Ok(frame) => {
                     let (fw, fh) = (frame.width_px, frame.height_px);
                     let (left, top) = if self.render_hidden {
@@ -175,10 +178,11 @@ impl Command for SyncCommandBarWindowed {
                         (frame.left_px, frame.top_px)
                     };
                     if self.render_hidden && !self.owns_input {
-                        browsers.set_windowed_focus(&self.entity, false);
+                        set_windowed_focus(browsers, &self.entity, false);
                     }
                     set_windowed_frame(browsers, &self.entity, left, top, fw, fh, self.scale);
-                    browsers.resize(
+                    resize_browser(
+                        browsers,
                         &self.entity,
                         Vec2::new(fw / self.scale, fh / self.scale),
                         self.scale,
@@ -188,14 +192,14 @@ impl Command for SyncCommandBarWindowed {
                         let r = CommandBarWindowedFrame::NATIVE_RADIUS_PX * self.scale;
                         set_windowed_corner_radius(browsers, &self.entity, r, self.scale, true);
                     }
-                    browsers.set_windowed_hidden(&self.entity, false);
+                    set_windowed_hidden(browsers, &self.entity, false);
                     if self.render_hidden {
                         next_open = Some(false);
                     } else {
-                        browsers.raise_windowed_to_front(&self.entity);
-                        browsers.set_windowed_focus(&self.entity, true);
+                        raise_windowed_to_front(browsers, &self.entity);
+                        set_windowed_focus(browsers, &self.entity, true);
                         if !self.was_open || self.size_changed {
-                            browsers.nudge_windowed_repaint(&self.entity);
+                            nudge_windowed_repaint(browsers, &self.entity);
                             next_open = Some(true);
                         }
                     }

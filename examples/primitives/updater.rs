@@ -9,12 +9,16 @@ use vmux_sdk::window::update::{
 };
 
 fn main() {
-    let mut config = DesktopConfig::new("SDK Primitive: UpdatePlugin")
-        .size(640, 440)
-        .page(&UPDATER_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("SDK Primitive: UpdatePlugin").into(),
+        width: 640,
+        height: 440,
+        startup_page: Some(&UPDATER_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
     let update_config = UpdateConfig::new("0.1.0")
         .with_endpoint("stable", "https://example.invalid/updates/stable.json")
@@ -29,13 +33,17 @@ fn main() {
         .run();
 }
 
-static UPDATER_PAGE: Page = Page::pane("app://primitive-updater/", UpdaterView)
-    .titled("Auto-Updater")
-    .with_permissions(&[
+static UPDATER_PAGE: Page = Page {
+    url: "app://primitive-updater/",
+    component: UpdaterView,
+    title: "Auto-Updater",
+    permissions: &[
         UpdaterDemoUiState::PERMISSION,
         SwitchChannelEvent::PERMISSION,
         TriggerCheckEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 struct UpdaterExamplePlugin;
 

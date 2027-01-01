@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::watch;
 use tokio::time;
-use vmux_ecs::time::BackoffPolicy;
+use vmux_ecs::time::{BackoffPolicy, NextBackoff};
 use vmux_transport::framing::{FrameStream, FrameStreamRoundTrip, RoundTripError};
 use vmux_transport::quic::endpoint::{QuicAddress, QuicClientEndpoint, SelfSignedIdentity, Trust};
 use vmux_transport::quic::tunnel::{TunnelMtu, TunnelSocket};
@@ -25,8 +25,12 @@ use crate::storage::pairing::RelayStorage;
 
 const MIN_BUDGET: usize = 1200 + 64;
 const STABLE_SESSION: Duration = Duration::from_secs(60);
-const BACKOFF_POLICY: BackoffPolicy =
-    BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(30));
+const BACKOFF_POLICY: BackoffPolicy = BackoffPolicy {
+    initial: Duration::from_secs(1),
+    max: Duration::from_secs(30),
+    max_attempts: None,
+    jitter_bps: 0,
+};
 
 pub(crate) struct RemoteDialer {
     pub(crate) state: RemoteState,
@@ -428,12 +432,11 @@ struct NextBackoffDelay(Duration);
 impl From<(&mut Backoff, &SessionEnd)> for NextBackoffDelay {
     fn from((backoff, ended): (&mut Backoff, &SessionEnd)) -> Self {
         if matches!(ended, SessionEnd::Registered { held, .. } if *held >= STABLE_SESSION) {
-            backoff.policy.reset(&mut backoff.attempts);
+            backoff.attempts = 0;
         }
         Self(
-            backoff
-                .policy
-                .next_delay(&mut backoff.attempts)
+            NextBackoff::from((backoff.policy, &mut backoff.attempts))
+                .0
                 .unwrap_or(backoff.policy.max),
         )
     }

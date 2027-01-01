@@ -5,7 +5,7 @@ use crate::host::explorer::OutlineRows;
 use crate::host::feedback::EditFailure;
 use crate::host::highlight::{HighlightScheme, HighlightedSnippet};
 use crate::host::panel::{CompletionResult, ReferencesResult};
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, can_emit_to};
 use vmux_ecs::UiEvent;
 
 use bevy_app::prelude::*;
@@ -44,7 +44,7 @@ fn project_ui_response(
     mut commands: Commands,
 ) {
     let event = trigger.event();
-    let ready = browsers.can_emit_to(&event.target);
+    let ready = can_emit_to(&browsers, &event.target);
     let dark = schemes.iter().next().is_none_or(|scheme| scheme.dark);
     let origin = event.origin;
     match &event.kind {

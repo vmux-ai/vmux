@@ -140,7 +140,7 @@ fn arm_deadlines(
     for entity in &requests {
         commands
             .entity(entity)
-            .insert(Deadline::<RequestTimeout>::after(clock, policy.timeout));
+            .insert(Deadline::<RequestTimeout>::from((clock, policy.timeout)));
     }
 }
 

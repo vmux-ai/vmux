@@ -3,7 +3,7 @@ use std::path::Path;
 #[cfg(not(target_arch = "wasm32"))]
 use vmux_path::BoundedFile;
 
-use crate::Locale;
+use crate::{CatalogRegistered, Locale};
 
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_OVERRIDE_BYTES: u64 = 2 * 1024 * 1024;
@@ -16,7 +16,7 @@ impl From<(&Path, &Locale)> for OverrideDir {
         let _ = (dir, locale);
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let tag = locale.as_str();
+            let tag = locale.as_ref();
             let lang = tag.split('-').next().unwrap_or(tag);
             for (index, candidate) in [lang, tag].into_iter().enumerate() {
                 if index == 1 && candidate == lang {
@@ -33,7 +33,7 @@ impl From<(&Path, &Locale)> for OverrideDir {
                 } else {
                     Locale::from(candidate)
                 };
-                if let Err(error) = target.register_catalog(&source) {
+                if let Err(error) = CatalogRegistered::try_from((&target, source.as_str())) {
                     tracing::warn!(
                         "Ignoring invalid locale override {}: {error}",
                         path.display()

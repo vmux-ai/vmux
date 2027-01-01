@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_cef::core::prelude::WebviewCommittedNavigationEvent;
 use vmux_cef::prelude::{
     Browsers, ConsoleReceiver, EvalResultEvent, EvalResultReceiver, NetworkReceiver,
-    SnapshotResult, evaluate_js_with_result, request_snapshot,
+    SnapshotResult, evaluate_js_with_result, execute_js, has_browser, request_snapshot,
 };
 
 use crate::page_backend::{
@@ -155,8 +155,8 @@ fn submit_scripts(
     If(cef_browsers): If<NonSend<Browsers>>,
 ) {
     for dispatch in scripts.read() {
-        if cef_browsers.has_browser(dispatch.webview) {
-            cef_browsers.execute_js(&dispatch.webview, &dispatch.script);
+        if has_browser(&cef_browsers, dispatch.webview) {
+            execute_js(&cef_browsers, &dispatch.webview, &dispatch.script);
         }
     }
 }

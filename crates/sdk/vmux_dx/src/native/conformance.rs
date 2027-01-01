@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use super::{Native, NativeCargo, NativeEnvRequired, NativeRun};
 use crate::Result;
+use crate::environment::EnvVar;
 use crate::fs_jobs::CreateDirAll;
 use crate::project_config::DxProjectConfig;
 
@@ -25,13 +26,13 @@ impl TryFrom<Native> for ConformanceRunner {
             .0
             .join(&conformance.desktop_bin);
         let binary = PathBuf::from(
-            native
-                .environment
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .get("VMUX_BIN")
-                .map(OsStr::to_os_string)
-                .unwrap_or_else(|| OsString::from(&default)),
+            EnvVar::from((
+                &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+                "VMUX_BIN",
+            ))
+            .0
+            .map(OsStr::to_os_string)
+            .unwrap_or_else(|| OsString::from(&default)),
         );
         if binary == default {
             let mut args: Vec<OsString> = vec!["build".into()];

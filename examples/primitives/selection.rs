@@ -7,12 +7,16 @@ use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 // Solves mutually-exclusive item selection per UI scope (e.g. sidebar files vs open tabs)
 // without manual deselection bugs.
 fn main() {
-    let mut config = DesktopConfig::new("ECS Primitive: SelectionPlugin")
-        .size(680, 480)
-        .page(&SELECTION_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("ECS Primitive: SelectionPlugin").into(),
+        width: 680,
+        height: 480,
+        startup_page: Some(&SELECTION_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
     App::new()
         .add_plugins((
@@ -23,14 +27,18 @@ fn main() {
         .run();
 }
 
-static SELECTION_PAGE: Page = Page::pane("app://primitive-selection/", SelectionView)
-    .titled("Selection")
-    .with_permissions(&[
+static SELECTION_PAGE: Page = Page {
+    url: "app://primitive-selection/",
+    component: SelectionView,
+    title: "Selection",
+    permissions: &[
         SelectionUiState::PERMISSION,
         PickItemEvent::PERMISSION,
         ClearSelectionEvent::PERMISSION,
         AddItemEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 struct SelectionExamplePlugin;
 

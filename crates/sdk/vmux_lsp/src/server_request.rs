@@ -157,10 +157,10 @@ fn on_apply_edit(
         },
     ));
     if let Some(clock) = clock.as_deref() {
-        spawned.insert(Deadline::<ServerRequestTimeout>::after(
+        spawned.insert(Deadline::<ServerRequestTimeout>::from((
             clock,
             ServerRequestPending::MAX_WAIT,
-        ));
+        )));
     }
 }
 

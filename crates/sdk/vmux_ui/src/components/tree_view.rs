@@ -2,7 +2,7 @@ use crate::cn::cn;
 use crate::components::virtual_list::{
     VirtualList, VirtualListRow, VirtualRange, VirtualScrollAlign,
 };
-use crate::i18n::translate;
+use crate::i18n::{CharacterDirection, CurrentLocale, Locale, translate};
 use crate::icon::{LineIcon, LineIconView};
 use dioxus::prelude::*;
 
@@ -170,7 +170,7 @@ pub fn VirtualTree(
                         }
                     }
                     Key::ArrowRight | Key::ArrowLeft => {
-                        let is_rtl = crate::i18n::Locale::current().direction()
+                        let is_rtl = CharacterDirection::from(&Locale::from(CurrentLocale))
                             == unic_langid::CharacterDirection::RTL;
                         let expand_key = if is_rtl {
                             Key::ArrowLeft

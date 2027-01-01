@@ -189,9 +189,9 @@ impl ProjectionPages {
     fn available(&mut self, page: &ProjectionPage, available: bool) {
         let mut browsers = self.app.world_mut().non_send_mut::<Browsers>();
         if available {
-            browsers.set_externally_hosted(page.layout);
+            set_externally_hosted(&mut browsers, page.layout);
         } else {
-            browsers.unset_externally_hosted(page.layout);
+            unset_externally_hosted(&mut browsers, page.layout);
         }
     }
 }

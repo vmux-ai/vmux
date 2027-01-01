@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use bevy_ecs::prelude::*;
 use vmux_ecs::CollectionView;
 use vmux_ecs::input::NativeKeyInput;
-use vmux_i18n::Locale;
+use vmux_i18n::{Locale, LocalizedText};
 use vmux_manifest::command::{
     Binding, CommandDefinition, KeyCombo, KeyContext, KeyLabel, Keymap, KeymapConflict, KeymapView,
     LocalizedCommandName, Modifiers, ResolvedKey, Shortcut, ShortcutResolves,
@@ -80,7 +80,7 @@ impl
         for definition in definitions {
             labels.insert(
                 definition.id.clone(),
-                LocalizedCommandName::from((&**definition, locale.as_str())).0,
+                LocalizedCommandName::from((&**definition, locale.as_ref())).0,
             );
             let default_label = definition.shortcut_label.clone().or_else(|| {
                 Vec::<Binding>::from(&**definition)
@@ -99,7 +99,7 @@ impl
         let mut grouped: BTreeMap<String, BTreeMap<(String, String), Vec<BindingView>>> =
             BTreeMap::new();
         let view = KeymapView::from((keymap, context));
-        let general = locale.translate("shortcuts-general");
+        let general = String::from(LocalizedText(locale, "shortcuts-general"));
         for (_, binding) in &keymap.bindings {
             let Some(label) = labels.get(binding.command.as_str()) else {
                 continue;

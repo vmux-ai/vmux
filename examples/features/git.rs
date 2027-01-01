@@ -16,12 +16,16 @@ fn main() {
     <()>::try_from(InitialSnapshot(&checkout, "Initial commit")).unwrap();
     std::fs::write(root.join("notes.txt"), "untracked change\n").unwrap();
 
-    let mut config = DesktopConfig::new("Vmux Git Inspector")
-        .size(760, 540)
-        .page(&GIT_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("Vmux Git Inspector").into(),
+        width: 760,
+        height: 540,
+        startup_page: Some(&GIT_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
 
     App::new()
@@ -42,9 +46,13 @@ fn main() {
         .run();
 }
 
-static GIT_PAGE: Page = Page::pane("app://feature-git/", GitInspectorPageView)
-    .titled("Git")
-    .with_permissions(&[GitInspectorUiState::PERMISSION, RefreshGitEvent::PERMISSION]);
+static GIT_PAGE: Page = Page {
+    url: "app://feature-git/",
+    component: GitInspectorPageView,
+    title: "Git",
+    permissions: &[GitInspectorUiState::PERMISSION, RefreshGitEvent::PERMISSION],
+    ..Page::DEFAULT
+};
 
 struct GitDemoPlugin;
 

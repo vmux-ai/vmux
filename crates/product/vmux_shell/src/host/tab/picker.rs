@@ -7,7 +7,7 @@ use vmux_contract::{CommandBarContribution, CommandBarQueryChanged, Contribution
 use vmux_ecs::Active;
 use vmux_ecs::{ActivateRequest, CommandSet, LastActivatedAt};
 use vmux_manifest::command::{CommandBarDismiss, CommandBarOpenRequest, ResolvedLocale};
-use vmux_ui::i18n::Locale;
+use vmux_ui::i18n::{Locale, LocalizedText};
 
 use crate::pane::LeafPane;
 use crate::space::Space;
@@ -136,10 +136,10 @@ fn open_choose_tree(
     let locale = locales
         .iter()
         .next()
-        .map_or_else(Locale::preferred, |l| l.0.clone());
+        .map_or_else(Locale::default, |l| l.0.clone());
     open.write(CommandBarOpenRequest {
         picker: Some(CommandBarPicker::new(CHOOSE_TREE_PICKER)),
-        picker_placeholder: locale.translate("command-choose-tree"),
+        picker_placeholder: String::from(LocalizedText(&locale, "command-choose-tree")),
         picker_numbered: true,
         keep_open: true,
         ..Default::default()
@@ -155,10 +155,10 @@ fn open_find_window(
     let locale = locales
         .iter()
         .next()
-        .map_or_else(Locale::preferred, |l| l.0.clone());
+        .map_or_else(Locale::default, |l| l.0.clone());
     open.write(CommandBarOpenRequest {
         picker: Some(CommandBarPicker::new(FIND_WINDOW_PICKER)),
-        picker_placeholder: locale.translate("command-find-window"),
+        picker_placeholder: String::from(LocalizedText(&locale, "command-find-window")),
         picker_typed: true,
         keep_open: true,
         ..Default::default()
@@ -174,10 +174,10 @@ fn open_rename(
     let locale = locales
         .iter()
         .next()
-        .map_or_else(Locale::preferred, |l| l.0.clone());
+        .map_or_else(Locale::default, |l| l.0.clone());
     open.write(CommandBarOpenRequest {
         picker: Some(CommandBarPicker::new(RENAME_TAB_PICKER)),
-        picker_placeholder: locale.translate("command-rename-tab-prompt"),
+        picker_placeholder: String::from(LocalizedText(&locale, "command-rename-tab-prompt")),
         picker_typed: true,
         keep_open: true,
         ..Default::default()

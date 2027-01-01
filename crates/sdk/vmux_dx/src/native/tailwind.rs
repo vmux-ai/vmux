@@ -5,10 +5,12 @@ use std::ffi::OsString;
 use super::dependencies::TailwindInstaller;
 use super::{Native, NativeEnvPresent, NativeEnvValue};
 use crate::Result;
+use crate::environment::CommandSpec;
 use crate::execution::Execution;
 use crate::fs_jobs::{CreateDirAll, ReadMetadata};
 use crate::platform::ExecutableFile;
 use crate::tailwind::TailwindPlan;
+use std::process::Command;
 
 pub struct NativeTailwind(pub Native);
 
@@ -35,13 +37,15 @@ impl TryFrom<&NativeTailwind> for OsString {
                 .environment
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
-                .set("TAILWINDCSS", binary.clone());
+                .values
+                .insert(("TAILWINDCSS").into(), binary.clone());
             tailwind
                 .0
                 .environment
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
-                .set("TAILWINDCSS_BIN", binary.clone());
+                .values
+                .insert(("TAILWINDCSS_BIN").into(), binary.clone());
             return Ok(binary);
         }
         if let Some(path_env) = NativeEnvValue::from((&tailwind.0, "PATH")).0 {
@@ -56,13 +60,15 @@ impl TryFrom<&NativeTailwind> for OsString {
                         .environment
                         .lock()
                         .unwrap_or_else(|p| p.into_inner())
-                        .set("TAILWINDCSS", path.clone());
+                        .values
+                        .insert(("TAILWINDCSS").into(), path.clone());
                     tailwind
                         .0
                         .environment
                         .lock()
                         .unwrap_or_else(|p| p.into_inner())
-                        .set("TAILWINDCSS_BIN", path.clone());
+                        .values
+                        .insert(("TAILWINDCSS_BIN").into(), path.clone());
                     return Ok(path);
                 }
             }
@@ -74,13 +80,15 @@ impl TryFrom<&NativeTailwind> for OsString {
             .environment
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .set("TAILWINDCSS", resolved.clone());
+            .values
+            .insert(("TAILWINDCSS").into(), resolved.clone());
         tailwind
             .0
             .environment
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .set("TAILWINDCSS_BIN", resolved.clone());
+            .values
+            .insert(("TAILWINDCSS_BIN").into(), resolved.clone());
         Ok(resolved)
     }
 }
@@ -100,11 +108,11 @@ impl TryFrom<(&Native, &TailwindPlan)> for NativeTailwind {
         if let Some(parent) = plan.target.output.parent() {
             CreateDirAll::try_from(parent.to_path_buf())?;
         }
-        let mut command = native
-            .environment
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .command(&binary, &native.checkout.root);
+        let mut command = Command::from(CommandSpec(
+            &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+            &binary,
+            &native.checkout.root,
+        ));
         command
             .current_dir(&plan.target.root)
             .args(Vec::<OsString>::from(plan));

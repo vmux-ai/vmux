@@ -1,6 +1,6 @@
 use std::fmt;
 
-use vmux_ui::i18n::{Locale, TranslationValue};
+use vmux_ui::i18n::{FormattedText, Locale, TranslationValue};
 
 #[derive(Clone, Copy)]
 pub(super) struct ProcessMemory(pub(super) u64);
@@ -28,20 +28,23 @@ pub(super) struct ProcessUptime<'a>(pub(super) u64, pub(super) &'a Locale);
 impl From<ProcessUptime<'_>> for String {
     fn from(ProcessUptime(seconds, locale): ProcessUptime<'_>) -> Self {
         if seconds < 60 {
-            locale.translate_with(
+            String::from(FormattedText(
+                locale,
                 "services-uptime-seconds",
                 &[("seconds", TranslationValue::Number(seconds as i64))],
-            )
+            ))
         } else if seconds < 3600 {
-            locale.translate_with(
+            String::from(FormattedText(
+                locale,
                 "services-uptime-minutes",
                 &[
                     ("minutes", TranslationValue::Number((seconds / 60) as i64)),
                     ("seconds", TranslationValue::Number((seconds % 60) as i64)),
                 ],
-            )
+            ))
         } else if seconds < 86400 {
-            locale.translate_with(
+            String::from(FormattedText(
+                locale,
                 "services-uptime-hours",
                 &[
                     ("hours", TranslationValue::Number((seconds / 3600) as i64)),
@@ -50,9 +53,10 @@ impl From<ProcessUptime<'_>> for String {
                         TranslationValue::Number(((seconds % 3600) / 60) as i64),
                     ),
                 ],
-            )
+            ))
         } else {
-            locale.translate_with(
+            String::from(FormattedText(
+                locale,
                 "services-uptime-days",
                 &[
                     ("days", TranslationValue::Number((seconds / 86400) as i64)),
@@ -61,7 +65,7 @@ impl From<ProcessUptime<'_>> for String {
                         TranslationValue::Number(((seconds % 86400) / 3600) as i64),
                     ),
                 ],
-            )
+            ))
         }
     }
 }

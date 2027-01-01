@@ -1,5 +1,5 @@
 use crate::cn::cn;
-use crate::i18n::translate;
+use crate::i18n::{CharacterDirection, CurrentLocale, Locale, translate};
 use dioxus::prelude::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -94,7 +94,7 @@ pub fn SplitPane(
                     let Some(handler) = on_ratio_change else {
                         return;
                     };
-                    let is_rtl = crate::i18n::Locale::current().direction()
+                    let is_rtl = CharacterDirection::from(&Locale::from(CurrentLocale))
                         == unic_langid::CharacterDirection::RTL;
                     let delta = match (is_horizontal, event.key()) {
                         (true, Key::ArrowLeft) => if is_rtl { step } else { -step },

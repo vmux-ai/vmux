@@ -23,6 +23,7 @@ use crate::browser_process::browsers::{
 };
 use crate::browser_process::custom_scheme::{RawMediaRequestSender, SchemeRequestSender};
 use crate::browser_process::permission_handler::PendingMediaPermissions;
+use crate::browser_process::{close_browser, has_browser, resize_browser};
 use crate::cef_state::{
     ConsoleSender, EvalResultSender, MediaPermissionSender, NetworkSender, WebviewCefStateSender,
 };
@@ -132,7 +133,7 @@ impl Plugin for WebviewPlugin {
         app.world_mut()
             .register_component_hooks::<WebviewSource>()
             .on_despawn(|mut world: DeferredWorld, ctx: HookContext| {
-                world.non_send_mut::<Browsers>().close(&ctx.entity);
+                close_browser(&mut world.non_send_mut::<Browsers>(), &ctx.entity);
             });
     }
 
@@ -325,7 +326,7 @@ fn create_webview(
     WINIT_WINDOWS.with(|winit_windows| {
         let winit_windows = winit_windows.borrow();
         for view in webviews.iter() {
-            if browsers.has_browser(view.entity) {
+            if has_browser(&browsers, view.entity) {
                 continue;
             }
             let window_entity = view.host_window.map(|host| host.0).or(primary_window);
@@ -426,7 +427,7 @@ fn resize(
             .map(|w| w.resolution.scale_factor())
             .filter(|s| s.is_finite() && *s > 0.0)
             .unwrap_or(1.0);
-        browsers.resize(&webview, size.0, device_scale_factor);
+        resize_browser(&browsers, &webview, size.0, device_scale_factor);
     }
 }
 

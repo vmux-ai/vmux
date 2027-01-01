@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::knowledge::{KnowledgeProperty, KnowledgeReference};
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, can_emit_to};
 use vmux_contract::event::{
     FileNoteEditDismissRequest, FileNoteEditRequest, FileNoteEvent,
     FileNotePropertiesToggleRequest, FilePropertyDraftRequest, FilePropertyDraftState,
@@ -139,7 +139,7 @@ fn render(
         commands.entity(entity).insert(NoteSent);
         return;
     }
-    if !browsers.can_emit_to(&entity) {
+    if !can_emit_to(&browsers, &entity) {
         return;
     }
     let Some(note) = edit.cache.parsed_note.clone() else {
@@ -205,7 +205,7 @@ fn emit_resolved(
     let Ok((file, edit)) = notes.get(entity) else {
         return;
     };
-    if file.path != resolved.path || !browsers.can_emit_to(&entity) {
+    if file.path != resolved.path || !can_emit_to(&browsers, &entity) {
         return;
     }
     let Some(mut note) = edit.cache.parsed_note.clone() else {

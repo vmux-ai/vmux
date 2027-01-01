@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_reflect::prelude::*;
 use vmux_api::editor::TreeWidth;
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, can_emit_to};
 use vmux_contract::FileUiStateWrite;
 use vmux_contract::event::{
     ExplorerDocument, ExplorerFilesToggle, ExplorerFindInFilesRequest, ExplorerOpenEditorsToggle,
@@ -164,7 +164,7 @@ fn emit(
     mut commands: Commands,
 ) {
     for (entity, child_of, viewport) in &views {
-        if !browsers.can_emit_to(&entity) {
+        if !can_emit_to(&browsers, &entity) {
             continue;
         }
         let scope = child_of.map(ChildOf::parent).unwrap_or(entity);

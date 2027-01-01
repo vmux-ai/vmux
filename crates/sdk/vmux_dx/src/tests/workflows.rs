@@ -6,9 +6,11 @@ use vmux_ecs::OperationBundle;
 
 use super::Fixture;
 use crate::debug::jobs::AcquiredLock;
+use crate::environment::EnvVar;
 use crate::steps::*;
 use crate::target_lock::TryTargetLock;
 use crate::*;
+use std::ffi::OsStr;
 
 #[test]
 fn native_receipts_cannot_cross_their_captured_operation_when_a_step_is_reparented() {
@@ -37,8 +39,10 @@ fn native_receipts_cannot_cross_their_captured_operation_when_a_step_is_reparent
                 attempt: 1,
             },
         ));
-        let mut environment = Environment::current();
-        environment.remove("VMUX_DX_OWNER_ORACLE");
+        let mut environment = Environment::default();
+        environment
+            .values
+            .remove(OsStr::new("VMUX_DX_OWNER_ORACLE"));
         let other = fixture
             .app
             .world_mut()
@@ -81,14 +85,12 @@ fn native_receipts_cannot_cross_their_captured_operation_when_a_step_is_reparent
         });
         fixture.app.update();
         assert!(
-            fixture
-                .app
-                .world()
-                .get::<Settings>(other)
-                .unwrap()
-                .0
-                .get("VMUX_DX_OWNER_ORACLE")
-                .is_none()
+            EnvVar::from((
+                &fixture.app.world().get::<Settings>(other).unwrap().0,
+                "VMUX_DX_OWNER_ORACLE"
+            ))
+            .0
+            .is_none()
         );
         assert!(fixture.app.world().get_entity(step).is_err());
         assert_eq!(

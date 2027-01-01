@@ -5,7 +5,7 @@ use bevy_ecs::system::{Commands as EcsCommands, SystemState};
 use vmux_api::PageIcon;
 use vmux_api::browser::{BrowserModalBoundsRequest, BrowserModalCloseRequest, BrowserModalState};
 use vmux_cef::prelude::IpcEventRawChannel;
-use vmux_cef::prelude::{Browsers, HostWindow, JsEmitEventPlugin, Receive};
+use vmux_cef::prelude::{Browsers, HostWindow, JsEmitEventPlugin, Receive, execute_js};
 use vmux_contract::agent::AgentRequestApplySet;
 use vmux_contract::browser::{BrowserAuthDismissed, BrowserAuthTarget};
 use vmux_contract::layout::BrowserModalProjection;
@@ -292,7 +292,11 @@ fn install_escape(
 ) {
     for event in loaded.read() {
         if popups.contains(event.webview) {
-            browsers.execute_js(&event.webview, r#"document.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); cef.emit({channel:'vmux-authentication-popup-close'}); } }, true);"#);
+            execute_js(
+                &browsers,
+                &event.webview,
+                r#"document.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); cef.emit({channel:'vmux-authentication-popup-close'}); } }, true);"#,
+            );
         }
     }
 }

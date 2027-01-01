@@ -283,10 +283,10 @@ fn keep_awake_while_revealing(
         if let Some(clock) = clock.as_deref() {
             commands
                 .entity(entity)
-                .insert(Deadline::<RevealWakeTick>::after(
+                .insert(Deadline::<RevealWakeTick>::from((
                     clock,
                     Duration::from_millis(16),
-                ));
+                )));
         } else if let Some(proxy) = &proxy {
             let _ = (**proxy).send_event(WinitUserEvent::WakeUp);
         }

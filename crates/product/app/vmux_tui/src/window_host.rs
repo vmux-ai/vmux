@@ -77,7 +77,7 @@ impl From<(u16, u16, PathBuf, Option<ThemePreset>)> for TuiWindowHost {
         ));
         app.finish();
         app.cleanup();
-        let palette = Theme::new(theme, true).palette();
+        let palette = Theme::from((theme, true)).palette;
         let mut host = Self {
             app,
             _store_dir: store_guard,
@@ -107,7 +107,7 @@ impl From<TuiWindowHostMut<'_>> for bool {
         if frame.content.is_empty() || (!frame.full_clear && frame.content == host.0.last_output) {
             return false;
         }
-        let palette = Theme::new(display.theme, true).palette();
+        let palette = Theme::from((display.theme, true)).palette;
         let output = frame.content.clone();
         host.0.last_output = output.clone();
         if frame.full_clear {
@@ -129,7 +129,7 @@ impl From<TuiWindowHostMut<'_>> for Palette {
             .single(world)
             .map(|display| display.theme)
             .unwrap_or_default();
-        Theme::new(theme, true).palette()
+        Theme::from((theme, true)).palette
     }
 }
 
@@ -174,7 +174,7 @@ mod tests {
         ));
         app.finish();
         app.cleanup();
-        let palette = Theme::new(theme, true).palette();
+        let palette = Theme::from((theme, true)).palette;
         let mut host = TuiWindowHost {
             app,
             _store_dir: StoreDirGuard(store_dir),

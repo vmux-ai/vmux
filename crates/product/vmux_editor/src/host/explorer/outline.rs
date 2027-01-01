@@ -3,7 +3,7 @@ use bevy_app::prelude::*;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Changed, Commands};
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, can_emit_to};
 use vmux_contract::event::{OutlineEvent, OutlineRow};
 use vmux_ecs::Dirty;
 use vmux_ecs::page::PageReady;
@@ -123,7 +123,7 @@ fn emit_markdown(
         }
         if !browsers
             .as_deref()
-            .is_some_and(|browsers| browsers.can_emit_to(&entity))
+            .is_some_and(|browsers| can_emit_to(browsers, &entity))
         {
             continue;
         }
@@ -144,7 +144,7 @@ fn clear_on_file_change(
     mut commands: Commands,
 ) {
     for entity in &query {
-        if browsers.can_emit_to(&entity) {
+        if can_emit_to(&browsers, &entity) {
             commands.trigger(vmux_contract::FileUiStateWrite::from_event(
                 entity,
                 &OutlineEvent { items: Vec::new() },

@@ -12,7 +12,9 @@ use super::state::Phase;
 use super::state::Purpose;
 use super::state::PurposeKind;
 use super::state::Scanned;
+use crate::environment::{EnvVar, RequiredEnvVar};
 use crate::execution::Failure;
+use crate::product::ProductMetadata;
 use crate::project_config::DxProjectConfig;
 use crate::repository::Checkout;
 use crate::storage_runtime::jobs::DirectoryEntries;
@@ -147,7 +149,7 @@ fn inspect_signatures(
         else {
             continue;
         };
-        let product = match settings.0.product(&checkout.root) {
+        let product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
             Ok(product) => product,
             Err(error) => {
                 commands
@@ -254,19 +256,14 @@ fn sign(
         };
         let mut just_signed = None;
         for (receipt, owner, purpose, _) in &outputs {
-            if owner.0 != entity {
-                continue;
-            };
-            let Some(target) = purpose
-                .entity
-                .as_ref()
-                .filter(|_| purpose.kind == PurposeKind::Signature)
-            else {
-                continue;
-            };
-            commands.entity(*target).insert(Signed);
-            just_signed = Some(*target);
-            commands.entity(receipt).despawn();
+            if owner.0 == entity
+                && purpose.kind == PurposeKind::Signature
+                && let Some(target) = purpose.entity
+            {
+                commands.entity(target).insert(Signed);
+                just_signed = Some(target);
+                commands.entity(receipt).despawn();
+            }
         }
         let mut next = None;
         for (target, path, identifier, order, parent) in &targets {
@@ -288,7 +285,7 @@ fn sign(
         };
         let result = (|| -> crate::Result<Vec<OsString>> {
             let project = DxProjectConfig::try_from(&checkout.root)?;
-            let product = settings.0.product(&checkout.root)?;
+            let product = ProductMetadata::try_from((&settings.0, &checkout.root))?;
             let entitlements = path
                 .0
                 .file_name()
@@ -306,17 +303,20 @@ fn sign(
                         .map(|rel| checkout.root.join(rel))
                 })
                 .unwrap_or_else(|| (&product["VMUX_HOST_ENTITLEMENTS"]).into());
-            let mut arguments = vec![
-                "--force".into(),
-                "--verify".into(),
-                "--sign".into(),
-                settings.0.required("APPLE_SIGNING_IDENTITY")?.to_owned(),
+            let mut arguments: Vec<OsString> =
+                ["--force", "--verify", "--sign"].map(OsString::from).into();
+            arguments.push(
+                RequiredEnvVar::try_from((&settings.0, "APPLE_SIGNING_IDENTITY"))?
+                    .0
+                    .to_owned(),
+            );
+            arguments.extend([
                 "--options".into(),
                 "runtime".into(),
                 "--entitlements".into(),
                 entitlements.into_os_string(),
-            ];
-            if let Some(keychain) = settings.0.get("CODESIGN_KEYCHAIN") {
+            ]);
+            if let Some(keychain) = EnvVar::from((&settings.0, "CODESIGN_KEYCHAIN")).0 {
                 arguments.extend(["--keychain".into(), keychain.to_owned()]);
             }
             if let Some(identifier) = &identifier.0 {
@@ -327,16 +327,12 @@ fn sign(
         })();
         match result {
             Ok(arguments) => {
+                let purpose = Purpose {
+                    kind: PurposeKind::Signature,
+                    entity: Some(target),
+                };
                 commands.spawn(CaptureRequest::from((
-                    entity,
-                    Purpose {
-                        kind: PurposeKind::Signature,
-                        entity: Some(target),
-                    },
-                    checkout,
-                    settings,
-                    "codesign",
-                    arguments,
+                    entity, purpose, checkout, settings, "codesign", arguments,
                 )));
             }
             Err(error) => {

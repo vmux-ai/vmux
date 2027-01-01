@@ -11,6 +11,7 @@ use super::{
     Complete, DecideStep, Failed, Io, IoBundle, Owner, Package, Phase, Published, Purpose,
     Received, Scope,
 };
+use crate::environment::{EnvVar, RequiredEnvVar};
 use crate::execution::Failure;
 use crate::package::publication;
 use crate::package::storage::cli_jobs::{Bytes, Directory, ReadArchive, WriteArchive};
@@ -137,7 +138,9 @@ fn sign_archive(
             if owner.0 != entity || !matches!(purpose.purpose, Purpose::Archive) {
                 continue;
             }
-            let key = match settings.0.required("VMUX_UPDATE_PRIVATE_KEY") {
+            let key = match RequiredEnvVar::try_from((&settings.0, "VMUX_UPDATE_PRIVATE_KEY"))
+                .map(|v| v.0)
+            {
                 Ok(key) => key.to_owned(),
                 Err(error) => {
                     commands.entity(entity).insert(Failed(Failure::from(error)));
@@ -151,9 +154,8 @@ fn sign_archive(
                 Capture {
                     environment: settings.0.clone(),
                     directory: checkout.root.clone(),
-                    program: settings
+                    program: EnvVar::from((&settings.0, "CARGO_BIN"))
                         .0
-                        .get("CARGO_BIN")
                         .unwrap_or(OsStr::new("cargo"))
                         .to_owned(),
                     arguments: vec![
@@ -164,9 +166,8 @@ fn sign_archive(
                         "--private-key".into(),
                         key,
                         "--password".into(),
-                        settings
+                        EnvVar::from((&settings.0, "VMUX_UPDATE_PRIVATE_KEY_PASSWORD"))
                             .0
-                            .get("VMUX_UPDATE_PRIVATE_KEY_PASSWORD")
                             .unwrap_or(OsStr::new(""))
                             .to_owned(),
                     ],
@@ -194,26 +195,24 @@ fn sign_binary(
         if *phase != Phase::SignBinary || pending.iter().any(|owner| owner.0 == entity) {
             continue;
         }
-        let identity = match settings.0.required("APPLE_SIGNING_IDENTITY") {
-            Ok(value) => value.to_owned(),
-            Err(error) => {
-                commands.entity(entity).insert(Failed(Failure::from(error)));
-                continue;
-            }
-        };
-        let entitlements = settings
+        let identity =
+            match RequiredEnvVar::try_from((&settings.0, "APPLE_SIGNING_IDENTITY")).map(|v| v.0) {
+                Ok(value) => value.to_owned(),
+                Err(error) => {
+                    commands.entity(entity).insert(Failed(Failure::from(error)));
+                    continue;
+                }
+            };
+        let entitlements = EnvVar::from((&settings.0, "VMUX_HOST_ENTITLEMENTS"))
             .0
-            .get("VMUX_HOST_ENTITLEMENTS")
             .map(PathBuf::from)
             .unwrap_or_else(|| checkout.root.join("packaging/macos/Vmux.entitlements"));
-        let namespace = settings
+        let namespace = EnvVar::from((&settings.0, "VMUX_HOST_NAMESPACE"))
             .0
-            .get("VMUX_HOST_NAMESPACE")
             .unwrap_or(OsStr::new("ai.vmux"))
             .to_string_lossy();
-        let identifier = settings
+        let identifier = EnvVar::from((&settings.0, "VMUX_HOST_CLI_ID"))
             .0
-            .get("VMUX_HOST_CLI_ID")
             .map(OsStr::to_owned)
             .unwrap_or_else(|| format!("{namespace}.cli").into());
         let mut arguments = vec![
@@ -226,7 +225,7 @@ fn sign_binary(
             "--entitlements".into(),
             entitlements.into_os_string(),
         ];
-        if let Some(keychain) = settings.0.get("CODESIGN_KEYCHAIN") {
+        if let Some(keychain) = EnvVar::from((&settings.0, "CODESIGN_KEYCHAIN")).0 {
             arguments.extend(["--keychain".into(), keychain.to_owned()]);
         }
         arguments.extend([
@@ -282,9 +281,8 @@ fn verify(
         let result = (|| -> crate::Result<()> {
             let key_text = String::from_utf8(
                 STANDARD.decode(
-                    settings
-                        .0
-                        .required("VMUX_UPDATE_PUBLIC_KEY")?
+                    RequiredEnvVar::try_from((&settings.0, "VMUX_UPDATE_PUBLIC_KEY"))
+                        .map(|v| v.0)?
                         .as_encoded_bytes(),
                 )?,
             )?;

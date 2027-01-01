@@ -9,12 +9,16 @@ use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 // Solves overlapping async mutations on the same target: FIFO queuing for writes
 // (SerializePerTarget) and automatic cancellation of superseded fetches (SupersedePrevious).
 fn main() {
-    let mut config = DesktopConfig::new("ECS Primitive: OperationPolicy")
-        .size(760, 520)
-        .page(&POLICY_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("ECS Primitive: OperationPolicy").into(),
+        width: 760,
+        height: 520,
+        startup_page: Some(&POLICY_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
     App::new()
         .add_plugins((
@@ -24,13 +28,17 @@ fn main() {
         .run();
 }
 
-static POLICY_PAGE: Page = Page::pane("app://primitive-operation-policy/", PolicyView)
-    .titled("Operation Policies")
-    .with_permissions(&[
+static POLICY_PAGE: Page = Page {
+    url: "app://primitive-operation-policy/",
+    component: PolicyView,
+    title: "Operation Policies",
+    permissions: &[
         PolicyUiState::PERMISSION,
         SpawnOpEvent::PERMISSION,
         CompleteOpEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 struct PolicyExamplePlugin;
 

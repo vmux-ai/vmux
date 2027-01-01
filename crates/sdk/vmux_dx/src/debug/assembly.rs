@@ -9,7 +9,9 @@ use super::requests::{Bundle, BundlePhase, Signature, SignaturePhase};
 use super::state::{CopyFrom, Destination, Draft, Input, Linking, Rpath, Sources, StdlibSlot};
 use super::{Complete, DecideStep, Failed, IoRequest, Owner, Root, Sequence};
 use crate::debug::jobs::{CaptureOutput, CopyFile};
+use crate::environment::EnvVar;
 use crate::execution::Failure;
+use crate::product::ProductMetadata;
 
 pub(super) struct AssemblyPlugin;
 
@@ -62,7 +64,7 @@ fn copy_resources(
             continue;
         }
         let previous_phase = *phase;
-        let product = match settings.0.product(&checkout.root) {
+        let product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
             Ok(product) => product,
             Err(error) => {
                 commands
@@ -174,7 +176,7 @@ fn configure_service(
             continue;
         }
         let previous_phase = *phase;
-        let product = match settings.0.product(&checkout.root) {
+        let product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
             Ok(product) => product,
             Err(error) => {
                 commands
@@ -211,9 +213,8 @@ fn configure_service(
         );
         for key in ["CFBundleExecutable", "CFBundleName", "CFBundleDisplayName"] {
             let update = format!("Set :{key} {service_name}");
-            let program = settings
+            let program = EnvVar::from((&settings.0, "PLIST_BUDDY"))
                 .0
-                .get("PLIST_BUDDY")
                 .unwrap_or(OsStr::new("/usr/libexec/PlistBuddy"))
                 .to_owned();
             let args = vec!["-c".into(), update.into(), service_plist.as_os_str().into()];
@@ -231,9 +232,8 @@ fn configure_service(
             ),
             "Set :LSUIElement true".into(),
         ] {
-            let program = settings
+            let program = EnvVar::from((&settings.0, "PLIST_BUDDY"))
                 .0
-                .get("PLIST_BUDDY")
                 .unwrap_or(OsStr::new("/usr/libexec/PlistBuddy"))
                 .to_owned();
             let args = vec!["-c".into(), update.into(), service_plist.as_os_str().into()];
@@ -272,7 +272,7 @@ fn bundle_service(
             continue;
         }
         let previous_phase = *phase;
-        let _product = match settings.0.product(&checkout.root) {
+        let _product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
             Ok(product) => product,
             Err(error) => {
                 commands
@@ -365,7 +365,7 @@ fn bundle_wait(
             continue;
         }
         let previous_phase = *phase;
-        if let Err(error) = settings.0.product(&checkout.root) {
+        if let Err(error) = ProductMetadata::try_from((&settings.0, &checkout.root)) {
             commands
                 .entity(entity)
                 .insert(Failed(Failure::from(error.to_string())));
@@ -398,9 +398,8 @@ fn bundle_wait(
             CaptureOutput::from((
                 &settings.0,
                 &checkout.root,
-                settings
+                EnvVar::from((&settings.0, "RUSTC"))
                     .0
-                    .get("RUSTC")
                     .unwrap_or(OsStr::new("rustc"))
                     .to_owned(),
                 ["--print", "target-libdir"].map(OsString::from).into(),
@@ -435,7 +434,7 @@ fn bundle_desktop(
             continue;
         }
         let previous_phase = *phase;
-        let _product = match settings.0.product(&checkout.root) {
+        let _product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
             Ok(product) => product,
             Err(error) => {
                 commands

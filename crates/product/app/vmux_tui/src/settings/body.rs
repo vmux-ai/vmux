@@ -3,7 +3,10 @@ use std::fmt::Write as _;
 use vmux_setting::state::SettingsUiState;
 
 use crate::render::HitMap;
-use crate::theme::{Rgb, Theme};
+use crate::theme::{
+    AnsiBold, AnsiFgBg, AnsiMuted, AnsiPrimary, DisplayWidth, FittedTitle, HeaderRow, Rgb,
+    SurfaceRow, Theme,
+};
 use crate::world::Rect;
 
 use super::badge::SettingsBadgeCanvas;
@@ -29,7 +32,7 @@ pub(super) struct SettingsBodyCanvas<'a> {
 impl From<SettingsBodyCanvas<'_>> for () {
     fn from(canvas: SettingsBodyCanvas<'_>) -> Self {
         let theme = canvas.theme;
-        let p = theme.palette();
+        let p = theme.palette;
         let fg_bold = |rgb: Rgb, text: &str| {
             if theme.color {
                 format!("\x1b[1;38;2;{};{};{}m{text}\x1b[0m", rgb.0, rgb.1, rgb.2)
@@ -37,8 +40,8 @@ impl From<SettingsBodyCanvas<'_>> for () {
                 text.to_owned()
             }
         };
-        let side_sep = theme.fg_bg(p.muted, p.header, "│");
-        let border = theme.fg_bg(p.primary, p.header, "│");
+        let side_sep = String::from(AnsiFgBg(theme, p.muted, p.header, "│"));
+        let border = String::from(AnsiFgBg(theme, p.primary, p.header, "│"));
         let right_x = canvas.rect.x + canvas.rect.w.saturating_sub(1);
         for idx in 0..canvas.body_h {
             let y = canvas.rect.y + 1 + idx as u16;
@@ -47,20 +50,28 @@ impl From<SettingsBodyCanvas<'_>> for () {
             } else if let Some(section) = canvas.state.sections.get(idx) {
                 canvas.hits.settings_section_rows.push((y, idx));
                 let selected = idx == canvas.active_section;
-                let name = Theme::fit_title(&section.title, canvas.side_w.saturating_sub(3));
+                let name =
+                    String::from(FittedTitle(&section.title, canvas.side_w.saturating_sub(3)));
                 let text = if selected {
-                    format!("{} {}", theme.primary("▍"), theme.bold(&name))
+                    format!(
+                        "{} {}",
+                        String::from(AnsiPrimary(theme, "▍")),
+                        String::from(AnsiBold(theme, &name))
+                    )
                 } else {
-                    format!("  {}", theme.muted(&name))
+                    format!("  {}", String::from(AnsiMuted(theme, &name)))
                 };
                 let col = if selected && canvas.modal.focus == FocusColumn::Sections {
-                    theme.surface_row(&text, canvas.side_w)
+                    String::from(SurfaceRow(theme, &text, canvas.side_w))
                 } else {
-                    theme.header_row(&text, canvas.side_w)
+                    String::from(HeaderRow(theme, &text, canvas.side_w))
                 };
                 format!("{col}{side_sep}")
             } else {
-                format!("{}{side_sep}", theme.header_row("", canvas.side_w))
+                format!(
+                    "{}{side_sep}",
+                    String::from(HeaderRow(theme, "", canvas.side_w))
+                )
             };
             let row_idx = canvas.scroll + idx;
             let right = if let Some(row) = canvas.rows.get(row_idx) {
@@ -77,7 +88,7 @@ impl From<SettingsBodyCanvas<'_>> for () {
                     let cursor = if adjusting {
                         fg_bold(p.gold, "◆")
                     } else if selected {
-                        theme.primary("›")
+                        String::from(AnsiPrimary(theme, "›"))
                     } else {
                         " ".into()
                     };
@@ -85,7 +96,7 @@ impl From<SettingsBodyCanvas<'_>> for () {
                     let label_budget = (width * 36 / 100)
                         .clamp(10, 24)
                         .min(width.saturating_sub(6));
-                    let left_w = Theme::display_width(&left_prefix).min(label_budget);
+                    let left_w = DisplayWidth::from(&left_prefix).0.min(label_budget);
                     let right_budget = width.saturating_sub(left_w + 3).max(4);
                     let badge = String::from(SettingsBadgeCanvas {
                         theme,
@@ -104,12 +115,12 @@ impl From<SettingsBodyCanvas<'_>> for () {
                     })
                 };
                 if selected {
-                    theme.surface_row(&raw, width)
+                    String::from(SurfaceRow(theme, &raw, width))
                 } else {
-                    theme.header_row(&raw, width)
+                    String::from(HeaderRow(theme, &raw, width))
                 }
             } else {
-                theme.header_row("", canvas.field_w)
+                String::from(HeaderRow(theme, "", canvas.field_w))
             };
             let _ = write!(
                 canvas.out,

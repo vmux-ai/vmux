@@ -8,7 +8,7 @@ use bevy_math::prelude::Vec2;
 use bevy_window::prelude::Window;
 use vmux_cef::prelude::{
     BinIpcSurfaceGeneration, Browsers, HostWindow, WebviewWindowed, set_windowed_frame,
-    try_raise_windowed_to_front,
+    set_windowed_hidden, try_raise_windowed_to_front, windowed_view_ready,
 };
 use vmux_contract::layout::surface::LayoutCef;
 use vmux_contract::layout::window::FocusedWindow;
@@ -264,7 +264,7 @@ fn apply(
         let valid = active && current.is_some_and(|current| current == *target);
         let bound = valid && WindowedViewWindowMatch::from((&*browsers, owner, target.window)).0;
         if bound {
-            browsers.set_windowed_hidden(&owner, false);
+            set_windowed_hidden(&browsers, &owner, false);
             set_windowed_frame(
                 &browsers,
                 &owner,
@@ -279,7 +279,7 @@ fn apply(
             attempt: request.0,
             ready: bound
                 && WindowedViewWindowMatch::from((&*browsers, owner, target.window)).0
-                && browsers.windowed_view_ready(&owner),
+                && windowed_view_ready(&browsers, &owner),
         });
     }
 }

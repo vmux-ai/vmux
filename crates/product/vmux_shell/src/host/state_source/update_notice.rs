@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, can_emit_to};
 use vmux_contract::{UpdateStage, UpdateState};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::ui::UiIpcReady;
@@ -75,7 +75,7 @@ fn push(
     let delivery_ready = surface_ready
         || browsers
             .as_ref()
-            .is_some_and(|browsers| browsers.can_emit_to(&cef_e));
+            .is_some_and(|browsers| can_emit_to(browsers, &cef_e));
     if !delivery_ready {
         return;
     }

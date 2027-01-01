@@ -5,6 +5,7 @@ use super::{
 use crate::Settings;
 use crate::ci::runtime::io::fs::{Print, Written};
 use crate::ci::runtime::io::process::{Capture, Captured, CapturedText};
+use crate::environment::EnvVar;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
@@ -151,7 +152,7 @@ fn start(
                 .insert(Completed::from("Invalid cache repository"));
             continue;
         }
-        let closed_pr = match settings.0.get("VMUX_CACHE_CLOSED_PR") {
+        let closed_pr = match EnvVar::from((&settings.0, "VMUX_CACHE_CLOSED_PR")).0 {
             None => None,
             Some(value) if value.is_empty() => None,
             Some(value) => match value
@@ -485,7 +486,10 @@ mod tests {
     #[test]
     fn retention_preserves_latest_generation_per_ref_and_unknown_cache_types() {
         let mut fixture = Fixture::new();
-        fixture.environment.set("VMUX_CACHE_CLOSED_PR", "");
+        fixture
+            .environment
+            .values
+            .insert(("VMUX_CACHE_CLOSED_PR").into(), ("").into());
         let prefix = format!(
             "vmux-source-v4-Linux-X64-test-{}-{}",
             "c".repeat(64),
@@ -536,7 +540,10 @@ mod tests {
     #[test]
     fn closed_pr_cleanup_refuses_open_prs_foreign_branches_and_incomplete_pages() {
         let mut fixture = Fixture::new();
-        fixture.environment.set("VMUX_CACHE_CLOSED_PR", "5");
+        fixture
+            .environment
+            .values
+            .insert(("VMUX_CACHE_CLOSED_PR").into(), ("5").into());
         fixture.json("pull.json", &json!({"number": 5, "state": "open"}));
         fixture.json(
             "caches.json",
@@ -576,7 +583,10 @@ mod tests {
     #[test]
     fn paginated_retention_waits_for_the_complete_inventory_before_deleting() {
         let mut fixture = Fixture::new();
-        fixture.environment.set("VMUX_CACHE_CLOSED_PR", "");
+        fixture
+            .environment
+            .values
+            .insert(("VMUX_CACHE_CLOSED_PR").into(), ("").into());
         let prefix = format!(
             "vmux-source-v4-Linux-X64-test-{}-{}",
             "c".repeat(64),
@@ -640,7 +650,10 @@ esac
     #[test]
     fn closed_pr_cleanup_deletes_only_verified_cache_ids_and_reports_delete_failures() {
         let mut fixture = Fixture::new();
-        fixture.environment.set("VMUX_CACHE_CLOSED_PR", "5");
+        fixture
+            .environment
+            .values
+            .insert(("VMUX_CACHE_CLOSED_PR").into(), ("5").into());
         fixture.json("pull.json", &json!({"number": 5, "state": "closed"}));
         let row = json!({"id": 1, "key": "opaque-cache-key", "ref": "refs/pull/5/merge", "created_at": "2026-01-01T00:00:00Z", "last_accessed_at": "2026-01-01T00:00:00Z", "size_in_bytes": 1});
         fixture.mock_gh("#!/bin/sh\ncase \"$*\" in\n*DELETE*) echo \"$*\" >> deleted; test ! -f refuse ;;\n*pulls/5*) cat pull.json ;;\n*ref=refs%2Fpull%2F5%2Fmerge*) cat caches.json ;;\n*) exit 1 ;;\nesac\n");
@@ -668,7 +681,10 @@ esac
     #[test]
     fn unrelated_compiler_objects_do_not_consume_the_source_inventory_bound() {
         let mut fixture = Fixture::new();
-        fixture.environment.set("VMUX_CACHE_CLOSED_PR", "");
+        fixture
+            .environment
+            .values
+            .insert(("VMUX_CACHE_CLOSED_PR").into(), ("").into());
         let prefix = format!(
             "vmux-source-v4-Linux-X64-test-{}-{}",
             "c".repeat(64),

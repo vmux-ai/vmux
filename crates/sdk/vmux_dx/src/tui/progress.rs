@@ -9,6 +9,7 @@ use vmux_ecs::OperationState;
 use vmux_ecs::cli::{CliInvocation, CliOutcome};
 
 use crate::debug::jobs::{AcquireTarget, AcquiredLock};
+use crate::environment::EnvVar;
 use crate::policy::GIB;
 use crate::repository::Checkout;
 use crate::steps::StoragePreflightStep;
@@ -223,9 +224,8 @@ fn track_sessions(
                     session.branch = Some(name.to_owned());
                 }
                 if let Some(settings) = settings
-                    && let Some(profile) = settings
+                    && let Some(profile) = EnvVar::from((&settings.0, "VMUX_BUILD_PROFILE"))
                         .0
-                        .get("VMUX_BUILD_PROFILE")
                         .and_then(|value| value.to_str())
                 {
                     session.profile = Some(profile.to_owned());

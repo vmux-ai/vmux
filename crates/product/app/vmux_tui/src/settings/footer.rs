@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-use crate::theme::Theme;
+use crate::theme::{AnsiFgBg, AnsiMuted, HeaderRow, Theme};
 use crate::world::Rect;
 
 use super::{SettingsModal, SettingsRow};
@@ -19,7 +19,7 @@ impl From<SettingsFooterCanvas<'_>> for () {
     fn from(canvas: SettingsFooterCanvas<'_>) -> Self {
         let theme = canvas.theme;
         let rect = canvas.rect;
-        let p = theme.palette();
+        let p = theme.palette;
         let hint_y = rect.y + rect.h.saturating_sub(3);
         let help_y = rect.y + rect.h.saturating_sub(2);
         let bottom_y = rect.y + rect.h.saturating_sub(1);
@@ -52,34 +52,43 @@ impl From<SettingsFooterCanvas<'_>> for () {
                 })
                 .unwrap_or("Changes apply live and sync with Vmux Desktop settings")
         };
-        let hint_line = theme.header_row(&format!(" {}", theme.muted(hint)), canvas.inner_w);
-        let help_line = theme.header_row(
-            &theme.muted(" Tab/hl pane · ↑↓/jk move · ↵ edit · e type · / search · esc close"),
+        let hint_line = String::from(HeaderRow(
+            theme,
+            &format!(" {}", String::from(AnsiMuted(theme, hint))),
             canvas.inner_w,
-        );
+        ));
+        let help_line = String::from(HeaderRow(
+            theme,
+            &String::from(AnsiMuted(
+                theme,
+                " Tab/hl pane · ↑↓/jk move · ↵ edit · e type · / search · esc close",
+            )),
+            canvas.inner_w,
+        ));
         let _ = write!(
             canvas.out,
             "\x1b[{hint_y};{}H{}{hint_line}\x1b[{hint_y};{right_x}H{}",
             rect.x,
-            theme.fg_bg(p.primary, p.header, "│"),
-            theme.fg_bg(p.primary, p.header, "│")
+            String::from(AnsiFgBg(theme, p.primary, p.header, "│")),
+            String::from(AnsiFgBg(theme, p.primary, p.header, "│"))
         );
         let _ = write!(
             canvas.out,
             "\x1b[{help_y};{}H{}{help_line}\x1b[{help_y};{right_x}H{}",
             rect.x,
-            theme.fg_bg(p.primary, p.header, "│"),
-            theme.fg_bg(p.primary, p.header, "│")
+            String::from(AnsiFgBg(theme, p.primary, p.header, "│")),
+            String::from(AnsiFgBg(theme, p.primary, p.header, "│"))
         );
         let _ = write!(
             canvas.out,
             "\x1b[{bottom_y};{}H{}",
             rect.x,
-            theme.fg_bg(
+            String::from(AnsiFgBg(
+                theme,
                 p.primary,
                 p.header,
                 &format!("╰{}╯", "─".repeat(canvas.inner_w))
-            )
+            ))
         );
     }
 }

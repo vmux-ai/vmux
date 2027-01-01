@@ -7,7 +7,7 @@ use std::process::Command;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_cef::prelude::{Browsers, CefPlugin};
+use vmux_cef::prelude::{Browsers, CefPlugin, has_browser, is_windowed};
 
 pub(crate) use host_focus::HostFocusPlatformPlugin;
 
@@ -167,7 +167,7 @@ impl From<&mut CefPlugin> for ConfiguredCefPlugin {
 
 impl From<(&Browsers, Entity, Entity)> for WindowedViewWindowMatch {
     fn from((browsers, owner, _host): (&Browsers, Entity, Entity)) -> Self {
-        Self(browsers.has_browser(owner) && browsers.is_windowed(&owner) == Some(true))
+        Self(has_browser(&browsers, owner) && is_windowed(&browsers, &owner) == Some(true))
     }
 }
 

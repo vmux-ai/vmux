@@ -9,7 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use sha2::{Digest, Sha256};
 
 use crate::Result;
-use crate::environment::Environment;
+use crate::environment::{EnvVar, Environment};
 use crate::fs_jobs::ReadSymlinkMetadata;
 use crate::project_config::FrontendTargetConfig;
 
@@ -159,14 +159,14 @@ impl TryFrom<(&FrontendPlanner<'_>, &Environment)> for FrontendServePlan {
             .filter(|value| !value.is_empty())
             .unwrap_or(DEFAULT_DEV_URL)
             .to_owned();
-        let host_url = env
-            .get("VMUX_HOST_URL")
+        let host_url = EnvVar::from((&env, "VMUX_HOST_URL"))
+            .0
             .and_then(OsStr::to_str)
             .filter(|value| !value.trim().is_empty())
             .map(str::to_owned)
             .unwrap_or_else(|| DEFAULT_HOST_URL.to_owned());
-        let bridge_token = env
-            .get("VMUX_BRIDGE_TOKEN")
+        let bridge_token = EnvVar::from((&env, "VMUX_BRIDGE_TOKEN"))
+            .0
             .and_then(OsStr::to_str)
             .filter(|value| !value.trim().is_empty())
             .map(str::to_owned)

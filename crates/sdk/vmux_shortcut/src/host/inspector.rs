@@ -5,7 +5,6 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use vmux_ecs::{UiIpcSet, UnixMillis};
-use vmux_i18n::Locale;
 use vmux_manifest::command::{CommandDefinition, KeyContext, Keymap, ResolvedLocale};
 
 use super::CatalogView;
@@ -291,7 +290,7 @@ fn probe_press(
                 .iter()
                 .next()
                 .map(|locale| locale.0.clone())
-                .unwrap_or_else(Locale::preferred);
+                .unwrap_or_default();
             let definition_refs = definitions.iter().collect::<Vec<_>>();
             let override_doc = overrides.single().ok();
             ProjectedCatalog::from((
@@ -329,10 +328,10 @@ fn probe_press(
             if let Some(clock) = clock.as_deref() {
                 commands
                     .entity(entity)
-                    .insert(Deadline::<ProbeExpireDeadline>::after(
+                    .insert(Deadline::<ProbeExpireDeadline>::from((
                         clock,
                         Duration::from_millis(timeout_ms),
-                    ));
+                    )));
             }
         } else {
             commands

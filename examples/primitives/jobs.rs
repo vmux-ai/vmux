@@ -9,12 +9,16 @@ use vmux_app::prelude::*;
 use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
-    let mut config = DesktopConfig::new("ECS Primitive: WorkerTaskPlugin")
-        .size(740, 520)
-        .page(&JOBS_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("ECS Primitive: WorkerTaskPlugin").into(),
+        width: 740,
+        height: 520,
+        startup_page: Some(&JOBS_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
     App::new()
         .add_plugins((
@@ -26,9 +30,13 @@ fn main() {
         .run();
 }
 
-static JOBS_PAGE: Page = Page::pane("app://primitive-jobs/", JobsView)
-    .titled("Blocking Jobs")
-    .with_permissions(&[JobsUiState::PERMISSION, SubmitJobEvent::PERMISSION]);
+static JOBS_PAGE: Page = Page {
+    url: "app://primitive-jobs/",
+    component: JobsView,
+    title: "Blocking Jobs",
+    permissions: &[JobsUiState::PERMISSION, SubmitJobEvent::PERMISSION],
+    ..Page::DEFAULT
+};
 
 struct JobsExamplePlugin;
 

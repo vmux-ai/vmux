@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, can_emit_to};
 use vmux_contract::FileUiStateWrite;
 use vmux_contract::event::{
     ExplorerCreateDirectoryPromptRequest, ExplorerCreateFilePromptRequest,
@@ -329,7 +329,7 @@ fn project(
     mut commands: Commands,
 ) {
     for (entity, target, draft, create_file, create_directory, rename, delete) in &prompts {
-        if !documents.contains(entity) || !browsers.can_emit_to(&entity) {
+        if !documents.contains(entity) || !can_emit_to(&browsers, &entity) {
             continue;
         }
         let title_message_id = if create_file.is_some() {

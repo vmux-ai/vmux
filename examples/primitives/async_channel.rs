@@ -9,12 +9,16 @@ use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 // Solves bridging background threads into ECS via bounded messages, entity spawns,
 // and per-entity streams with automatic close detection.
 fn main() {
-    let mut config = DesktopConfig::new("ECS Primitive: AsyncChannelPlugin")
-        .size(820, 560)
-        .page(&CHANNEL_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("ECS Primitive: AsyncChannelPlugin").into(),
+        width: 820,
+        height: 560,
+        startup_page: Some(&CHANNEL_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
     App::new()
         .add_plugins((
@@ -27,15 +31,19 @@ fn main() {
         .run();
 }
 
-static CHANNEL_PAGE: Page = Page::pane("app://primitive-async-channel/", ChannelView)
-    .titled("Async Channels")
-    .with_permissions(&[
+static CHANNEL_PAGE: Page = Page {
+    url: "app://primitive-async-channel/",
+    component: ChannelView,
+    title: "Async Channels",
+    permissions: &[
         ChannelUiState::PERMISSION,
         SendLogEvent::PERMISSION,
         SpawnJobEvent::PERMISSION,
         SendChunkEvent::PERMISSION,
         ToggleStreamEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 struct ChannelExamplePlugin;
 

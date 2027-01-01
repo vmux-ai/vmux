@@ -3,7 +3,6 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use bevy_ecs::prelude::{Component, Entity, Resource};
-use bevy_math::Vec2;
 use cef::{Browser, BrowserHost, Registration, RequestContext};
 
 pub use context::{release_shared_context, set_accept_language_list, set_color_scheme};
@@ -123,64 +122,21 @@ pub fn update_browsers_embedded_config(browsers: &Browsers, config: EmbeddedPage
     *browsers.embedded_config.borrow_mut() = config;
 }
 
-impl Browsers {
-    pub fn has_browser(&self, webview: Entity) -> bool {
-        self.browsers.contains_key(&webview)
-    }
+pub fn has_browser(browsers: &Browsers, webview: Entity) -> bool {
+    browsers.browsers.contains_key(&webview)
+}
 
-    pub fn is_windowed(&self, webview: &Entity) -> Option<bool> {
-        self.browsers.get(webview).map(|browser| browser.windowed)
-    }
+pub fn is_windowed(browsers: &Browsers, webview: &Entity) -> Option<bool> {
+    browsers
+        .browsers
+        .get(webview)
+        .map(|browser| browser.windowed)
+}
 
-    pub fn can_emit_to(&self, webview: &Entity) -> bool {
-        can_emit_to(self, webview)
-    }
+pub fn set_externally_hosted(browsers: &mut Browsers, webview: Entity) {
+    browsers.externally_hosted.insert(webview);
+}
 
-    pub fn page_url(&self, webview: &Entity) -> Option<String> {
-        page_url(self, webview)
-    }
-
-    pub fn set_externally_hosted(&mut self, webview: Entity) {
-        self.externally_hosted.insert(webview);
-    }
-
-    pub fn unset_externally_hosted(&mut self, webview: Entity) {
-        self.externally_hosted.remove(&webview);
-    }
-
-    pub fn execute_js(&self, webview: &Entity, script: &str) {
-        execute_js(self, webview, script);
-    }
-
-    pub fn resize(&self, webview: &Entity, size: Vec2, scale: f32) {
-        resize_browser(self, webview, size, scale);
-    }
-
-    pub fn set_windowed_hidden(&self, webview: &Entity, hidden: bool) {
-        set_windowed_hidden(self, webview, hidden);
-    }
-
-    pub fn set_windowed_focus(&self, webview: &Entity, focused: bool) {
-        set_windowed_focus(self, webview, focused);
-    }
-
-    pub fn windowed_view_ready(&self, webview: &Entity) -> bool {
-        windowed_view_ready(self, webview)
-    }
-
-    pub fn raise_windowed_to_front(&self, webview: &Entity) {
-        raise_windowed_to_front(self, webview);
-    }
-
-    pub fn nudge_windowed_repaint(&self, webview: &Entity) -> bool {
-        nudge_windowed_repaint(self, webview)
-    }
-
-    pub fn detach_media_overlay(&self, webview: &Entity) {
-        detach_media_overlay(self, webview);
-    }
-
-    pub fn close(&mut self, webview: &Entity) {
-        close_browser(self, webview);
-    }
+pub fn unset_externally_hosted(browsers: &mut Browsers, webview: Entity) {
+    browsers.externally_hosted.remove(&webview);
 }

@@ -15,7 +15,7 @@ use vmux_ecs::cli::{CliArgValue, CliFlag, CliInvocation, CliOutcome};
 use vmux_ecs::{Active, Busy, CreatedAt, OperationBundle, OperationState};
 
 use crate::Result;
-use crate::environment::{Environment, ProcessEnvironment};
+use crate::environment::{EnvVar, Environment, ProcessEnvironment, RequiredEnvVar};
 use crate::execution::Failure;
 use crate::package::storage::installer::{Guard, Published, Verified};
 use crate::signals::Signals;
@@ -81,8 +81,10 @@ impl From<Vec<OsString>> for AutoUpdateSession {
                 return Self(None);
             }
         }
-        let environment = Environment::current();
-        if environment.get("VMUX_CLI_UPDATE_HANDOFF").is_some()
+        let environment = Environment::default();
+        if EnvVar::from((&environment, "VMUX_CLI_UPDATE_HANDOFF"))
+            .0
+            .is_some()
             || args.first().is_some_and(|n| n == "update")
         {
             return Self(None);
@@ -438,16 +440,16 @@ fn accept(
             Some(installation) => installation.clone(),
             None => {
                 let environment = process_env.0.clone();
-                let root = match environment.get("VMUX_CLI_UPDATE_ROOT") {
+                let root = match EnvVar::from((&environment, "VMUX_CLI_UPDATE_ROOT")).0 {
                     Some(path) => Ok(PathBuf::from(path)),
-                    None => environment
-                        .required("HOME")
+                    None => RequiredEnvVar::try_from((&environment, "HOME"))
+                        .map(|v| v.0)
                         .map(|home| PathBuf::from(home).join(".vmux/cli")),
                 };
                 let default_key = option_env!("VMUX_UPDATE_PUBLIC_KEY").unwrap_or_default();
                 let key = if cfg!(any(test, debug_assertions)) {
-                    environment
-                        .get("VMUX_UPDATE_PUBLIC_KEY")
+                    EnvVar::from((&environment, "VMUX_UPDATE_PUBLIC_KEY"))
+                        .0
                         .map(|key| key.to_string_lossy().into_owned())
                         .unwrap_or_else(|| default_key.to_string())
                 } else {
@@ -566,13 +568,19 @@ esac
             )
             .unwrap();
             fs::set_permissions(&curl, Permissions::from_mode(0o755)).unwrap();
-            let mut environment = Environment::current();
-            environment.set("CURL_BIN", curl.as_os_str());
-            environment.set("TEST_ARCHIVE", archive.as_os_str());
-            environment.set("TEST_MANIFEST", manifest.as_os_str());
-            environment.set(
-                "TEST_CURL_LOG",
-                directory.path().join("curl.log").as_os_str(),
+            let mut environment = Environment::default();
+            environment
+                .values
+                .insert(("CURL_BIN").into(), (curl.as_os_str()).into());
+            environment
+                .values
+                .insert(("TEST_ARCHIVE").into(), (archive.as_os_str()).into());
+            environment
+                .values
+                .insert(("TEST_MANIFEST").into(), (manifest.as_os_str()).into());
+            environment.values.insert(
+                ("TEST_CURL_LOG").into(),
+                (directory.path().join("curl.log").as_os_str()).into(),
             );
             let installation = Installation {
                 executable,
@@ -654,7 +662,8 @@ esac
         fixture
             .installation
             .environment
-            .set("TEST_OVERFLOW", overflow.as_os_str());
+            .values
+            .insert(("TEST_OVERFLOW").into(), (overflow.as_os_str()).into());
         fs::write(
             curl,
             r#"#!/bin/sh

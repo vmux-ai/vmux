@@ -2,7 +2,9 @@ use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_cef::prelude::Browsers;
+#[cfg(test)]
+use vmux_cef::prelude::set_externally_hosted;
+use vmux_cef::prelude::{Browsers, can_emit_to};
 use vmux_ecs::UiIpcEventPlugin;
 
 use super::{AgentChooseWorkspace, AgentChooseWorkspaceAtPath, AgentCreateWorktreeOnBranch};
@@ -96,7 +98,7 @@ fn push_context_to_page(
     mut commands: Commands,
 ) {
     for (webview, parent, page, ready, active, mut current, ui) in &mut views {
-        if !browsers.can_emit_to(&webview) {
+        if !can_emit_to(&browsers, &webview) {
             continue;
         }
         let pending = ui
@@ -343,7 +345,7 @@ fn drain_branch_reads(
         commands.entity(entity).despawn();
         if !browsers
             .as_ref()
-            .is_some_and(|browsers| browsers.can_emit_to(&read.webview))
+            .is_some_and(|browsers| can_emit_to(browsers, &read.webview))
         {
             continue;
         }
@@ -493,7 +495,7 @@ mod tests {
                 permissions: &["ChatUiState"],
             });
             let mut browsers = Browsers::default();
-            browsers.set_externally_hosted(view);
+            set_externally_hosted(&mut browsers, view);
             app.insert_non_send(browsers);
             Self { app, view }
         }

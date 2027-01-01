@@ -11,6 +11,7 @@ use vmux_ecs::{Cwd, JobWake, OperationState, Order};
 use crate::Settings;
 use crate::debug::jobs::{CreateDirectory, ProbeOutput, ProbeProcess, RunProcess, ToolOutput};
 use crate::debug::{Complete, Facts, Failed, Io, IoRequest, Root, Sequence, Stage, Work};
+use crate::environment::{CargoIncremental, EnvPresent, EnvVar, RequiredEnvVar};
 use crate::execution::Failure;
 use crate::platform::CefSdkCacheDir;
 use crate::repository::Checkout;
@@ -131,26 +132,36 @@ fn prepare(
             continue;
         }
         commands.entity(row.entity).insert(Original(
-            row.settings.0.get("CARGO_INCREMENTAL").map(OsStr::to_owned),
+            EnvVar::from((&row.settings.0, "CARGO_INCREMENTAL"))
+                .0
+                .map(OsStr::to_owned),
         ));
-        let incremental = row
-            .settings
-            .0
-            .incremental(row.request.arguments.first().map(OsString::as_os_str))
-            .to_owned();
-        row.settings.0.set("CARGO_INCREMENTAL", incremental);
+        let incremental = CargoIncremental::from((
+            &row.settings.0,
+            row.request.arguments.first().map(OsString::as_os_str),
+        ))
+        .0
+        .to_owned();
         row.settings
             .0
-            .set("VMUX_TARGET_LOCK_TARGET", row.checkout.target.as_os_str());
-        row.settings
-            .0
-            .set("VMUX_TARGET_LOCK_OWNER_PID", process::id().to_string());
-        row.settings
-            .0
-            .set("VMUX_BUILD_STORAGE_TARGET", row.checkout.target.as_os_str());
-        row.settings
-            .0
-            .set("VMUX_BUILD_STORAGE_ROOT", row.checkout.root.as_os_str());
+            .values
+            .insert(("CARGO_INCREMENTAL").into(), incremental);
+        row.settings.0.values.insert(
+            ("VMUX_TARGET_LOCK_TARGET").into(),
+            (row.checkout.target.as_os_str()).into(),
+        );
+        row.settings.0.values.insert(
+            ("VMUX_TARGET_LOCK_OWNER_PID").into(),
+            (process::id().to_string()).into(),
+        );
+        row.settings.0.values.insert(
+            ("VMUX_BUILD_STORAGE_TARGET").into(),
+            (row.checkout.target.as_os_str()).into(),
+        );
+        row.settings.0.values.insert(
+            ("VMUX_BUILD_STORAGE_ROOT").into(),
+            (row.checkout.root.as_os_str()).into(),
+        );
         let executable = match env::current_exe() {
             Ok(executable) => executable,
             Err(error) => {
@@ -160,23 +171,25 @@ fn prepare(
                 continue;
             }
         };
-        row.settings.0.set("VMUX_DX_BIN", executable.as_os_str());
-        if let Some(binary) = row
-            .settings
+        row.settings
             .0
-            .get("TAILWINDCSS_BIN")
+            .values
+            .insert(("VMUX_DX_BIN").into(), (executable.as_os_str()).into());
+        if let Some(binary) = EnvVar::from((&row.settings.0, "TAILWINDCSS_BIN"))
+            .0
             .filter(|value| !value.is_empty())
             .map(OsStr::to_owned)
         {
-            row.settings.0.set("TAILWINDCSS", binary);
-        } else if let Some(binary) = row
-            .settings
+            row.settings.0.values.insert(("TAILWINDCSS").into(), binary);
+        } else if let Some(binary) = EnvVar::from((&row.settings.0, "TAILWINDCSS"))
             .0
-            .get("TAILWINDCSS")
             .filter(|value| !value.is_empty())
             .map(OsStr::to_owned)
         {
-            row.settings.0.set("TAILWINDCSS_BIN", binary);
+            row.settings
+                .0
+                .values
+                .insert(("TAILWINDCSS_BIN").into(), binary);
         }
         *row.phase = Phase::Cache;
         wake.0.wake_by_ref();
@@ -192,10 +205,10 @@ fn cache(
         if *row.phase != Phase::Cache {
             continue;
         }
-        let cache = match row.settings.0.get("VMUX_CEF_SDK_CACHE") {
+        let cache = match EnvVar::from((&row.settings.0, "VMUX_CEF_SDK_CACHE")).0 {
             Some(path) if !path.is_empty() => Some(PathBuf::from(path)),
-            _ if row.settings.0.get("CI") != Some(OsStr::new("true")) => {
-                let home = match row.settings.0.required("HOME") {
+            _ if EnvVar::from((&row.settings.0, "CI")).0 != Some(OsStr::new("true")) => {
+                let home = match RequiredEnvVar::try_from((&row.settings.0, "HOME")).map(|v| v.0) {
                     Ok(home) => PathBuf::from(home),
                     Err(error) => {
                         commands
@@ -207,14 +220,16 @@ fn cache(
                 Some(
                     CefSdkCacheDir::from((
                         home.as_path(),
-                        row.settings.0.get("XDG_CACHE_HOME").map(Path::new),
+                        EnvVar::from((&row.settings.0, "XDG_CACHE_HOME"))
+                            .0
+                            .map(Path::new),
                     ))
                     .0,
                 )
             }
             _ => None,
         };
-        row.settings.0.remove("CEF_PATH");
+        row.settings.0.values.remove(OsStr::new("CEF_PATH"));
         let mut previous = None;
         if let Some(cache) = cache {
             previous = Some(
@@ -228,9 +243,12 @@ fn cache(
                     )))
                     .id(),
             );
-            row.settings.0.set("CEF_PATH", cache.as_os_str());
+            row.settings
+                .0
+                .values
+                .insert(("CEF_PATH").into(), (cache.as_os_str()).into());
         }
-        if row.settings.0.get("VMUX_DISABLE_SCCACHE") == Some(OsStr::new("1")) {
+        if EnvVar::from((&row.settings.0, "VMUX_DISABLE_SCCACHE")).0 == Some(OsStr::new("1")) {
             *row.phase = Phase::Execute;
         } else {
             commands.spawn(IoRequest::from((
@@ -276,10 +294,8 @@ fn probe_version(
             continue;
         };
         if output.as_ref().is_ok_and(|output| output.status.success()) {
-            let compiler = row
-                .settings
+            let compiler = EnvVar::from((&row.settings.0, "RUSTC"))
                 .0
-                .get("RUSTC")
                 .unwrap_or(OsStr::new("rustc"))
                 .to_owned();
             commands.spawn(IoRequest::from((
@@ -327,15 +343,21 @@ fn probe_compiler(
         };
         if output.as_ref().is_ok_and(|output| output.status.success()) {
             for name in ["CMAKE_C_COMPILER_LAUNCHER", "CMAKE_CXX_COMPILER_LAUNCHER"] {
-                if !row.settings.0.present(name) {
-                    row.settings.0.set(name, "sccache");
+                if !EnvPresent::from((&row.settings.0, name)).0 {
+                    row.settings
+                        .0
+                        .values
+                        .insert((name).into(), ("sccache").into());
                 }
             }
-            if row.settings.0.get("CI") != Some(OsStr::new("true"))
-                && !row.settings.0.present("RUSTC_WRAPPER")
-                && row.settings.0.get("CARGO_INCREMENTAL") != Some(OsStr::new("1"))
+            if EnvVar::from((&row.settings.0, "CI")).0 != Some(OsStr::new("true"))
+                && !EnvPresent::from((&row.settings.0, "RUSTC_WRAPPER")).0
+                && EnvVar::from((&row.settings.0, "CARGO_INCREMENTAL")).0 != Some(OsStr::new("1"))
             {
-                row.settings.0.set("RUSTC_WRAPPER", "sccache");
+                row.settings
+                    .0
+                    .values
+                    .insert(("RUSTC_WRAPPER").into(), ("sccache").into());
             }
         }
         *row.phase = Phase::Execute;
@@ -353,16 +375,18 @@ fn execute(
         if *row.phase != Phase::Execute || facts.pending(row.entity) {
             continue;
         }
-        let incremental = row
-            .settings
+        let incremental = CargoIncremental::from((
+            &row.settings.0,
+            row.request.arguments.first().map(OsString::as_os_str),
+        ))
+        .0
+        .to_owned();
+        row.settings
             .0
-            .incremental(row.request.arguments.first().map(OsString::as_os_str))
-            .to_owned();
-        row.settings.0.set("CARGO_INCREMENTAL", incremental);
-        let program = row
-            .settings
+            .values
+            .insert(("CARGO_INCREMENTAL").into(), incremental);
+        let program = EnvVar::from((&row.settings.0, "CARGO_BIN"))
             .0
-            .get("CARGO_BIN")
             .unwrap_or(OsStr::new("cargo"))
             .to_owned();
         let mut arguments = row.request.arguments.clone();
@@ -400,7 +424,7 @@ fn execute(
                 .first()
                 .and_then(|argument| argument.to_str()),
             Some("bench" | "build" | "check" | "clippy" | "doc" | "rustc" | "test")
-        ) && row.settings.0.get("CI") != Some(OsStr::new("true"))
+        ) && EnvVar::from((&row.settings.0, "CI")).0 != Some(OsStr::new("true"))
         {
             commands.spawn((
                 Name::new(row.checkout.root.display().to_string()),

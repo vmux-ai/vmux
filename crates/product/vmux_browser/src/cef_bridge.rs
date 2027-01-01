@@ -9,9 +9,11 @@ use bevy_ecs::schedule::ApplyDeferred;
 #[cfg(test)]
 use vmux_api::BinEvent;
 use vmux_api::address::PageAddressRequest;
+#[cfg(test)]
+use vmux_cef::prelude::set_externally_hosted;
 use vmux_cef::prelude::{
     BinHostEmitEvent, BinIpcBlocked, BinIpcEpoch, BinIpcEventRawChannel, BinIpcNavigationRevision,
-    BinIpcSurfaceGeneration, Browsers, UiEventSystems, bin_ipc_context,
+    BinIpcSurfaceGeneration, Browsers, UiEventSystems, bin_ipc_context, can_emit_to,
 };
 #[cfg(test)]
 use vmux_ecs::UiIpcPlugin;
@@ -109,7 +111,7 @@ fn forward_emit(
 ) {
     let event = trigger.event();
     let target = event.target;
-    if !cef_targets.contains(target) || !browsers.can_emit_to(&target) {
+    if !cef_targets.contains(target) || !can_emit_to(&browsers, &target) {
         return;
     }
     let bin_event = match &event.payload.typed {
@@ -189,7 +191,7 @@ fn sync_authority(
         }
         let can_emit = browsers
             .as_ref()
-            .is_some_and(|browsers| browsers.can_emit_to(&entity));
+            .is_some_and(|browsers| can_emit_to(browsers, &entity));
         if can_emit && !ipc_ready {
             commands.entity(entity).try_insert(UiIpcReady);
         } else if !can_emit && ipc_ready {
@@ -339,7 +341,7 @@ mod tests {
             ))
             .id();
         let mut browsers = Browsers::default();
-        browsers.set_externally_hosted(page);
+        set_externally_hosted(&mut browsers, page);
         app.world_mut().insert_non_send(browsers);
         app.world_mut().spawn(UiEventPermissions {
             url: "vmux://sample/",

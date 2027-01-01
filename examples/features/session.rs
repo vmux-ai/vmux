@@ -11,12 +11,16 @@ use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     // Launch a session lifecycle and prompt-queue demo using SessionDomainPlugin + QueuePlugin.
-    let mut config = DesktopConfig::new("Vmux Sessions")
-        .size(760, 520)
-        .page(&SESSIONS_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("Vmux Sessions").into(),
+        width: 760,
+        height: 520,
+        startup_page: Some(&SESSIONS_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
 
     App::new()
@@ -29,15 +33,19 @@ fn main() {
         .run();
 }
 
-static SESSIONS_PAGE: Page = Page::pane("app://feature-session/", SessionsPageView)
-    .titled("Sessions")
-    .with_permissions(&[
+static SESSIONS_PAGE: Page = Page {
+    url: "app://feature-session/",
+    component: SessionsPageView,
+    title: "Sessions",
+    permissions: &[
         SessionsUiState::PERMISSION,
         CreateSessionEvent::PERMISSION,
         AdvanceStageEvent::PERMISSION,
         EnqueuePromptEvent::PERMISSION,
         PopPromptEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 // Seeds an initial session and maps UI actions to session creation, stages, and queues.
 struct SessionDemoPlugin;

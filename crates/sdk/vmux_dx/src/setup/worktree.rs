@@ -8,7 +8,8 @@ use std::str;
 use vmux_path::GitCheckoutRoot;
 
 use crate::Result;
-use crate::environment::Environment;
+use crate::environment::{CommandSpec, Environment};
+use std::process::Command;
 
 pub(crate) struct WorktreeInspector {
     pub(crate) is_linked: bool,
@@ -56,7 +57,7 @@ struct GitStdout(Option<String>);
 
 impl From<(&Path, &Environment, &[&str])> for GitStdout {
     fn from((root, env, args): (&Path, &Environment, &[&str])) -> Self {
-        let mut command = env.command("git", root);
+        let mut command = Command::from(CommandSpec(&env, "git", root));
         command.args(args);
         let Ok(output) = command.output() else {
             return Self(None);
@@ -76,7 +77,7 @@ pub(crate) struct ListedWorktrees(pub(crate) Vec<(Option<String>, PathBuf)>);
 
 impl From<(&Path, &Environment)> for ListedWorktrees {
     fn from((root, env): (&Path, &Environment)) -> Self {
-        let mut command = env.command("git", root);
+        let mut command = Command::from(CommandSpec(&env, "git", root));
         command.args(["worktree", "list", "--porcelain", "-z"]);
         let Ok(output) = command.output() else {
             return Self(Vec::new());
@@ -118,11 +119,11 @@ impl TryFrom<(&Path, &Environment, &Path, &str)> for CreatedWorktree {
             .ok_or("Worktree destination has no parent directory")?;
         fs::create_dir_all(parent)?;
         let local_ref = format!("refs/heads/{branch}");
-        let mut command = env.command("git", root);
+        let mut command = Command::from(CommandSpec(&env, "git", root));
         command.args(["worktree", "add"]).arg(destination);
-        let mut check_local = env.command("git", root);
+        let mut check_local = Command::from(CommandSpec(&env, "git", root));
         check_local.args(["show-ref", "--verify", "--quiet", &local_ref]);
-        let mut check_origin = env.command("git", root);
+        let mut check_origin = Command::from(CommandSpec(&env, "git", root));
         check_origin.args([
             "show-ref",
             "--verify",

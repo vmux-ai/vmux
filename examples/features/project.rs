@@ -18,12 +18,16 @@ fn main() {
     std::fs::create_dir_all(repo_dir.join(".git")).unwrap();
     let initial_route = ProjectRoute::from_path("vmux", &root, &repo_dir).unwrap_or_default();
 
-    let mut config = DesktopConfig::new("Vmux Projects")
-        .size(720, 480)
-        .page(&PROJECTS_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("Vmux Projects").into(),
+        width: 720,
+        height: 480,
+        startup_page: Some(&PROJECTS_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
 
     let workspace = DemoWorkspace {
@@ -45,13 +49,17 @@ fn main() {
         .run();
 }
 
-static PROJECTS_PAGE: Page = Page::pane("app://feature-project/", ProjectsPageView)
-    .titled("Projects")
-    .with_permissions(&[
+static PROJECTS_PAGE: Page = Page {
+    url: "app://feature-project/",
+    component: ProjectsPageView,
+    title: "Projects",
+    permissions: &[
         ProjectsUiState::PERMISSION,
         RegisterProjectEvent::PERMISSION,
         RenameProjectEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 // Spawns a filesystem project Root and bridges UI register/rename events to PendingProjectSave.
 struct ProjectDemoPlugin;

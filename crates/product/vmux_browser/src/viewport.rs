@@ -8,7 +8,7 @@ use bevy_math::prelude::Vec2;
 use bevy_window::WindowResized;
 use bevy_window::prelude::Window;
 use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
-use vmux_cef::prelude::{Browsers, WebviewSize};
+use vmux_cef::prelude::{Browsers, WebviewSize, has_browser, resize_browser};
 use vmux_contract::layout::surface::Browser;
 use vmux_contract::layout::window::{FocusedWindow, WindowHierarchy};
 use vmux_contract::overlay::WindowOverlay;
@@ -114,7 +114,7 @@ fn observe(
 ) {
     for (owner, mut available) in &mut owners {
         let present = match &browsers {
-            Some(browsers) => browsers.has_browser(owner),
+            Some(browsers) => has_browser(browsers, owner),
             None => false,
         };
         if available.0 != present {
@@ -214,9 +214,9 @@ fn apply(
             continue;
         };
         let owner = parent.parent();
-        let submitted = active && browsers.has_browser(owner);
+        let submitted = active && has_browser(&browsers, owner);
         if submitted {
-            browsers.resize(&owner, target.size, target.scale);
+            resize_browser(&browsers, &owner, target.size, target.scale);
         }
         completed.write(ResizeCompleted {
             attempt: request.0,

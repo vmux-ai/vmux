@@ -286,7 +286,7 @@ fn adopt_models(
             Some(ApiError::Message(_)) => {
                 commands
                     .entity(root_entity)
-                    .insert(Deadline::<ModelPoll>::at(
+                    .insert(Deadline::<ModelPoll>::from(
                         clock.deadline(ModelPollState::RETRY_INTERVAL),
                     ));
                 commands.entity(entity).insert(OperationState::Failed);

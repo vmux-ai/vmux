@@ -11,12 +11,16 @@ fn main() {
     let paths = Paths::at(Profile::named("demo"), temp.path().to_path_buf());
     let store_path = paths.profile().join("bookmarks.ron").display().to_string();
 
-    let mut config = DesktopConfig::new("Vmux Bookmarks")
-        .size(820, 560)
-        .page(&BOOKMARK_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("Vmux Bookmarks").into(),
+        width: 820,
+        height: 560,
+        startup_page: Some(&BOOKMARK_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
 
     App::new()
@@ -33,14 +37,18 @@ fn main() {
         .run();
 }
 
-static BOOKMARK_PAGE: Page = Page::pane("app://feature-bookmark/", BookmarkPageView)
-    .titled("Bookmarks")
-    .with_permissions(&[
+static BOOKMARK_PAGE: Page = Page {
+    url: "app://feature-bookmark/",
+    component: BookmarkPageView,
+    title: "Bookmarks",
+    permissions: &[
         BookmarkDemoUiState::PERMISSION,
         AddBookmarkEvent::PERMISSION,
         TogglePinEvent::PERMISSION,
         RemoveBookmarkEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 // Composes BookmarkStorePlugin with UI observers for adding, pinning, and removing items.
 struct BookmarkDemoPlugin;

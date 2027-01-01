@@ -3,9 +3,15 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
+pub use ansi::{AnsiBold, AnsiFgBg, AnsiFgBgBold, AnsiMuted, AnsiPrimary, AnsiText};
 pub use color::{Palette, Rgb};
 #[cfg(feature = "tui")]
 pub use color::{TuiPalette, TuiThemeRef, use_tui_palette};
+pub use frame::{SidebarEdge, SpaceHeaderRow};
+pub use measure::DisplayWidth;
+pub use surface::{HeaderRow, SurfaceRow, ThemeList};
+pub use title::{FittedTitle, ShortTitle};
+pub use truncate::TruncatedText;
 
 mod ansi;
 mod color;
@@ -137,7 +143,7 @@ impl Add<usize> for ThemePreset {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Theme {
     pub preset: ThemePreset,
-    palette: Palette,
+    pub palette: Palette,
     pub color: bool,
 }
 
@@ -151,13 +157,9 @@ impl From<(ThemePreset, Palette, bool)> for Theme {
     }
 }
 
-impl Theme {
-    pub fn new(preset: ThemePreset, color: bool) -> Self {
+impl From<(ThemePreset, bool)> for Theme {
+    fn from((preset, color): (ThemePreset, bool)) -> Self {
         Self::from((preset, Palette::from(preset), color))
-    }
-
-    pub fn palette(self) -> Palette {
-        self.palette
     }
 }
 
@@ -210,37 +212,37 @@ mod tests {
     #[test]
     fn fit_title_keeps_trailing_path_segments() {
         let path = "~/.vmux/projects/github.com/vmux-ai/vmux-cloud";
-        let fitted = Theme::fit_title(path, 20);
+        let fitted = String::from(FittedTitle(path, 20));
         assert!(fitted.starts_with('…'));
         assert!(fitted.ends_with("vmux-cloud"));
-        assert!(Theme::display_width(&fitted) <= 20);
-        assert_eq!(Theme::fit_title("short-name", 20), "short-name");
-        assert_eq!(Theme::fit_title("terminal", 0), "");
-        assert_eq!(Theme::fit_title("a/b", 0), "");
+        assert!(DisplayWidth::from(fitted.as_str()).0 <= 20);
+        assert_eq!(String::from(FittedTitle("short-name", 20)), "short-name");
+        assert_eq!(String::from(FittedTitle("terminal", 0)), "");
+        assert_eq!(String::from(FittedTitle("a/b", 0)), "");
     }
 
     #[test]
     fn short_title_strips_long_paths_and_stray_parens() {
         assert_eq!(
-            Theme::short_title(".../vmux-ai/vmux-cloud)", 22),
+            String::from(ShortTitle(".../vmux-ai/vmux-cloud)", 22)),
             "vmux-cloud"
         );
         assert_eq!(
-            Theme::short_title(
+            String::from(ShortTitle(
                 "~/.vmux/worktrees/vmux-ai/vmux/tui-desktop-zen/target/debug/vmux",
                 22
-            ),
+            )),
             "vmux"
         );
-        assert_eq!(Theme::short_title("user@host:~/dev/app", 22), "app");
-        assert_eq!(Theme::short_title("Editor", 22), "Editor");
+        assert_eq!(String::from(ShortTitle("user@host:~/dev/app", 22)), "app");
+        assert_eq!(String::from(ShortTitle("Editor", 22)), "Editor");
     }
 
     #[test]
     fn shared_desktop_frame_primitives_render_sidebar() {
-        let theme = Theme::new(ThemePreset::TokyoNight, false);
-        let header = theme.space_header_row("vmx-363", false, 20);
+        let theme = Theme::from((ThemePreset::TokyoNight, false));
+        let header = String::from(SpaceHeaderRow(theme, "vmx-363", false, 20));
         assert!(header.contains("vmx-363"));
-        assert_eq!(theme.sidebar_edge(false), "│");
+        assert_eq!(String::from(SidebarEdge(theme, false)), "│");
     }
 }

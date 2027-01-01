@@ -13,13 +13,15 @@ use super::state::Target;
 use crate::debug::jobs::CaptureOutput;
 use crate::debug::jobs::RunProcess;
 use crate::debug::jobs::ToolOutput;
+use crate::environment::EnvVar;
 use crate::execution::Failure;
 use crate::platform::Host;
+use crate::product::ProductMetadata;
 use crate::steps::MissingArtifact;
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use vmux_ecs::JobWake;
 
@@ -179,7 +181,7 @@ fn run_verify(
             }
             continue;
         }
-        let _product = match settings.0.product(&checkout.root) {
+        let _product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
             Ok(product) => product,
             Err(error) => {
                 commands
@@ -277,14 +279,16 @@ fn run_execute(
         };
         let mut environment = settings.0.clone();
         let (program, arguments) = if !bool::from(&config.targets) {
-            environment.remove("CEF_PATH");
+            environment.values.remove(OsStr::new("CEF_PATH"));
             (target.0.as_os_str().to_owned(), Vec::new())
         } else {
-            let Ok(product) = settings.0.product(&checkout.root).map_err(|error| {
-                commands
-                    .entity(entity)
-                    .insert(Failed(Failure::from(error.to_string())));
-            }) else {
+            let Ok(product) =
+                ProductMetadata::try_from((&settings.0, &checkout.root)).map_err(|error| {
+                    commands
+                        .entity(entity)
+                        .insert(Failed(Failure::from(error.to_string())));
+                })
+            else {
                 continue;
             };
             if Host::IS_MACOS
@@ -364,11 +368,13 @@ fn run_select(
         {
             continue;
         }
-        let Ok(product) = settings.0.product(&checkout.root).map_err(|error| {
-            commands
-                .entity(entity)
-                .insert(Failed(Failure::from(error.to_string())));
-        }) else {
+        let Ok(product) =
+            ProductMetadata::try_from((&settings.0, &checkout.root)).map_err(|error| {
+                commands
+                    .entity(entity)
+                    .insert(Failed(Failure::from(error.to_string())));
+            })
+        else {
             continue;
         };
         let prefix = format!("{} (", &product["VMUX_HOST_NAME"]);
@@ -462,7 +468,7 @@ struct LaunchCommand<'a> {
 impl From<LaunchCommand<'_>> for (OsString, Vec<OsString>) {
     fn from(command: LaunchCommand<'_>) -> Self {
         if !command.is_macos {
-            command.environment.remove("CEF_PATH");
+            command.environment.values.remove(OsStr::new("CEF_PATH"));
             return (command.target.as_os_str().to_owned(), Vec::new());
         }
         let mut arguments = Vec::new();
@@ -480,7 +486,7 @@ impl From<LaunchCommand<'_>> for (OsString, Vec<OsString>) {
             "VMUX_FEATURE_ADMIN_ENVIRONMENT",
             "VMUX_FEATURE_ADMIN_TOKEN",
         ] {
-            if let Some(value) = command.environment.get(key) {
+            if let Some(value) = EnvVar::from((&command.environment, key)).0 {
                 let mut argument = OsString::from(key);
                 argument.push("=");
                 argument.push(value);
@@ -495,14 +501,16 @@ impl From<LaunchCommand<'_>> for (OsString, Vec<OsString>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::environment::Environment;
+    use crate::environment::{EnvVar, Environment};
 
     #[test]
     fn linux_launch_executes_binary_directly_for_all_profiles() {
         let target = Path::new("/tmp/target/release/vmux_desktop");
         for _profile in ["dev", "local", "release"] {
-            let mut environment = Environment::current();
-            environment.set("CEF_PATH", "/tmp/cef");
+            let mut environment = Environment::default();
+            environment
+                .values
+                .insert(("CEF_PATH").into(), ("/tmp/cef").into());
             let (program, arguments) = <(OsString, Vec<OsString>)>::from(LaunchCommand {
                 target,
                 is_macos: false,
@@ -510,15 +518,17 @@ mod tests {
             });
             assert_eq!(program, target.as_os_str());
             assert!(arguments.is_empty());
-            assert!(environment.get("CEF_PATH").is_none());
+            assert!(EnvVar::from((&environment, "CEF_PATH")).0.is_none());
         }
     }
 
     #[test]
     fn macos_launch_uses_open_with_forwarded_environment() {
         let target = Path::new("/tmp/target/release/Vmux.app");
-        let mut environment = Environment::current();
-        environment.set("VMUX_PROFILE", "demo");
+        let mut environment = Environment::default();
+        environment
+            .values
+            .insert(("VMUX_PROFILE").into(), ("demo").into());
         let (program, arguments) = <(OsString, Vec<OsString>)>::from(LaunchCommand {
             target,
             is_macos: true,

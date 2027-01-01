@@ -1,11 +1,14 @@
-use super::{Palette, Theme, ThemePreset};
+use super::{AnsiBold, DisplayWidth, Palette, Theme, ThemePreset, TruncatedText};
 
-impl Theme {
-    pub fn surface_row(self, text: &str, width: usize) -> String {
-        let color = self.palette().surface;
-        let trimmed = Self::truncate_ellipsis(text, width);
-        let pad = width.saturating_sub(Self::display_width(&trimmed));
-        if self.color {
+#[derive(Clone, Copy, Debug)]
+pub struct SurfaceRow<'a>(pub Theme, pub &'a str, pub usize);
+
+impl From<SurfaceRow<'_>> for String {
+    fn from(SurfaceRow(theme, text, width): SurfaceRow<'_>) -> Self {
+        let color = theme.palette.surface;
+        let trimmed = String::from(TruncatedText(text, width));
+        let pad = width.saturating_sub(DisplayWidth::from(trimmed.as_str()).0);
+        if theme.color {
             let bg = format!("\x1b[48;2;{};{};{}m", color.0, color.1, color.2);
             let body = trimmed.replace("\x1b[0m", &format!("\x1b[0m{bg}"));
             format!("{bg}{body}{}\x1b[0m", " ".repeat(pad))
@@ -13,12 +16,17 @@ impl Theme {
             format!("{trimmed}{}", " ".repeat(pad))
         }
     }
+}
 
-    pub fn header_row(self, text: &str, width: usize) -> String {
-        let color = self.palette().header;
-        let trimmed = Self::truncate_ellipsis(text, width);
-        let pad = width.saturating_sub(Self::display_width(&trimmed));
-        if self.color {
+#[derive(Clone, Copy, Debug)]
+pub struct HeaderRow<'a>(pub Theme, pub &'a str, pub usize);
+
+impl From<HeaderRow<'_>> for String {
+    fn from(HeaderRow(theme, text, width): HeaderRow<'_>) -> Self {
+        let color = theme.palette.header;
+        let trimmed = String::from(TruncatedText(text, width));
+        let pad = width.saturating_sub(DisplayWidth::from(trimmed.as_str()).0);
+        if theme.color {
             let bg = format!("\x1b[48;2;{};{};{}m", color.0, color.1, color.2);
             let body = trimmed.replace("\x1b[0m", &format!("\x1b[0m{bg}"));
             format!("{bg}{body}{}\x1b[0m", " ".repeat(pad))
@@ -26,17 +34,18 @@ impl Theme {
             format!("{trimmed}{}", " ".repeat(pad))
         }
     }
+}
 
-    pub fn panel_row(self, text: &str, width: usize) -> String {
-        self.header_row(text, width)
-    }
+#[derive(Clone, Copy, Debug)]
+pub struct ThemeList(pub Theme, pub ThemePreset);
 
-    pub fn theme_list(self, active: ThemePreset) -> String {
-        let green = self.palette().green;
+impl From<ThemeList> for String {
+    fn from(ThemeList(theme, active): ThemeList) -> Self {
+        let green = theme.palette.green;
         let mut out = String::new();
         for preset in ThemePreset::ALL {
             let marker = if preset == active {
-                if self.color {
+                if theme.color {
                     format!("\x1b[38;2;{};{};{}m★\x1b[0m", green.0, green.1, green.2)
                 } else {
                     "★".to_owned()
@@ -48,7 +57,7 @@ impl Theme {
             let swatches = [p.primary, p.accent, p.green]
                 .into_iter()
                 .map(|rgb| {
-                    if self.color {
+                    if theme.color {
                         format!("\x1b[38;2;{};{};{}m●\x1b[0m", rgb.0, rgb.1, rgb.2)
                     } else {
                         "●".to_owned()
@@ -57,7 +66,7 @@ impl Theme {
                 .collect::<Vec<_>>()
                 .join("");
             let name = if preset == active {
-                self.bold(preset.as_ref())
+                String::from(AnsiBold(theme, preset.as_ref()))
             } else {
                 preset.as_ref().to_owned()
             };

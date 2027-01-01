@@ -10,9 +10,11 @@ use vmux_path::{AtomicFile, BoundedFile};
 use super::cef::CefManifestValue;
 use super::{Native, NativeCargo, NativeEnvEq, NativeText};
 use crate::Result;
+use crate::environment::{CommandSpec, EnvVar};
 use crate::execution::Execution;
 use crate::fs_jobs::CreateDirAll;
 use crate::platform::Host;
+use std::process::Command;
 
 mod depot;
 mod distribution;
@@ -52,12 +54,14 @@ impl TryFrom<&Native> for CefSourceBuilder {
             .environment
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .set("GN_DEFINES", "is_official_build=true");
+            .values
+            .insert(("GN_DEFINES").into(), ("is_official_build=true").into());
         native
             .environment
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .set("CEF_ARCHIVE_FORMAT", "tar.bz2");
+            .values
+            .insert(("CEF_ARCHIVE_FORMAT").into(), ("tar.bz2").into());
         common.extend(
             [
                 "--no-update",
@@ -73,7 +77,8 @@ impl TryFrom<&Native> for CefSourceBuilder {
             .environment
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .remove("PYTHONPATH");
+            .values
+            .remove(OsStr::new("PYTHONPATH"));
         <()>::try_from(NativeCargo::Tool(
             native.clone(),
             OsStr::new("python3"),
@@ -126,35 +131,35 @@ impl TryFrom<&Native> for CefSourcePreflight {
             [OsStr::new("--version")].as_slice(),
         ))?;
         let build = PathBuf::from(
-            native
-                .environment
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .get("CEF_BUILD_DIR")
-                .map(OsStr::to_os_string)
-                .unwrap_or_else(|| {
-                    OsString::from(
-                        PathBuf::from(
-                            native
-                                .environment
-                                .lock()
-                                .unwrap_or_else(|p| p.into_inner())
-                                .get("RUNNER_TEMP")
-                                .map(OsStr::to_os_string)
-                                .unwrap_or_else(|| OsString::from(env::temp_dir())),
-                        )
-                        .join("vmux-cef-build"),
+            EnvVar::from((
+                &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+                "CEF_BUILD_DIR",
+            ))
+            .0
+            .map(OsStr::to_os_string)
+            .unwrap_or_else(|| {
+                OsString::from(
+                    PathBuf::from(
+                        EnvVar::from((
+                            &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+                            "RUNNER_TEMP",
+                        ))
+                        .0
+                        .map(OsStr::to_os_string)
+                        .unwrap_or_else(|| OsString::from(env::temp_dir())),
                     )
-                }),
+                    .join("vmux-cef-build"),
+                )
+            }),
         );
         let dist = PathBuf::from(
-            native
-                .environment
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .get("CEF_DIST_DIR")
-                .map(OsStr::to_os_string)
-                .unwrap_or_else(|| OsString::from(native.checkout.root.join("cef/dist"))),
+            EnvVar::from((
+                &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+                "CEF_DIST_DIR",
+            ))
+            .0
+            .map(OsStr::to_os_string)
+            .unwrap_or_else(|| OsString::from(native.checkout.root.join("cef/dist"))),
         );
         if build == native.checkout.root || native.checkout.root.starts_with(&build) {
             return Err("CEF build directory overlaps repository sources".into());
@@ -289,11 +294,11 @@ impl TryFrom<(&Native, &Path, &Path, &Path, &str, &str)> for CefSourceSync {
                 ]
                 .as_slice(),
             ))?;
-            let mut command = native
-                .environment
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .command("gclient", &build.join("chromium"));
+            let mut command = Command::from(CommandSpec(
+                &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+                "gclient",
+                &build.join("chromium"),
+            ));
             command
                 .args([
                     "sync",
@@ -308,11 +313,11 @@ impl TryFrom<(&Native, &Path, &Path, &Path, &str, &str)> for CefSourceSync {
         }
         let hooks_marker = build.join(format!(".gclient-hooks-{chromium_version}"));
         if !hooks_marker.is_file() {
-            let mut command = native
-                .environment
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .command("gclient", &build.join("chromium"));
+            let mut command = Command::from(CommandSpec(
+                &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+                "gclient",
+                &build.join("chromium"),
+            ));
             command.arg("runhooks");
             <()>::try_from(Execution::from(command))?;
             AtomicFile::write(hooks_marker, b"")?;

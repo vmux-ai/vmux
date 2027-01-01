@@ -10,6 +10,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::extension::ExtBrowseStoreRequest;
 use vmux_cef::prelude::{
     Browsers, JsEmitEventPlugin, Receive, TransitionCore, WebviewCommittedNavigationEvent,
+    can_emit_to, execute_js,
 };
 use vmux_contract::browser::WebviewLoadCompleted;
 use vmux_contract::layout::surface::Browser;
@@ -190,7 +191,7 @@ fn inject_on_navigation(
             source: INJECTOR_JS,
             replacements: &replacements,
         }) {
-            browsers.execute_js(&webview, &script);
+            execute_js(&browsers, &webview, &script);
         }
     }
 }
@@ -263,7 +264,7 @@ fn inject_on_load(
             source: INJECTOR_JS,
             replacements: &replacements,
         }) {
-            browsers.execute_js(&webview, &script);
+            execute_js(&browsers, &webview, &script);
         }
     }
 }
@@ -304,14 +305,14 @@ fn emit_install_result(
     browsers: NonSend<Browsers>,
 ) {
     for result in completed.read() {
-        if !injectors.contains(result.requester) || !browsers.can_emit_to(&result.requester) {
+        if !injectors.contains(result.requester) || !can_emit_to(&browsers, &result.requester) {
             continue;
         }
         let detail = serde_json::json!({ "id": result.id, "success": result.success });
         let script = format!(
             "globalThis.dispatchEvent(new CustomEvent('__vmuxWebStoreInstallResult',{{detail:{detail}}}));"
         );
-        browsers.execute_js(&result.requester, &script);
+        execute_js(&browsers, &result.requester, &script);
     }
 }
 

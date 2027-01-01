@@ -295,7 +295,7 @@ fn schedule_debounces(
             if clock.is_some() && current.is_none_or(|deadline| deadline.at != due) {
                 commands
                     .entity(entity)
-                    .try_insert(Deadline::<StartResultsDebounce>::at(due));
+                    .try_insert(Deadline::<StartResultsDebounce>::from(due));
             }
         } else if current.is_some() {
             commands

@@ -192,10 +192,10 @@ fn show_pairing(
         if let Some(clock) = clock.as_deref() {
             commands
                 .entity(entity)
-                .insert(Deadline::<PairingExpiryDeadline>::after(
+                .insert(Deadline::<PairingExpiryDeadline>::from((
                     clock,
                     PairingVisibility::DURATION,
-                ));
+                )));
             let _ = TrailingThrottle::from((
                 &mut throttles,
                 &mut commands,
@@ -326,10 +326,10 @@ fn apply_polled_authorizations(
             if let Some(clock) = clock.as_deref() {
                 commands
                     .entity(entity)
-                    .insert(Deadline::<PairingExpiryDeadline>::after(
+                    .insert(Deadline::<PairingExpiryDeadline>::from((
                         clock,
                         PairingVisibility::DURATION,
-                    ));
+                    )));
                 let _ = TrailingThrottle::from((
                     &mut throttles,
                     &mut commands,
@@ -367,10 +367,10 @@ fn expire_pairing(
     {
         commands
             .entity(visibility.0)
-            .insert(Deadline::<PairingExpiryDeadline>::after(
+            .insert(Deadline::<PairingExpiryDeadline>::from((
                 clock,
                 deadline.saturating_duration_since(now),
-            ));
+            )));
     }
 }
 

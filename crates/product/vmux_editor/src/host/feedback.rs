@@ -49,7 +49,10 @@ fn show_edit_failure(trigger: On<EditFailure>, clock: Option<Res<Clock>>, mut co
         TimerMode::Once,
     )));
     if let Some(clock) = clock.as_deref() {
-        entity.insert(Deadline::<EditFailureExpiry>::after(clock, NOTICE_DURATION));
+        entity.insert(Deadline::<EditFailureExpiry>::from((
+            clock,
+            NOTICE_DURATION,
+        )));
     }
 }
 

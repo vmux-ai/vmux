@@ -55,7 +55,7 @@ fn request(
         (state.window, state.max_wait, state.first_at, state.due_at) =
             (SAVE_DEBOUNCE_WINDOW, None, Some(first), Some(due));
     } else {
-        let mut state = Debounce::<SettingsSaveDebounce>::new(SAVE_DEBOUNCE_WINDOW);
+        let mut state = Debounce::<SettingsSaveDebounce>::from(SAVE_DEBOUNCE_WINDOW);
         (state.first_at, state.due_at) = (Some(now), Some(due));
         commands.entity(*runtime).try_insert(state);
     }

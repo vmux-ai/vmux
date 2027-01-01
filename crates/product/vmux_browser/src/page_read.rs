@@ -125,10 +125,10 @@ fn start(
             digest: PageDigest::default(),
         });
         if let Some(clock) = clock.as_deref() {
-            spawned.insert(Deadline::<PageReadDeadline>::after(
+            spawned.insert(Deadline::<PageReadDeadline>::from((
                 clock,
                 PAGE_READ_STEP_TIMEOUT,
-            ));
+            )));
         }
     }
 }
@@ -213,10 +213,10 @@ fn step(
                     if let Some(clock) = clock.as_deref() {
                         commands
                             .entity(entity)
-                            .insert(Deadline::<PageReadDeadline>::after(
+                            .insert(Deadline::<PageReadDeadline>::from((
                                 clock,
                                 PAGE_READ_STEP_TIMEOUT,
-                            ));
+                            )));
                     }
                     continue;
                 }

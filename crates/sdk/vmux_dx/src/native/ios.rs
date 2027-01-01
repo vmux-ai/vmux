@@ -9,10 +9,12 @@ use signing::{IosPackager, IosSigning};
 use super::release::WorkspaceRelease;
 use super::{Native, NativeCargo, NativeEnvEq, NativeEnvRequired, NativeEnvValue};
 use crate::Result;
+use crate::environment::CommandSpec;
 use crate::execution::Execution;
 use crate::product::ProductMetadata;
 use crate::project_config::DxProjectConfig;
 use crate::temporary::Temporary;
+use std::process::Command;
 
 pub(crate) mod resources;
 mod signing;
@@ -145,11 +147,11 @@ impl TryFrom<Native> for IosRelease {
         if !ipa.is_file() {
             return Err("No IPA was produced for the current version".into());
         }
-        let mut upload = native
-            .environment
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .command("xcrun", &native.checkout.root);
+        let mut upload = Command::from(CommandSpec(
+            &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+            "xcrun",
+            &native.checkout.root,
+        ));
         upload
             .args(["altool", "--upload-app", "-f"])
             .arg(ipa)

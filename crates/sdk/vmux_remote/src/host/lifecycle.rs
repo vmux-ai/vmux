@@ -452,10 +452,10 @@ fn apply_queried_pairing(
                         poll.last_fired = Some(now);
                         poll.trailing_due = Some(clock.deadline(Duration::from_secs(1)));
                         commands.entity(entity).insert((
-                            Deadline::<PairingExpiryDeadline>::after(
+                            Deadline::<PairingExpiryDeadline>::from((
                                 clock,
                                 PairingVisibility::DURATION,
-                            ),
+                            )),
                             poll,
                         ));
                     }
@@ -490,10 +490,10 @@ fn apply_queried_pairing(
                 if let Some(clock) = clock.as_deref() {
                     commands
                         .entity(entity)
-                        .insert(Deadline::<RegistrationPollDeadline>::after(
+                        .insert(Deadline::<RegistrationPollDeadline>::from((
                             clock,
                             Duration::from_millis(100),
-                        ));
+                        )));
                 }
             }
             Err(error) => {

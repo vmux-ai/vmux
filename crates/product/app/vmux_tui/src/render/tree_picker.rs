@@ -2,7 +2,10 @@ use std::fmt::Write as _;
 
 use bevy_ecs::prelude::Entity;
 
-use crate::theme::Theme;
+use crate::theme::{
+    AnsiBold, AnsiFgBg, AnsiFgBgBold, AnsiMuted, AnsiPrimary, AnsiText, DisplayWidth, HeaderRow,
+    SurfaceRow, Theme, TruncatedText,
+};
 use crate::world::{FindWindowEntry, Rect, TreeEntry, TreeEntryKind};
 
 use super::SanitizedTerminalText;
@@ -15,15 +18,25 @@ pub(super) struct TabBarBadges {
 
 impl From<TabBarBadges> for String {
     fn from(badges: TabBarBadges) -> Self {
-        let p = badges.theme.palette();
+        let p = badges.theme.palette;
         let mut out = Self::new();
         if badges.zoomed {
             out.push(' ');
-            out.push_str(&badges.theme.fg_bg_bold(p.bg, p.gold, " ZOOM "));
+            out.push_str(&String::from(AnsiFgBgBold(
+                badges.theme,
+                p.bg,
+                p.gold,
+                " ZOOM ",
+            )));
         }
         if badges.synchronized {
             out.push(' ');
-            out.push_str(&badges.theme.fg_bg_bold(p.bg, p.primary, " SYNC "));
+            out.push_str(&String::from(AnsiFgBgBold(
+                badges.theme,
+                p.bg,
+                p.primary,
+                " SYNC ",
+            )));
         }
         out
     }
@@ -39,7 +52,7 @@ pub(super) type DrawDisplayPanesFn<'a> = Box<dyn FnOnce(&[Entity], &[(Entity, Re
 impl<'a> From<OverlayFrameCanvas<'a>> for DrawDisplayPanesFn<'a> {
     fn from(canvas: OverlayFrameCanvas<'a>) -> Self {
         Box::new(move |pane_ids, panes| {
-            let p = canvas.theme.palette();
+            let p = canvas.theme.palette;
             for (index, &pane_entity) in pane_ids.iter().enumerate() {
                 let Some(&(_, rect, focused)) =
                     panes.iter().find(|(pane, _, _)| *pane == pane_entity)
@@ -50,11 +63,11 @@ impl<'a> From<OverlayFrameCanvas<'a>> for DrawDisplayPanesFn<'a> {
                     continue;
                 }
                 let label = format!(" [ {index} ] ");
-                let label_w = Theme::display_width(&label) as u16;
+                let label_w = DisplayWidth::from(&label).0 as u16;
                 let cx = rect.x + rect.w.saturating_sub(label_w) / 2;
                 let cy = rect.y + rect.h / 2;
                 let bg = if focused { p.gold } else { p.primary };
-                let styled = canvas.theme.fg_bg_bold(p.bg, bg, &label);
+                let styled = String::from(AnsiFgBgBold(canvas.theme, p.bg, bg, &label));
                 let _ = write!(canvas.out, "\x1b[{cy};{cx}H{styled}\x1b[0m");
             }
         })
@@ -75,34 +88,43 @@ impl<'a> From<OverlayFrameCanvas<'a>> for DrawRenameTabFn<'a> {
             let bx = ws.x + ws.w.saturating_sub(box_w) / 2;
             let by = ws.y + ws.h.saturating_sub(box_h) / 2;
             let inner = usize::from(box_w.saturating_sub(2));
-            let p = canvas.theme.palette();
-            let border = canvas.theme.fg_bg(p.primary, p.header, "│");
+            let p = canvas.theme.palette;
+            let border = String::from(AnsiFgBg(canvas.theme, p.primary, p.header, "│"));
             let right_x = bx + inner as u16 + 1;
-            let title = Theme::truncate_ellipsis(" Rename Tab ", inner.saturating_sub(1));
-            let fill = inner.saturating_sub(1 + Theme::display_width(&title));
+            let title = String::from(TruncatedText(" Rename Tab ", inner.saturating_sub(1)));
+            let fill = inner.saturating_sub(1 + DisplayWidth::from(&title).0);
             let _ = write!(
                 canvas.out,
                 "\x1b[{by};{bx}H{}{}{}",
-                canvas.theme.fg_bg(p.primary, p.header, "╭─"),
-                canvas.theme.fg_bg_bold(p.fg, p.header, &title),
-                canvas
-                    .theme
-                    .fg_bg(p.primary, p.header, &format!("{}╮", "─".repeat(fill)))
+                String::from(AnsiFgBg(canvas.theme, p.primary, p.header, "╭─")),
+                String::from(AnsiFgBgBold(canvas.theme, p.fg, p.header, &title)),
+                String::from(AnsiFgBg(
+                    canvas.theme,
+                    p.primary,
+                    p.header,
+                    &format!("{}╮", "─".repeat(fill))
+                ))
             );
             let clean = String::from(SanitizedTerminalText(draft));
-            let input_row = canvas.theme.header_row(
-                &format!(" {} {clean}█", canvas.theme.primary("Name:")),
+            let input_row = String::from(HeaderRow(
+                canvas.theme,
+                &format!(
+                    " {} {clean}█",
+                    String::from(AnsiPrimary(canvas.theme, "Name:"))
+                ),
                 inner,
-            );
+            ));
             let _ = write!(
                 canvas.out,
                 "\x1b[{};{bx}H{border}{input_row}\x1b[{};{right_x}H{border}",
                 by + 1,
                 by + 1
             );
-            let footer = canvas
-                .theme
-                .header_row(&canvas.theme.muted(" ↵ apply · esc cancel"), inner);
+            let footer = String::from(HeaderRow(
+                canvas.theme,
+                &String::from(AnsiMuted(canvas.theme, " ↵ apply · esc cancel")),
+                inner,
+            ));
             let _ = write!(
                 canvas.out,
                 "\x1b[{};{bx}H{border}{footer}\x1b[{};{right_x}H{border}",
@@ -113,9 +135,12 @@ impl<'a> From<OverlayFrameCanvas<'a>> for DrawRenameTabFn<'a> {
             let _ = write!(
                 canvas.out,
                 "\x1b[{bottom_y};{bx}H{}",
-                canvas
-                    .theme
-                    .fg_bg(p.primary, p.header, &format!("╰{}╯", "─".repeat(inner)))
+                String::from(AnsiFgBg(
+                    canvas.theme,
+                    p.primary,
+                    p.header,
+                    &format!("╰{}╯", "─".repeat(inner))
+                ))
             );
         })
     }
@@ -130,21 +155,21 @@ struct TreeEntryLabel<'a> {
 impl From<TreeEntryLabel<'_>> for String {
     fn from(label: TreeEntryLabel<'_>) -> Self {
         let cursor = if label.selected {
-            label.theme.primary("›")
+            String::from(AnsiPrimary(label.theme, "›"))
         } else {
             " ".into()
         };
         let dot = if label.entry.active {
-            label.theme.primary("●")
+            String::from(AnsiPrimary(label.theme, "●"))
         } else {
-            label.theme.muted("○")
+            String::from(AnsiMuted(label.theme, "○"))
         };
         let clean_label = String::from(SanitizedTerminalText(&label.entry.label));
         let clean_detail = String::from(SanitizedTerminalText(&label.entry.detail));
         let title = if label.selected {
-            label.theme.bold(&clean_label)
+            String::from(AnsiBold(label.theme, &clean_label))
         } else {
-            label.theme.text(&clean_label)
+            String::from(AnsiText(label.theme, &clean_label))
         };
         let prefix = match label.entry.kind {
             TreeEntryKind::Space { collapsed, .. } => {
@@ -165,7 +190,7 @@ impl From<TreeEntryLabel<'_>> for String {
         };
         format!(
             " {cursor} {prefix}{dot} {title}  {}",
-            label.theme.muted(&clean_detail)
+            String::from(AnsiMuted(label.theme, &clean_detail))
         )
     }
 }
@@ -203,17 +228,21 @@ impl From<TreePickerCanvas<'_>> for () {
         let bx = ws.x + ws.w.saturating_sub(box_w) / 2;
         let by = ws.y + ws.h.saturating_sub(box_h) / 2;
         let inner = usize::from(box_w.saturating_sub(2));
-        let p = theme.palette();
-        let border = theme.fg_bg(p.primary, p.header, "│");
+        let p = theme.palette;
+        let bdr = |s: &str| String::from(AnsiFgBg(theme, p.primary, p.header, s));
+        let hdr = |s: &str| String::from(HeaderRow(theme, s, inner));
+        let muted = |s: &str| String::from(AnsiMuted(theme, s));
+        let border = bdr("│");
         let right_x = bx + inner as u16 + 1;
-        let title = Theme::truncate_ellipsis(" Choose Tree ", inner.saturating_sub(1));
-        let fill = inner.saturating_sub(1 + Theme::display_width(&title));
+        let title = String::from(TruncatedText(" Choose Tree ", inner.saturating_sub(1)));
+        let fill = inner.saturating_sub(1 + DisplayWidth::from(&title).0);
+        let top_right = format!("{}╮", "─".repeat(fill));
         let _ = write!(
             out,
             "\x1b[{by};{bx}H{}{}{}",
-            theme.fg_bg(p.primary, p.header, "╭─"),
-            theme.fg_bg_bold(p.fg, p.header, &title),
-            theme.fg_bg(p.primary, p.header, &format!("{}╮", "─".repeat(fill)))
+            bdr("╭─"),
+            String::from(AnsiFgBgBold(theme, p.fg, p.header, &title)),
+            bdr(&top_right)
         );
         let list_cap = usize::from(box_h.saturating_sub(4 + preview_rows)).max(1);
         let start = selected.saturating_sub(list_cap / 2);
@@ -227,12 +256,12 @@ impl From<TreePickerCanvas<'_>> for () {
                         theme,
                     });
                     if is_sel {
-                        theme.surface_row(&line, inner)
+                        String::from(SurfaceRow(theme, &line, inner))
                     } else {
-                        theme.header_row(&line, inner)
+                        hdr(&line)
                     }
                 }
-                None => theme.header_row("", inner),
+                None => hdr(""),
             };
             let y = by + 1 + row_idx as u16;
             let _ = write!(
@@ -242,11 +271,11 @@ impl From<TreePickerCanvas<'_>> for () {
         }
         if preview_rows > 0 {
             let sep_y = by + 1 + list_cap as u16;
-            let sep = theme.fg_bg(p.primary, p.header, &format!("├{}┤", "─".repeat(inner)));
+            let sep = bdr(&format!("├{}┤", "─".repeat(inner)));
             let _ = write!(out, "\x1b[{sep_y};{bx}H{sep}");
             for (i, line) in selected_preview.iter().take(3).enumerate() {
                 let clean = String::from(SanitizedTerminalText(line));
-                let row = theme.header_row(&format!(" {}", theme.muted(&clean)), inner);
+                let row = hdr(&format!(" {}", muted(&clean)));
                 let y = sep_y + 1 + i as u16;
                 let _ = write!(
                     out,
@@ -254,21 +283,15 @@ impl From<TreePickerCanvas<'_>> for () {
                 );
             }
         }
-        let footer = theme.header_row(
-            &theme.muted(" ↑↓ move · ←→ collapse/expand · ↵ jump · esc"),
-            inner,
-        );
+        let footer = hdr(&muted(" ↑↓ move · ←→ collapse/expand · ↵ jump · esc"));
         let footer_y = by + box_h.saturating_sub(2);
         let _ = write!(
             out,
             "\x1b[{footer_y};{bx}H{border}{footer}\x1b[{footer_y};{right_x}H{border}"
         );
         let bottom_y = by + box_h.saturating_sub(1);
-        let _ = write!(
-            out,
-            "\x1b[{bottom_y};{bx}H{}",
-            theme.fg_bg(p.primary, p.header, &format!("╰{}╯", "─".repeat(inner)))
-        );
+        let bottom = format!("╰{}╯", "─".repeat(inner));
+        let _ = write!(out, "\x1b[{bottom_y};{bx}H{}", bdr(&bottom));
     }
 }
 
@@ -301,20 +324,25 @@ impl From<FindWindowCanvas<'_>> for () {
         let bx = ws.x + ws.w.saturating_sub(box_w) / 2;
         let by = ws.y + ws.h.saturating_sub(box_h) / 2;
         let inner = usize::from(box_w.saturating_sub(2));
-        let p = theme.palette();
-        let border = theme.fg_bg(p.primary, p.header, "│");
+        let p = theme.palette;
+        let bdr = |s: &str| String::from(AnsiFgBg(theme, p.primary, p.header, s));
+        let hdr = |s: &str| String::from(HeaderRow(theme, s, inner));
+        let muted = |s: &str| String::from(AnsiMuted(theme, s));
+        let pri = |s: &str| String::from(AnsiPrimary(theme, s));
+        let border = bdr("│");
         let right_x = bx + inner as u16 + 1;
-        let title = Theme::truncate_ellipsis(" Find Window ", inner.saturating_sub(1));
-        let fill = inner.saturating_sub(1 + Theme::display_width(&title));
+        let title = String::from(TruncatedText(" Find Window ", inner.saturating_sub(1)));
+        let fill = inner.saturating_sub(1 + DisplayWidth::from(&title).0);
+        let top_right = format!("{}╮", "─".repeat(fill));
         let _ = write!(
             out,
             "\x1b[{by};{bx}H{}{}{}",
-            theme.fg_bg(p.primary, p.header, "╭─"),
-            theme.fg_bg_bold(p.fg, p.header, &title),
-            theme.fg_bg(p.primary, p.header, &format!("{}╮", "─".repeat(fill)))
+            bdr("╭─"),
+            String::from(AnsiFgBgBold(theme, p.fg, p.header, &title)),
+            bdr(&top_right)
         );
         let clean_query = String::from(SanitizedTerminalText(query));
-        let query_row = theme.header_row(&format!(" {} {clean_query}█", theme.primary("/")), inner);
+        let query_row = hdr(&format!(" {} {clean_query}█", pri("/")));
         let _ = write!(
             out,
             "\x1b[{};{bx}H{border}{query_row}\x1b[{};{right_x}H{border}",
@@ -327,34 +355,26 @@ impl From<FindWindowCanvas<'_>> for () {
             let content = match entries.get(start + row_idx) {
                 Some(entry) => {
                     let is_sel = start + row_idx == selected;
-                    let cursor = if is_sel {
-                        theme.primary("›")
-                    } else {
-                        " ".into()
-                    };
+                    let cursor = if is_sel { pri("›") } else { " ".into() };
                     let clean_title = String::from(SanitizedTerminalText(&entry.title));
                     let clean_tab = String::from(SanitizedTerminalText(&entry.tab_name));
                     let clean_space = String::from(SanitizedTerminalText(&entry.space_name));
                     let clean_detail = String::from(SanitizedTerminalText(&entry.detail));
                     let title = if is_sel {
-                        theme.bold(&clean_title)
+                        String::from(AnsiBold(theme, &clean_title))
                     } else {
-                        theme.text(&clean_title)
+                        String::from(AnsiText(theme, &clean_title))
                     };
-                    let raw = format!(
-                        " {cursor} {title}  {}",
-                        theme.muted(&format!("{clean_space} › {clean_tab} · {clean_detail}"))
-                    );
+                    let meta = format!("{clean_space} › {clean_tab} · {clean_detail}");
+                    let raw = format!(" {cursor} {title}  {}", muted(&meta));
                     if is_sel {
-                        theme.surface_row(&raw, inner)
+                        String::from(SurfaceRow(theme, &raw, inner))
                     } else {
-                        theme.header_row(&raw, inner)
+                        hdr(&raw)
                     }
                 }
-                None if row_idx == 0 => {
-                    theme.header_row(&theme.muted(" No matching tabs or panes"), inner)
-                }
-                None => theme.header_row("", inner),
+                None if row_idx == 0 => hdr(&muted(" No matching tabs or panes")),
+                None => hdr(""),
             };
             let y = by + 2 + row_idx as u16;
             let _ = write!(
@@ -362,21 +382,15 @@ impl From<FindWindowCanvas<'_>> for () {
                 "\x1b[{y};{bx}H{border}{content}\x1b[{y};{right_x}H{border}"
             );
         }
-        let footer = theme.header_row(
-            &theme.muted(" type to filter · ↑↓ move · ↵ jump · esc"),
-            inner,
-        );
+        let footer = hdr(&muted(" type to filter · ↑↓ move · ↵ jump · esc"));
         let footer_y = by + box_h.saturating_sub(2);
         let _ = write!(
             out,
             "\x1b[{footer_y};{bx}H{border}{footer}\x1b[{footer_y};{right_x}H{border}"
         );
         let bottom_y = by + box_h.saturating_sub(1);
-        let _ = write!(
-            out,
-            "\x1b[{bottom_y};{bx}H{}",
-            theme.fg_bg(p.primary, p.header, &format!("╰{}╯", "─".repeat(inner)))
-        );
+        let bottom = format!("╰{}╯", "─".repeat(inner));
+        let _ = write!(out, "\x1b[{bottom_y};{bx}H{}", bdr(&bottom));
     }
 }
 
@@ -387,7 +401,10 @@ mod tests {
 
     use super::*;
     use crate::render::frame::{FrameCanvas, FrameOverlays, FramePowerOverlays};
-    use crate::theme::{BarPosition, ThemePreset};
+    use crate::theme::{
+        AnsiBold, AnsiFgBg, AnsiFgBgBold, AnsiMuted, AnsiPrimary, AnsiText, BarPosition,
+        DisplayWidth, HeaderRow, SurfaceRow, ThemePreset, TruncatedText,
+    };
     use crate::world::PaneView;
 
     #[test]
@@ -458,7 +475,7 @@ mod tests {
             w: 80,
             h: 20,
         };
-        let theme = Theme::new(ThemePreset::Nord, false);
+        let theme = Theme::from((ThemePreset::Nord, false));
         let entries = vec![
             TreeEntry {
                 kind: TreeEntryKind::Space {

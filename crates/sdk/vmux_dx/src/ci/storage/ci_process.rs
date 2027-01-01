@@ -1,6 +1,6 @@
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
-use std::process::Output;
+use std::process::{Command, Output};
 use std::str;
 
 use bevy_ecs::prelude::Component;
@@ -8,7 +8,7 @@ use vmux_job::CancelToken;
 use vmux_job::process::GIT_ISOLATED_ENV_VARS;
 
 use super::Payload;
-use crate::environment::Environment;
+use crate::environment::{CommandSpec, Environment};
 use crate::execution::Execution;
 
 #[derive(Component, Clone)]
@@ -24,9 +24,11 @@ impl<'a, R: Into<PathBuf>, A: AsRef<[&'a str]>> From<(R, &Environment, A)> for C
     fn from((root, environment, arguments): (R, &Environment, A)) -> Self {
         let mut environment = environment.clone();
         for key in GIT_ISOLATED_ENV_VARS {
-            environment.remove(key);
+            environment.values.remove(OsStr::new(key));
         }
-        environment.set("GIT_TERMINAL_PROMPT", "0");
+        environment
+            .values
+            .insert(("GIT_TERMINAL_PROMPT").into(), ("0").into());
         Self::from((root, &environment, "git", arguments))
     }
 }
@@ -51,7 +53,7 @@ impl TryFrom<(Capture, CancelToken)> for Payload<Output> {
     type Error = String;
 
     fn try_from((job, cancel): (Capture, CancelToken)) -> Result<Self, String> {
-        let mut command = job.environment.command(job.program, &job.root);
+        let mut command = Command::from(CommandSpec(&job.environment, job.program, &job.root));
         command.args(job.arguments);
         Output::try_from(Execution::from((
             command,

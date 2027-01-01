@@ -13,6 +13,7 @@ use crate::ci::runtime::io::fs::{
     Bytes, CapturedSources, Location, Print, Publish, ReadFile, SourceFacts, Written,
 };
 use crate::ci::runtime::io::process::{Capture, Captured, CapturedText};
+use crate::environment::EnvVar;
 
 pub(super) struct DigestPlugin;
 
@@ -344,11 +345,11 @@ pub(super) struct SettingsHashInput(pub(super) Vec<u8>);
 impl From<&Settings> for SettingsHashInput {
     fn from(settings: &Settings) -> Self {
         let mut bytes = Vec::new();
-        for name in settings.0.names() {
+        for name in settings.0.values.keys() {
             let Some(name) = name.to_str() else {
                 continue;
             };
-            let Some(value) = settings.0.get(name).and_then(OsStr::to_str) else {
+            let Some(value) = EnvVar::from((&settings.0, name)).0.and_then(OsStr::to_str) else {
                 continue;
             };
             if name.starts_with("CARGO_")

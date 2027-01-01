@@ -8,12 +8,16 @@ use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     // Host a manifest-validated web application alongside a native ping feature.
-    let mut config = DesktopConfig::new("Vmux Web Host")
-        .size(960, 640)
-        .page(&WEB_HOST_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("Vmux Web Host").into(),
+        width: 960,
+        height: 640,
+        startup_page: Some(&WEB_HOST_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
     let package = Package::try_from(PACKAGE).expect("valid package");
     let mut contract = Contract::from(SDK_REVISION);
@@ -29,9 +33,13 @@ fn main() {
         .run();
 }
 
-static WEB_HOST_PAGE: Page = Page::pane("app://web-host/", WebHostPageView)
-    .titled("Hosted Web App")
-    .with_permissions(&[WebHostUiState::PERMISSION, PingRequest::PERMISSION]);
+static WEB_HOST_PAGE: Page = Page {
+    url: "app://web-host/",
+    component: WebHostPageView,
+    title: "Hosted Web App",
+    permissions: &[WebHostUiState::PERMISSION, PingRequest::PERMISSION],
+    ..Page::DEFAULT
+};
 
 // Provides the native `native.ping` capability consumed by the hosted package.
 struct NativePingPlugin;

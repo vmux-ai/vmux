@@ -13,11 +13,13 @@ use super::{
 use crate::ci::storage::compiler_lint_jobs::{Prepare, Read};
 use crate::debug::jobs::{AcquireTarget, AcquiredLock, CaptureOutput, Done, FileBytes, ToolOutput};
 use crate::debug::{Complete, Facts, Failed, Io, IoRequest, Lease};
+use crate::environment::RequiredEnvVar;
 use crate::execution::Failure;
 use crate::policy::Policy;
 use crate::project_config::DxProjectConfig;
 use crate::repository::CheckoutToolsRoot;
 use crate::storage::Storage;
+use std::ffi::OsStr;
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum SetupPhase {
@@ -145,11 +147,11 @@ fn configure(
             "RUSTC_WRAPPER",
             "RUSTC_WORKSPACE_WRAPPER",
         ] {
-            row.settings.0.remove(name);
+            row.settings.0.values.remove(OsStr::new(name));
         }
         let tools = CheckoutToolsRoot::from((row.checkout, &row.settings.0)).0;
         let mut paths = vec![tools.join(".vmux/dylint/bin")];
-        let path = match row.settings.0.required("PATH") {
+        let path = match RequiredEnvVar::try_from((&row.settings.0, "PATH")).map(|v| v.0) {
             Ok(path) => path,
             Err(error) => {
                 commands
@@ -168,14 +170,19 @@ fn configure(
                 continue;
             }
         };
-        row.settings.0.set("PATH", path);
+        row.settings.0.values.insert(("PATH").into(), path);
+        row.settings.0.values.insert(
+            ("CARGO_TARGET_DIR").into(),
+            (tools.join(".vmux/lints")).into(),
+        );
         row.settings
             .0
-            .set("CARGO_TARGET_DIR", tools.join(".vmux/lints"));
-        row.settings.0.set("CARGO_INCREMENTAL", "0");
-        row.settings
-            .0
-            .set("DYLINT_DRIVER_PATH", tools.join(".vmux/dylint-drivers"));
+            .values
+            .insert(("CARGO_INCREMENTAL").into(), ("0").into());
+        row.settings.0.values.insert(
+            ("DYLINT_DRIVER_PATH").into(),
+            (tools.join(".vmux/dylint-drivers")).into(),
+        );
         let policy = match Policy::try_from(&row.settings.0) {
             Ok(policy) => policy,
             Err(error) => {
@@ -383,18 +390,22 @@ fn adopt(
             .entity(row.entity)
             .insert(Lease(Some(lock.0.clone())));
         commands.entity(child).remove::<AcquiredLock>();
-        row.settings
-            .0
-            .set("VMUX_TARGET_LOCK_TARGET", tools.join(".vmux/lints"));
-        row.settings
-            .0
-            .set("VMUX_TARGET_LOCK_OWNER_PID", process::id().to_string());
-        row.settings
-            .0
-            .set("VMUX_BUILD_STORAGE_TARGET", tools.join(".vmux/lints"));
-        row.settings
-            .0
-            .set("VMUX_BUILD_STORAGE_ROOT", row.checkout.root.as_os_str());
+        row.settings.0.values.insert(
+            ("VMUX_TARGET_LOCK_TARGET").into(),
+            (tools.join(".vmux/lints")).into(),
+        );
+        row.settings.0.values.insert(
+            ("VMUX_TARGET_LOCK_OWNER_PID").into(),
+            (process::id().to_string()).into(),
+        );
+        row.settings.0.values.insert(
+            ("VMUX_BUILD_STORAGE_TARGET").into(),
+            (tools.join(".vmux/lints")).into(),
+        );
+        row.settings.0.values.insert(
+            ("VMUX_BUILD_STORAGE_ROOT").into(),
+            (row.checkout.root.as_os_str()).into(),
+        );
         commands.spawn(IoRequest::from((
             &mut *row.sequence,
             row.entity,

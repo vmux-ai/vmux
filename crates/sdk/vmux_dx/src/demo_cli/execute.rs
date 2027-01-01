@@ -315,7 +315,7 @@ struct FallbackDelegateResult(Result<u8, String>);
 
 impl From<&Path> for FallbackDelegateResult {
     fn from(root: &Path) -> Self {
-        let env = crate::environment::Environment::current();
+        let env = crate::environment::Environment::default();
         let checkout = crate::repository::Checkout {
             root: root.to_path_buf(),
             target: root.join("target"),

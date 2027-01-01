@@ -17,9 +17,10 @@ use super::{
     CheckWorkspace, GateDiagnostics, GateKind, GateStatus,
 };
 use crate::Result;
-use crate::environment::Environment;
+use crate::environment::{CommandSpec, EnvVar, Environment};
 use crate::repository::ConfiguredTarget;
 use crate::target_lock::TargetLock;
+use std::process::Command;
 
 pub(super) struct ExecutePlugin;
 
@@ -49,12 +50,11 @@ struct CargoGateArgs<'a> {
 
 impl From<CargoGateArgs<'_>> for CommandOutcome {
     fn from(input: CargoGateArgs<'_>) -> Self {
-        let cargo = input
-            .env
-            .get("CARGO_BIN")
+        let cargo = EnvVar::from((&input.env, "CARGO_BIN"))
+            .0
             .unwrap_or_else(|| OsStr::new("cargo"))
             .to_owned();
-        let mut command = input.env.command(cargo, input.root);
+        let mut command = Command::from(CommandSpec(&input.env, cargo, input.root));
         command.args(&input.args);
         match command.output() {
             Ok(output) if output.status.success() => Self {
@@ -109,7 +109,7 @@ impl From<EcsLintArgs<'_>> for CommandOutcome {
                 };
             }
         };
-        let mut command = input.env.command(exe, input.root);
+        let mut command = Command::from(CommandSpec(&input.env, exe, input.root));
         command
             .args(["internal", "ecs-lint", "--root"])
             .arg(input.root)
@@ -345,8 +345,8 @@ impl TryFrom<(&Path, &Environment)> for TargetLockPath {
     fn try_from((root, env): (&Path, &Environment)) -> Result<Self> {
         let configured = ConfiguredTarget::try_from((
             root,
-            env.get("CARGO_TARGET_DIR"),
-            env.get("CARGO_BUILD_TARGET"),
+            EnvVar::from((&env, "CARGO_TARGET_DIR")).0,
+            EnvVar::from((&env, "CARGO_BUILD_TARGET")).0,
         ))?;
         Ok(Self(configured.target))
     }
@@ -376,7 +376,7 @@ fn run_workspace(
 ) {
     let clock = clock.map(|c| c.clone()).unwrap_or_else(Clock::real);
     for (entity, request, scope) in &requests {
-        let mut env = Environment::current();
+        let mut env = Environment::default();
         let target = match TargetLockPath::try_from((request.root.as_path(), &env)) {
             Ok(TargetLockPath(path)) => path,
             Err(error) => {
@@ -386,7 +386,8 @@ fn run_workspace(
                 continue;
             }
         };
-        env.set("CARGO_TARGET_DIR", target.as_os_str());
+        env.values
+            .insert(("CARGO_TARGET_DIR").into(), (target.as_os_str()).into());
         let lock = match TargetLock::try_from((&request.root, &target)) {
             Ok(lock) => lock,
             Err(error) => {

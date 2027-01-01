@@ -5,7 +5,7 @@ use ron::ser::{self, PrettyConfig};
 use serde::{Deserialize, Serialize};
 use vmux_path::{AtomicFile, BoundedFile};
 
-use crate::environment::Environment;
+use crate::environment::{EnvVar, Environment};
 use crate::tui_theme::{BarPosition, ThemePreset};
 
 const MAX_CONFIG_BYTES: u64 = 64 * 1024;
@@ -24,7 +24,9 @@ pub(super) struct DxThemePrefs<'a>(pub(super) &'a Environment);
 
 impl From<DxThemePrefs<'_>> for ThemePreset {
     fn from(prefs: DxThemePrefs<'_>) -> Self {
-        if let Some(name) = prefs.0.get("VMUX_TUI_THEME").and_then(|v| v.to_str())
+        if let Some(name) = EnvVar::from((&prefs.0, "VMUX_TUI_THEME"))
+            .0
+            .and_then(|v| v.to_str())
             && let Ok(preset) = name.parse::<Self>()
         {
             return preset;
@@ -67,16 +69,14 @@ impl TryFrom<(DxThemePrefs<'_>, ThemePreset)> for SavedDxThemePrefs {
 
 impl From<DxThemePrefs<'_>> for Option<PathBuf> {
     fn from(prefs: DxThemePrefs<'_>) -> Self {
-        if let Some(path) = prefs
+        if let Some(path) = EnvVar::from((&prefs.0, "VMUX_CLI_TUI_CONFIG"))
             .0
-            .get("VMUX_CLI_TUI_CONFIG")
             .filter(|value| !value.is_empty())
         {
             return Some(PathBuf::from(path));
         }
-        prefs
+        EnvVar::from((&prefs.0, "HOME"))
             .0
-            .get("HOME")
             .filter(|value| !value.is_empty())
             .map(|home| PathBuf::from(home).join(".vmux/cli/tui.ron"))
     }

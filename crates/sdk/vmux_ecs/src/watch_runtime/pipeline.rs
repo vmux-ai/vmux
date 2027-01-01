@@ -119,7 +119,9 @@ impl SuppressionStore<'_, '_> {
                 existing.content_hash = request.content_hash;
                 self.commands
                     .entity(entity)
-                    .try_insert(Deadline::<WatchSuppressionExpiry>::at(existing.expires_at));
+                    .try_insert(Deadline::<WatchSuppressionExpiry>::from(
+                        existing.expires_at,
+                    ));
                 return;
             }
         }
@@ -131,7 +133,7 @@ impl SuppressionStore<'_, '_> {
                 content_hash: request.content_hash,
                 author: request.author,
             },
-            Deadline::<WatchSuppressionExpiry>::at(expires_at),
+            Deadline::<WatchSuppressionExpiry>::from(expires_at),
         ));
     }
 
@@ -483,7 +485,7 @@ fn route_events(
                 router
                     .commands
                     .entity(entity)
-                    .try_insert(Deadline::<WatchCoalesceWake>::at(due));
+                    .try_insert(Deadline::<WatchCoalesceWake>::from(due));
             }
         } else {
             WatchRouter::emit_immediate(&mut router.batches, entity, root, matched, needs_rescan);

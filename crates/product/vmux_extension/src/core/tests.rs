@@ -829,7 +829,7 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
         vmux_store::AutoSavePolicy {
             debounce: Duration::from_millis(100),
             periodic: None,
-            retry: BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(4)),
+            retry: BackoffPolicy::from((Duration::from_secs(1), Duration::from_secs(4))),
         },
     ));
     fixture

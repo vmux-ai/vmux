@@ -20,9 +20,20 @@ fn main() {
         .run();
 }
 
-static QUERY_PAGE: Page = Page::pane("app://primitive-query/", QueryDemoView)
-    .titled("vmux_query SWR Cache")
-    .with_contract::<QueryDemoUiState, (QuerySelectKeyEvent, QueryRefreshEvent)>();
+static QUERY_PAGE: Page = Page {
+    url: "app://primitive-query/",
+    component: QueryDemoView,
+    title: "vmux_query SWR Cache",
+    permissions: vmux_page::ContractBinding::<
+        QueryDemoUiState,
+        (QuerySelectKeyEvent, QueryRefreshEvent),
+    >::PERMISSIONS,
+    contract: vmux_page::ContractBinding::<
+        QueryDemoUiState,
+        (QuerySelectKeyEvent, QueryRefreshEvent),
+    >::INSTALL,
+    ..Page::DEFAULT
+};
 
 struct CrateInfoQuery;
 

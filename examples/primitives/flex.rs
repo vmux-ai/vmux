@@ -8,12 +8,16 @@ use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 // Solves renderer-independent flexbox layout computation (Taffy-backed) for desktop, TUI,
 // or headless geometry by writing HiDPI-aware ComputedNode rects onto ECS entities.
 fn main() {
-    let mut config = DesktopConfig::new("ECS Primitive: FlexPlugin")
-        .size(760, 540)
-        .page(&FLEX_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("ECS Primitive: FlexPlugin").into(),
+        width: 760,
+        height: 540,
+        startup_page: Some(&FLEX_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
     App::new()
         .add_plugins((
@@ -23,9 +27,13 @@ fn main() {
         .run();
 }
 
-static FLEX_PAGE: Page = Page::pane("app://primitive-flex/", FlexView)
-    .titled("Flex Geometry")
-    .with_permissions(&[FlexUiState::PERMISSION, UpdateFlexEvent::PERMISSION]);
+static FLEX_PAGE: Page = Page {
+    url: "app://primitive-flex/",
+    component: FlexView,
+    title: "Flex Geometry",
+    permissions: &[FlexUiState::PERMISSION, UpdateFlexEvent::PERMISSION],
+    ..Page::DEFAULT
+};
 
 struct FlexExamplePlugin;
 

@@ -9,12 +9,16 @@ use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     // Launch an interactive command registry and context-aware shortcut resolver.
-    let mut config = DesktopConfig::new("Vmux Command Registry")
-        .size(820, 620)
-        .page(&COMMAND_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("Vmux Command Registry").into(),
+        width: 820,
+        height: 620,
+        startup_page: Some(&COMMAND_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
 
     App::new()
@@ -25,15 +29,19 @@ fn main() {
         .run();
 }
 
-static COMMAND_PAGE: Page = Page::pane("app://feature-command/", CommandPageView)
-    .titled("Commands")
-    .with_permissions(&[
+static COMMAND_PAGE: Page = Page {
+    url: "app://feature-command/",
+    component: CommandPageView,
+    title: "Commands",
+    permissions: &[
         CommandDemoUiState::PERMISSION,
         InvokeCommandEvent::PERMISSION,
         ResolveShortcutEvent::PERMISSION,
         ToggleEditorContextEvent::PERMISSION,
         FilterCommandsEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 // Composes CommandRuntimePlugin with UI filters, shortcut lookup, and dispatch logging.
 struct CommandDemoPlugin;

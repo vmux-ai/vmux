@@ -87,7 +87,7 @@ fn macro_dirty_tracking_debounces_tracks_single_flight_and_flushes_on_exit() {
             AutoSavePolicy {
                 debounce: Duration::from_millis(500),
                 periodic: Some(Duration::from_secs(2)),
-                retry: BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(8)),
+                retry: BackoffPolicy::from((Duration::from_secs(1), Duration::from_secs(8))),
             },
         ))
         .id();
@@ -196,7 +196,7 @@ fn autosave_backs_off_exponentially_and_recovers_when_storage_succeeds() {
             AutoSavePolicy {
                 debounce: Duration::from_millis(100),
                 periodic: None,
-                retry: BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(4)),
+                retry: BackoffPolicy::from((Duration::from_secs(1), Duration::from_secs(4))),
             },
         ))
         .id();

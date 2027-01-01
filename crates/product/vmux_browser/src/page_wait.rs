@@ -110,7 +110,7 @@ fn start(
             poll_due: true,
         });
         if let Some(clock) = clock.as_deref() {
-            spawned.insert(Deadline::<PageWaitTimeoutDeadline>::after(clock, timeout));
+            spawned.insert(Deadline::<PageWaitTimeoutDeadline>::from((clock, timeout)));
         }
     }
 }
@@ -165,10 +165,10 @@ fn observe(
             if let Some(clock) = clock.as_deref() {
                 commands
                     .entity(entity)
-                    .insert(Deadline::<PageWaitPollDeadline>::after(
+                    .insert(Deadline::<PageWaitPollDeadline>::from((
                         clock,
                         POLL_INTERVAL,
-                    ));
+                    )));
             } else {
                 operation.poll_due = true;
             }
@@ -234,10 +234,10 @@ fn observe(
         if let Some(clock) = clock.as_deref() {
             commands
                 .entity(entity)
-                .insert(Deadline::<PageWaitPollDeadline>::after(
+                .insert(Deadline::<PageWaitPollDeadline>::from((
                     clock,
                     POLL_INTERVAL,
-                ));
+                )));
         } else {
             operation.poll_due = true;
         }

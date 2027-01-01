@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
-use vmux_cef::prelude::{Browsers, WebviewSize};
+use vmux_cef::prelude::{Browsers, WebviewSize, can_emit_to};
 use vmux_ecs::ui::UiIpcReady;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiPageReady};
 use vmux_transport::{ServiceConnected, ServiceMessageSet, ServiceRequest};
@@ -74,7 +74,7 @@ fn request_snapshot(
         let can_emit = surface_ready
             || browsers
                 .as_ref()
-                .is_some_and(|browsers| browsers.can_emit_to(&entity));
+                .is_some_and(|browsers| can_emit_to(browsers, &entity));
         if !can_emit {
             continue;
         }

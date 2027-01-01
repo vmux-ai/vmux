@@ -68,7 +68,7 @@ impl Plugin for PagePlugin {
                 PageRegistration {
                     id,
                     url: page.url,
-                    document_url: page.document_url(),
+                    document_url: page.document_url.unwrap_or(page.url),
                     title: page.title,
                     reports_title: page.reports_title,
                     owns_subtree: page.owns_subtree,
@@ -90,7 +90,7 @@ impl Plugin for PagePlugin {
             for &(page, slot, registration) in &entries {
                 commands.spawn((
                     registration,
-                    page.page_permissions(),
+                    vmux_api::UiEventPermissions::from(page),
                     UiPageRegistration {
                         url: page.url,
                         title: page.title,
@@ -105,7 +105,7 @@ impl Plugin for PagePlugin {
                         permissions,
                     });
                 }
-                let doc_url = page.document_url();
+                let doc_url = page.document_url.unwrap_or(page.url);
                 if doc_url != page.url && !document_urls.contains(&doc_url) {
                     document_urls.push(doc_url);
                     commands.spawn(vmux_api::UiEventPermissions {
@@ -264,7 +264,11 @@ mod tests {
         dioxus_core::VNode::empty()
     }
 
-    static TEST_PAGE: Page = Page::pane("vmux://test/", page);
+    static TEST_PAGE: Page = Page {
+        url: "vmux://test/",
+        component: page,
+        ..Page::DEFAULT
+    };
 
     #[test]
     fn reactive_takes_tracks_context_changes_without_a_manual_revision() {
@@ -392,7 +396,11 @@ mod tests {
 
     #[test]
     fn alias_pages_share_placement_and_context_with_primary_registration() {
-        static ALIAS_PAGE: Page = Page::pane("vmux://test/alias", page);
+        static ALIAS_PAGE: Page = Page {
+            url: "vmux://test/alias",
+            component: page,
+            ..Page::DEFAULT
+        };
         let mut app = App::new();
         app.add_plugins(
             PagePlugin::in_pane(&TEST_PAGE)

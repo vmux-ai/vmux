@@ -399,7 +399,7 @@ fn poll(
         if clock.is_some() {
             commands
                 .entity(entity)
-                .insert(Deadline::<InventoryPollDeadline>::at(due));
+                .insert(Deadline::<InventoryPollDeadline>::from(due));
         }
         let containers = match result {
             Ok(containers) => containers,

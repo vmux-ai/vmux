@@ -7,7 +7,8 @@ use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::Result;
-use crate::environment::Environment;
+use crate::environment::{CommandSpec, Environment};
+use std::process::Command;
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct CheckGate;
@@ -199,9 +200,9 @@ impl TryFrom<(&Path, &str)> for ChangedFiles {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((root, base_ref): (&Path, &str)) -> Result<Self> {
-        let env = Environment::current();
+        let env = Environment::default();
         let merge_base = {
-            let mut command = env.command("git", root);
+            let mut command = Command::from(CommandSpec(&env, "git", root));
             command.args(["merge-base", "--", base_ref, "HEAD"]);
             let output = command.output()?;
             if output.status.success() {
@@ -213,7 +214,7 @@ impl TryFrom<(&Path, &str)> for ChangedFiles {
         };
         let mut files = BTreeSet::new();
         if let Some(base) = &merge_base {
-            let mut diff = env.command("git", root);
+            let mut diff = Command::from(CommandSpec(&env, "git", root));
             diff.args(["diff", "--name-only", "--no-renames", "-z", base, "--"]);
             let output = diff.output()?;
             if output.status.success() {
@@ -225,7 +226,7 @@ impl TryFrom<(&Path, &str)> for ChangedFiles {
                 }
             }
         }
-        let mut untracked = env.command("git", root);
+        let mut untracked = Command::from(CommandSpec(&env, "git", root));
         untracked.args(["ls-files", "--others", "--exclude-standard", "-z"]);
         let output = untracked.output()?;
         if output.status.success() {

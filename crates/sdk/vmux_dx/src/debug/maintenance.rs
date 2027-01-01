@@ -27,7 +27,9 @@ use crate::debug::jobs::InspectPath;
 use crate::debug::jobs::PathMetadata;
 use crate::debug::jobs::ReadDirectory;
 use crate::debug::jobs::RemoveFile;
+use crate::environment::EnvVar;
 use crate::execution::Failure;
+use crate::product::ProductMetadata;
 use crate::project_config::DxProjectConfig;
 use crate::repository::CheckoutDirectory;
 use bevy_app::App;
@@ -202,7 +204,7 @@ fn clear_start(
             continue;
         };
         let alias = if bool::from(&config.targets) {
-            match settings.0.product(&checkout.root) {
+            match ProductMetadata::try_from((&settings.0, &checkout.root)) {
                 Ok(product) => Some(
                     CheckoutDirectory::from((checkout, "release"))
                         .0
@@ -297,7 +299,7 @@ fn clear_finish(
             continue;
         };
         let alias = if bool::from(&config.targets) {
-            match settings.0.product(&checkout.root) {
+            match ProductMetadata::try_from((&settings.0, &checkout.root)) {
                 Ok(product) => Some(
                     CheckoutDirectory::from((checkout, "release"))
                         .0
@@ -381,18 +383,17 @@ fn sign_start(
             continue;
         }
         let items = (|| -> crate::Result<Vec<(PathBuf, String, Option<PathBuf>)>> {
-            let product = settings.0.product(&checkout.root)?;
+            let product = ProductMetadata::try_from((&settings.0, &checkout.root))?;
             let config = DxProjectConfig::try_from(&checkout.root)?;
             let debug_dir = CheckoutDirectory::from((checkout, "debug")).0;
             let bundle_id = &product["VMUX_HOST_BUNDLE_ID"];
             let mut items = Vec::new();
             if let Some(cef) = config.packaging.as_ref().and_then(|p| p.cef.as_ref()) {
-                let fw = settings
+                let fw = EnvVar::from((&settings.0, "CEF_FRAMEWORK_DIR"))
                     .0
-                    .get("CEF_FRAMEWORK_DIR")
                     .map(PathBuf::from)
                     .or_else(|| {
-                        settings.0.get("HOME").map(|h| {
+                        EnvVar::from((&settings.0, "HOME")).0.map(|h| {
                             PathBuf::from(h)
                                 .join(".local/share/Chromium Embedded Framework.framework")
                         })

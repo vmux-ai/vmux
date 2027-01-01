@@ -388,7 +388,7 @@ fn finish(
                 },
             ));
             if let Some(clock) = clock.as_deref() {
-                target.insert(Deadline::<ArchiveRetryDeadline>::after(clock, delay));
+                target.insert(Deadline::<ArchiveRetryDeadline>::from((clock, delay)));
             }
             continue;
         }

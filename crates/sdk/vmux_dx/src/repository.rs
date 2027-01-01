@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::path::{self, Path, PathBuf};
-use std::process::Output;
+use std::process::{Command, Output};
 use std::result;
 use std::str;
 
@@ -9,7 +9,7 @@ use bevy_ecs::prelude::*;
 use vmux_job::CancelToken;
 
 use crate::Result;
-use crate::environment::Environment;
+use crate::environment::{CommandSpec, EnvVar, Environment};
 use crate::execution::Execution;
 use crate::fs_jobs::CreateDirAll;
 
@@ -34,7 +34,8 @@ impl TryFrom<(&Checkout, &str, &str)> for CheckoutTitle {
             ["symbolic-ref", "--quiet", "--short", "HEAD"].as_slice(),
             ["rev-parse", "--short=7", "HEAD"].as_slice(),
         ] {
-            let mut command = Environment::current().command("git", &checkout.root);
+            let mut command =
+                Command::from(CommandSpec(&Environment::default(), "git", &checkout.root));
             command.args(arguments);
             let output = command.output()?;
             if output.status.success() {
@@ -71,7 +72,7 @@ pub struct CheckoutToolsRoot(pub PathBuf);
 
 impl From<(&Checkout, &Environment)> for CheckoutToolsRoot {
     fn from((checkout, environment): (&Checkout, &Environment)) -> Self {
-        if environment.get("CI") == Some(OsStr::new("true")) {
+        if EnvVar::from((&environment, "CI")).0 == Some(OsStr::new("true")) {
             return Self(checkout.root.clone());
         }
         let primary = vmux_path::GitCheckoutRoot::primary_for_checkout(&checkout.root);
@@ -135,7 +136,7 @@ impl TryFrom<(Read, CancelToken)> for ReadOutput {
     type Error = String;
 
     fn try_from((job, cancel): (Read, CancelToken)) -> result::Result<Self, String> {
-        let mut command = Environment::current().command("git", &job.root);
+        let mut command = Command::from(CommandSpec(&Environment::default(), "git", &job.root));
         command.args(job.arguments);
         let output = Output::try_from(Execution::from((command, &cancel, false)))
             .map_err(|error| error.to_string())?;

@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::UiState;
-use vmux_i18n::{Locale, TranslationValue};
+use vmux_i18n::{FormattedText, Locale, LocalizedText, TranslationValue};
 
 use super::projection::SettingsRenderProjection;
 use crate::event::{
@@ -124,19 +124,21 @@ impl From<NumericBounds<'_>> for Result<(), String> {
             && bounds.value < min
         {
             let text = min.to_string();
-            return Err(bounds.locale.translate_with(
+            return Err(String::from(FormattedText(
+                bounds.locale,
                 "settings-error-below-min",
                 &[("min", TranslationValue::String(&text))],
-            ));
+            )));
         }
         if let Some(max) = bounds.max
             && bounds.value > max
         {
             let text = max.to_string();
-            return Err(bounds.locale.translate_with(
+            return Err(String::from(FormattedText(
+                bounds.locale,
                 "settings-error-above-max",
                 &[("max", TranslationValue::String(&text))],
-            ));
+            )));
         }
         Ok(())
     }
@@ -170,9 +172,9 @@ fn edit(
     let locale_str = appearance
         .iter()
         .next()
-        .map(|a| a.locale.as_str())
+        .map(|a| a.locale.as_ref())
         .unwrap_or("system");
-    let locale = Locale::requested(Some(locale_str));
+    let locale = Locale::from(Some(locale_str));
     let value = match &field.kind {
         crate::state::SettingsRenderFieldKind::Integer { .. } => {
             if draft.trim().is_empty() {
@@ -181,7 +183,7 @@ fn edit(
                 let Ok(parsed) = draft.trim().parse::<u64>() else {
                     view.errors.insert(
                         path.clone(),
-                        locale.translate("settings-error-invalid-integer"),
+                        String::from(LocalizedText(&locale, "settings-error-invalid-integer")),
                     );
                     return;
                 };
@@ -206,7 +208,7 @@ fn edit(
             else {
                 view.errors.insert(
                     path.clone(),
-                    locale.translate("settings-error-invalid-number"),
+                    String::from(LocalizedText(&locale, "settings-error-invalid-number")),
                 );
                 return;
             };

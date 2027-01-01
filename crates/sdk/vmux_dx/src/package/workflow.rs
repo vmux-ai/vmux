@@ -408,12 +408,14 @@ mod tests {
             fs::write(&path, format!("#!/bin/sh\n{body}")).unwrap();
             fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
         }
-        let mut environment = crate::environment::Environment::current();
-        environment.set(
-            "PATH",
-            format!("{}:/usr/bin:/bin", root.join("bin").display()),
+        let mut environment = crate::environment::Environment::default();
+        environment.values.insert(
+            ("PATH").into(),
+            (format!("{}:/usr/bin:/bin", root.join("bin").display())).into(),
         );
-        environment.set("TEST_ROOT", root.as_os_str());
+        environment
+            .values
+            .insert(("TEST_ROOT").into(), (root.as_os_str()).into());
         let mut app = App::new();
         app.add_plugins((
             TimePlugin,

@@ -18,7 +18,7 @@ use vmux_manifest::command::{
 };
 use vmux_manifest::manifest::FeatureManifest;
 use vmux_path::{NavigationText, UserHome};
-use vmux_ui::i18n::{Locale, TranslationValue};
+use vmux_ui::i18n::{FormattedText, TranslationValue};
 
 pub(super) struct CommandBarInputPlugin;
 
@@ -72,18 +72,19 @@ fn open_terminal_path(
         .iter()
         .next()
         .map(|locale| locale.0.clone())
-        .unwrap_or_else(Locale::preferred);
+        .unwrap_or_default();
     terminal_spawn_requests.write(TerminalSpawnRequest {
         cwd: Some(request.directory.clone()),
         target: TerminalSpawnTarget::NewStackInPane(request.pane),
         metadata: Some(PageMetadata {
-            title: locale.translate_with(
+            title: String::from(FormattedText(
+                &locale,
                 "command-terminal-path",
                 &[(
                     "path",
                     TranslationValue::String(&request.directory.display().to_string()),
                 )],
-            ),
+            )),
             ..Default::default()
         }),
     });

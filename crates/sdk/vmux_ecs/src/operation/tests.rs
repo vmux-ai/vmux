@@ -417,10 +417,10 @@ fn retry_reschedules_with_exponential_backoff_and_fails_when_exhausted() {
             OperationRetry {
                 policy: vmux_time::BackoffPolicy {
                     max_attempts: Some(2),
-                    ..vmux_time::BackoffPolicy::exponential(
+                    ..vmux_time::BackoffPolicy::from((
                         Duration::from_secs(1),
                         Duration::from_secs(4),
-                    )
+                    ))
                 },
                 attempts: 0,
             },
@@ -659,10 +659,10 @@ fn canceled_retry_backoff_cannot_revive_and_older_supersede_does_not_cancel_newe
             OperationRetry {
                 policy: vmux_time::BackoffPolicy {
                     max_attempts: Some(3),
-                    ..vmux_time::BackoffPolicy::exponential(
+                    ..vmux_time::BackoffPolicy::from((
                         Duration::from_secs(2),
                         Duration::from_secs(8),
-                    )
+                    ))
                 },
                 attempts: 0,
             },

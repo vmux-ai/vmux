@@ -268,8 +268,9 @@ fn apply(
                             .insert(executable.clone())
                             .remove::<Lease>();
                     }
+                    let vals = &mut settings.0.values;
                     if let Some(identity) = identity {
-                        settings.0.set("APPLE_SIGNING_IDENTITY", &identity.0);
+                        vals.insert("APPLE_SIGNING_IDENTITY".into(), (&identity.0).into());
                     }
                     for path in artifacts.into_iter().flat_map(|items| &items.0) {
                         commands.spawn((
@@ -282,9 +283,9 @@ fn apply(
                         ));
                     }
                     if let Some(tool_path) = tool_path {
-                        settings.0.set(tool_path.key, &tool_path.path);
+                        vals.insert(tool_path.key.into(), (&tool_path.path).into());
                         if tool_path.key == "TAILWINDCSS_BIN" {
-                            settings.0.set("TAILWINDCSS", &tool_path.path);
+                            vals.insert("TAILWINDCSS".into(), (&tool_path.path).into());
                         }
                     }
                     if missing {

@@ -10,12 +10,16 @@ use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 // Solves feature boilerplate by reusing shared rename, ordering, pin toggle, and mutually
 // exclusive status markers across every domain entity.
 fn main() {
-    let mut config = DesktopConfig::new("ECS Primitive: Shared Vocabulary")
-        .size(720, 520)
-        .page(&VOCAB_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("ECS Primitive: Shared Vocabulary").into(),
+        width: 720,
+        height: 520,
+        startup_page: Some(&VOCAB_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
     App::new()
         .add_plugins((
@@ -29,15 +33,19 @@ fn main() {
         .run();
 }
 
-static VOCAB_PAGE: Page = Page::pane("app://primitive-vocabulary/", VocabView)
-    .titled("Vocabulary")
-    .with_permissions(&[
+static VOCAB_PAGE: Page = Page {
+    url: "app://primitive-vocabulary/",
+    component: VocabView,
+    title: "Vocabulary",
+    permissions: &[
         VocabUiState::PERMISSION,
         RenameRootEvent::PERMISSION,
         SetStatusEvent::PERMISSION,
         TogglePinEvent::PERMISSION,
         MoveFirstEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 struct VocabExamplePlugin;
 

@@ -1,26 +1,38 @@
-use super::{Rgb, Theme};
+use super::{AnsiBold, AnsiFgBg, AnsiMuted, AnsiPrimary, Rgb, SurfaceRow, Theme};
 
-impl Theme {
-    pub fn space_header_row(self, title: &str, dropdown: bool, width: usize) -> String {
+#[derive(Clone, Copy, Debug)]
+pub struct SpaceHeaderRow<'a>(pub Theme, pub &'a str, pub bool, pub usize);
+
+impl From<SpaceHeaderRow<'_>> for String {
+    fn from(SpaceHeaderRow(theme, title, dropdown, width): SpaceHeaderRow<'_>) -> Self {
         let content = if dropdown {
             format!(
                 " {} {} {}",
-                self.primary("●"),
-                self.bold(title),
-                self.muted("▾")
+                String::from(AnsiPrimary(theme, "●")),
+                String::from(AnsiBold(theme, title)),
+                String::from(AnsiMuted(theme, "▾"))
             )
         } else {
-            format!(" {} {}", self.primary("●"), self.bold(title))
+            format!(
+                " {} {}",
+                String::from(AnsiPrimary(theme, "●")),
+                String::from(AnsiBold(theme, title))
+            )
         };
-        self.surface_row(&content, width)
+        String::from(SurfaceRow(theme, &content, width))
     }
+}
 
-    pub fn sidebar_edge(self, highlighted: bool) -> String {
-        let p = self.palette();
+#[derive(Clone, Copy, Debug)]
+pub struct SidebarEdge(pub Theme, pub bool);
+
+impl From<SidebarEdge> for String {
+    fn from(SidebarEdge(theme, highlighted): SidebarEdge) -> Self {
+        let p = theme.palette;
         let edge_color = match highlighted {
             true => p.gold,
             false => Rgb::from((p.bg, p.fg, 20, 100)),
         };
-        self.fg_bg(edge_color, p.header, "│")
+        String::from(AnsiFgBg(theme, edge_color, p.header, "│"))
     }
 }

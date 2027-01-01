@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use bevy_log::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, can_emit_to};
 use vmux_contract::layout::{
     CloseRequiresConfirmation, CloseStackReason, CloseStackRequest, FocusedSpace, SpaceHierarchy,
     TabHierarchy,
@@ -375,7 +375,7 @@ fn apply_viewport_updates(
         let can_emit = surface_ready
             || browsers
                 .as_ref()
-                .is_some_and(|browsers| browsers.can_emit_to(&entity));
+                .is_some_and(|browsers| can_emit_to(browsers, &entity));
         if !can_emit {
             if update.request_snapshot_if_hidden {
                 commands.entity(entity).insert(PendingTerminalSnapshot);

@@ -7,7 +7,7 @@ use super::{BinaryenHomeDir, CefHelperCacheDir, CefSdkCacheDir, QuarantineCleare
 #[cfg(feature = "development")]
 use crate::doctor::{BrowserRuntimeProbe, BrowserRuntimeState};
 #[cfg(feature = "development")]
-use crate::environment::Environment;
+use crate::environment::{EnvVar, Environment};
 
 impl Host {
     pub const IS_MACOS: bool = false;
@@ -101,9 +101,9 @@ impl From<(&Environment, &Path, &Path)> for QuarantineCleared {
 #[cfg(feature = "development")]
 impl From<(&Path, &Environment)> for BrowserRuntimeProbe {
     fn from((_, env): (&Path, &Environment)) -> Self {
-        let webview2 = env
-            .get("ProgramFiles(x86)")
-            .or_else(|| env.get("ProgramFiles"))
+        let webview2 = EnvVar::from((env, "ProgramFiles(x86)"))
+            .0
+            .or_else(|| EnvVar::from((env, "ProgramFiles")).0)
             .map(|base| PathBuf::from(base).join("Microsoft/EdgeWebView/Application"))
             .filter(|path| path.is_dir());
         match webview2 {

@@ -6,6 +6,8 @@ use bevy_ecs::query::{QueryData, QueryFilter};
 use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliOutcome};
 use vmux_ecs::{CreatedAt, Cwd, OperationBundle, OperationState};
 
+use crate::environment::{EnvFileLoaded, EnvPresent, EnvVar};
+use crate::product::ProductMetadata;
 use crate::project_config::{DxConfiguredProject, DxProjectConfig, HasProjectManifest};
 use crate::repository::{Checkout, ConfiguredTarget};
 use crate::{
@@ -14,6 +16,7 @@ use crate::{
     frontend_init::FrontendInitPlan, policy, scaffold::ScaffoldExecution, serve::ServePlatform,
     signals, storage::Storage, storage_runtime, tooling, workspace,
 };
+use std::ffi::OsStr;
 
 pub(crate) struct IntakePlugin;
 
@@ -271,7 +274,7 @@ fn load_settings(
     for mut row in &mut requests {
         let environment = &mut row.settings.0;
         if row.dispatch.is_none()
-            && let Err(error) = environment.load(&row.checkout.root)
+            && let Err(error) = EnvFileLoaded::try_from((&mut *environment, &row.checkout.root))
         {
             commands
                 .entity(row.entity)
@@ -298,7 +301,7 @@ fn load_settings(
         };
         if ((row.invocation.command == "dx.build") || (row.invocation.command == "dx.run"))
             && bool::from(&config.targets)
-            && let Err(error) = environment.product(&row.checkout.root)
+            && let Err(error) = ProductMetadata::try_from((&environment, &row.checkout.root))
         {
             commands
                 .entity(row.entity)
@@ -325,14 +328,12 @@ fn configure_target(
         if (row.invocation.command == "dx.internal")
             && CliArgValue::from((row.invocation, "task")).0 == Some("cli-release")
         {
-            environment.remove("CARGO_BUILD_TARGET");
-            environment.set(
-                "CARGO_TARGET_DIR",
-                crate::repository::CheckoutToolsRoot::from((&*row.checkout, &*environment))
-                    .0
-                    .join(".vmux/standalone")
-                    .as_os_str(),
-            );
+            let dir = crate::repository::CheckoutToolsRoot::from((&*row.checkout, &*environment))
+                .0
+                .join(".vmux/standalone")
+                .into_os_string();
+            environment.values.remove(OsStr::new("CARGO_BUILD_TARGET"));
+            environment.values.insert("CARGO_TARGET_DIR".into(), dir);
         }
         if (website_serve
             || (platform == Some("web")
@@ -340,18 +341,16 @@ fn configure_target(
                     row.invocation.command.as_str(),
                     "dx.serve" | "dx.bundle" | "dx.release" | "dx.checks.release"
                 )))
-            && !environment.present("CARGO_TARGET_DIR")
+            && !EnvPresent::from((&environment, "CARGO_TARGET_DIR")).0
         {
-            environment.set(
-                "CARGO_TARGET_DIR",
-                row.checkout.root.join("website/target").as_os_str(),
-            );
+            let dir = row.checkout.root.join("website/target").into_os_string();
+            environment.values.insert("CARGO_TARGET_DIR".into(), dir);
         }
         if row.dispatch.is_none() {
             match ConfiguredTarget::try_from((
                 row.checkout.root.as_path(),
-                environment.get("CARGO_TARGET_DIR"),
-                environment.get("CARGO_BUILD_TARGET"),
+                EnvVar::from((&environment, "CARGO_TARGET_DIR")).0,
+                EnvVar::from((&environment, "CARGO_BUILD_TARGET")).0,
             )) {
                 Ok(t) => {
                     (row.checkout.target, row.checkout.build_target) = (t.target, t.build_target)
@@ -394,9 +393,8 @@ fn ensure_tooling(
             continue;
         }
         if row.dispatch.is_none() {
-            row.settings
-                .0
-                .set("CARGO_TARGET_DIR", row.checkout.target.as_os_str());
+            let dir = row.checkout.target.as_os_str().to_os_string();
+            row.settings.0.values.insert("CARGO_TARGET_DIR".into(), dir);
         }
         commands.entity(row.entity).insert(ToolsPrepared);
     }
@@ -407,7 +405,7 @@ fn configure_settings(
     mut commands: Commands,
 ) {
     for mut row in &mut requests {
-        let environment = &mut row.settings.0;
+        let env = &mut row.settings.0;
         let website_serve =
             ServePlatform::try_from((row.invocation, row.checkout.root.as_path())).is_ok();
         let profile = if website_serve {
@@ -427,20 +425,23 @@ fn configure_settings(
             CliArgValue::from((row.invocation, "platform")).0
         };
         if let Some(profile) = profile {
-            environment.set("VMUX_BUILD_PROFILE", profile);
-        } else if !environment.present("VMUX_BUILD_PROFILE") {
-            environment.set("VMUX_BUILD_PROFILE", "dev");
+            env.values
+                .insert("VMUX_BUILD_PROFILE".into(), profile.into());
+        } else if !EnvPresent::from((&env, "VMUX_BUILD_PROFILE")).0 {
+            env.values.insert("VMUX_BUILD_PROFILE".into(), "dev".into());
         }
         if let Some(platform) = platform {
-            environment.set("VMUX_DX_PLATFORM", platform);
+            env.values
+                .insert("VMUX_DX_PLATFORM".into(), platform.into());
         }
         if let Some(features) = CliArgOsValue::from((row.invocation, "features")).0 {
-            environment.set("VMUX_DESKTOP_FEATURE_SET", features.to_owned());
+            env.values
+                .insert("VMUX_DESKTOP_FEATURE_SET".into(), features.to_owned());
         }
         if let Some(profile) = CliArgOsValue::from((row.invocation, "profile")).0 {
-            environment.set("VMUX_PROFILE", profile);
-        } else if !environment.present("VMUX_PROFILE") {
-            environment.set("VMUX_PROFILE", "personal");
+            env.values.insert("VMUX_PROFILE".into(), profile.into());
+        } else if !EnvPresent::from((&env, "VMUX_PROFILE")).0 {
+            env.values.insert("VMUX_PROFILE".into(), "personal".into());
         }
         commands.entity(row.entity).insert(SettingsConfigured);
     }

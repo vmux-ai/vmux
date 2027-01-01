@@ -386,10 +386,10 @@ fn cancel(
             {
                 commands
                     .entity(entity)
-                    .insert(Deadline::<CatalogTimeout>::after(
+                    .insert(Deadline::<CatalogTimeout>::from((
                         clock,
                         CATALOG_REQUEST_TIMEOUT.saturating_sub(elapsed),
-                    ));
+                    )));
             }
             continue;
         }
