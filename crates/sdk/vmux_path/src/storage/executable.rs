@@ -2,7 +2,7 @@ use std::env;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use crate::platform::{ExecutableCandidates, FallbackExecutableDirs, HomeDir, IsExecutable};
+use crate::platform::{ExecutableLookup, FallbackExecutableDirs, HomeDir, IsExecutable};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Executable(pub PathBuf);
@@ -74,7 +74,7 @@ impl TryFrom<&str> for Executable {
         }
         Vec::<PathBuf>::from(ExecutableSearchPaths)
             .into_iter()
-            .flat_map(|directory| ExecutableCandidates::from((directory.as_path(), command)).0)
+            .flat_map(|directory| Vec::<PathBuf>::from(ExecutableLookup(&directory, command)))
             .find(|path| IsExecutable::from(path.as_path()).0)
             .map(Self)
             .ok_or(())

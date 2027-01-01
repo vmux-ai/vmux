@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[cfg(not(any(unix, windows)))]
 mod fallback;
@@ -21,7 +21,15 @@ pub(crate) struct RegularOpenFlagsApplied(pub(crate) ());
 
 pub(crate) struct IsExecutable(pub(crate) bool);
 
-pub(crate) struct ExecutableCandidates(pub(crate) Vec<PathBuf>);
+#[derive(Clone, Copy)]
+pub(crate) struct ExecutableLookup<'a>(pub(crate) &'a Path, pub(crate) &'a str);
+
+#[derive(Clone, Copy)]
+pub(crate) struct WindowsExecutableLookup<'a>(
+    pub(crate) crate::WindowsPathExt<'a>,
+    pub(crate) &'a Path,
+    pub(crate) &'a str,
+);
 
 pub(crate) struct HomeDir(pub(crate) Option<PathBuf>);
 

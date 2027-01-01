@@ -205,51 +205,32 @@ impl TryFrom<DataDirSeeder<'_>> for () {
                         .join("source");
                     fs::create_dir_all(&source_dir)?;
                     let manifest = serde_json::json!({
-                        "manifest_version": 3,
-                        "name": name,
-                        "version": version,
-                        "permissions": permissions,
-                        "host_permissions": host_permissions,
+                        "manifest_version": 3, "name": name, "version": version,
+                        "permissions": permissions, "host_permissions": host_permissions,
                         "background": { "service_worker": "bg.js" }
                     });
+                    let mf = source_dir.join("manifest.json");
                     vmux_path::AtomicEncoded::try_from((
-                        (source_dir.join("manifest.json")).as_ref(),
+                        mf.as_path(),
                         &manifest,
                         0o644,
                         serde_json::to_string_pretty,
-                    ))
-                    .map(|_| ())?;
-                    vmux_path::AtomicPublication::from((
-                        (source_dir.join("bg.js")).as_ref(),
-                        b"\n".as_slice(),
-                        0o644,
-                    ))
-                    .result?;
-                    let mut profile_enabled = serde_json::Map::new();
-                    profile_enabled.insert(profile.to_owned(), serde_json::json!(enabled));
-                    let mut approved_grants = serde_json::Map::new();
-                    if enabled {
-                        approved_grants.insert(
-                            profile.to_owned(),
-                            serde_json::json!({ "permissions": permissions, "host_permissions": host_permissions }),
-                        );
-                    }
+                    ))?;
+                    let bg = source_dir.join("bg.js");
+                    vmux_path::AtomicPublication::from((bg.as_path(), b"\n".as_slice(), 0o644))
+                        .result?;
+                    let profile_enabled = serde_json::json!({ profile: enabled });
+                    let approved_grants = if enabled {
+                        serde_json::json!({ profile: { "permissions": permissions, "host_permissions": host_permissions } })
+                    } else {
+                        serde_json::json!({})
+                    };
                     entries.push(serde_json::json!({
-                        "id": id,
-                        "name": name,
-                        "version": version,
-                        "popup": null,
-                        "icon": null,
-                        "enabled": false,
-                        "profile_enabled": profile_enabled,
-                        "profile_pinned": {},
-                        "permissions": permissions,
-                        "optional_permissions": [],
-                        "host_permissions": host_permissions,
-                        "optional_host_permissions": [],
-                        "approved_grants": approved_grants,
-                        "source_hash": "",
-                        "public_key_b64": null
+                        "id": id, "name": name, "version": version, "popup": null, "icon": null,
+                        "enabled": false, "profile_enabled": profile_enabled, "profile_pinned": {},
+                        "permissions": permissions, "optional_permissions": [],
+                        "host_permissions": host_permissions, "optional_host_permissions": [],
+                        "approved_grants": approved_grants, "source_hash": "", "public_key_b64": null
                     }));
                 }
                 let index_rel = STORAGE_CATALOG
@@ -260,12 +241,11 @@ impl TryFrom<DataDirSeeder<'_>> for () {
                 let index_path = data_dir.join("test").join(index_rel);
                 let index = serde_json::json!({ "version": 3, "entries": entries });
                 vmux_path::AtomicEncoded::try_from((
-                    index_path.as_ref(),
+                    index_path.as_path(),
                     &index,
                     0o644,
                     serde_json::to_string_pretty,
-                ))
-                .map(|_| ())?;
+                ))?;
                 Ok(())
             }
             DataDirSeeder::Vault(data_dir) => {
@@ -273,8 +253,9 @@ impl TryFrom<DataDirSeeder<'_>> for () {
                 let _ = fs::remove_dir_all(&vault_dir);
                 fs::create_dir_all(&vault_dir)?;
                 let manifest = "(\n    version: 3,\n    cipher: \"AES-256-GCM\",\n    vault_id: \"demo-vault-01\",\n    index: \"index.enc\",\n)\n";
+                let vault_ron = vault_dir.join("vault.ron");
                 vmux_path::AtomicPublication::from((
-                    (vault_dir.join("vault.ron")).as_ref(),
+                    vault_ron.as_path(),
                     manifest.as_bytes(),
                     0o644,
                 ))

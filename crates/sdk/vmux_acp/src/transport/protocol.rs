@@ -138,7 +138,7 @@ impl AcpFsScope {
 #[cfg(test)]
 impl AcpFsScope {
     pub(super) fn resolve(&self, path: &Path) -> Option<PathBuf> {
-        vmux_path::ScopedPath::try_from((self.cwd.as_ref(), path.as_ref()))
+        vmux_path::ScopedPath::try_from((self.cwd.as_ref(), path))
             .ok()
             .map(PathBuf::from)
     }

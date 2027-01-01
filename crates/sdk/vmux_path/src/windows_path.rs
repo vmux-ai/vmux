@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::platform::{ExecutableCandidates, IsExecutable};
+use crate::platform::{IsExecutable, WindowsExecutableLookup};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WindowsPathKind {
@@ -259,9 +259,11 @@ impl From<(WindowsPathExt<'_>, &Path)> for IsExecutable {
     }
 }
 
-impl From<(WindowsPathExt<'_>, &Path, &str)> for ExecutableCandidates {
-    fn from((pathext, directory, command): (WindowsPathExt<'_>, &Path, &str)) -> Self {
-        let mut results = Vec::new();
+impl From<WindowsExecutableLookup<'_>> for Vec<PathBuf> {
+    fn from(
+        WindowsExecutableLookup(pathext, directory, command): WindowsExecutableLookup<'_>,
+    ) -> Self {
+        let mut results = Self::new();
         let direct = directory.join(command);
         let has_known_ext = IsExecutable::from((pathext, direct.as_path())).0;
         if has_known_ext || command.contains('.') {
@@ -272,7 +274,7 @@ impl From<(WindowsPathExt<'_>, &Path, &str)> for ExecutableCandidates {
                 results.push(directory.join(format!("{command}{ext}")));
             }
         }
-        Self(results)
+        results
     }
 }
 
@@ -447,7 +449,11 @@ mod tests {
         assert!(IsExecutable::from((pathext, Path::new(r"C:\tools\gh.CMD"))).0);
         assert!(!IsExecutable::from((pathext, Path::new(r"C:\tools\README.md"))).0);
 
-        let candidates = ExecutableCandidates::from((pathext, Path::new(r"C:\tools"), "gh")).0;
+        let candidates = Vec::<PathBuf>::from(WindowsExecutableLookup(
+            pathext,
+            Path::new(r"C:\tools"),
+            "gh",
+        ));
         assert_eq!(
             candidates,
             vec![
@@ -456,7 +462,11 @@ mod tests {
                 PathBuf::from(r"C:\tools").join("gh.BAT"),
             ]
         );
-        let explicit = ExecutableCandidates::from((pathext, Path::new(r"C:\tools"), "gh.exe")).0;
+        let explicit = Vec::<PathBuf>::from(WindowsExecutableLookup(
+            pathext,
+            Path::new(r"C:\tools"),
+            "gh.exe",
+        ));
         assert_eq!(explicit, vec![PathBuf::from(r"C:\tools").join("gh.exe")]);
 
         assert_eq!(

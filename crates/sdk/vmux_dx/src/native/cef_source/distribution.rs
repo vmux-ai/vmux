@@ -110,36 +110,33 @@ impl TryFrom<CefDistributionInput<'_>> for CefDistribution {
         if !input.expected.is_empty() && checksum != input.expected {
             return Err("CEF archive checksum differs from the pinned artifact".into());
         }
+        let sha_path = artifact.with_extension("gz.sha256");
         AtomicPublication::from((
-            (artifact.with_extension("gz.sha256")).as_ref(),
+            sha_path.as_path(),
             format!("{checksum}  {name}\n").as_bytes(),
         ))
         .result?;
-        let repository_commit = NativeText::try_from((
-            input.native,
-            OsStr::new("git"),
-            &[OsStr::new("rev-parse"), OsStr::new("HEAD")][..],
-        ))?
-        .0;
+        let git_args = [OsStr::new("rev-parse"), OsStr::new("HEAD")];
+        let repository_commit =
+            NativeText::try_from((input.native, OsStr::new("git"), git_args.as_slice()))?.0;
+        let xcode_args = [OsStr::new("-version")];
         let xcode = NativeText::try_from((
             input.native,
             OsStr::new("xcodebuild"),
-            &[OsStr::new("-version")][..],
+            xcode_args.as_slice(),
         ))?
         .0;
         let metadata = serde_json::json!({
             "cef_version": CefManifestValue::try_from((input.native, "cef_version"))?.0,
-            "cef_commit": input.cef_commit,
-            "chromium_version": input.chromium_version,
+            "cef_commit": input.cef_commit, "chromium_version": input.chromium_version,
             "depot_tools_commit": input.depot_commit,
             "patch_revision": CefManifestValue::try_from((input.native, "patch_revision"))?.0.parse::<u64>()?,
-            "artifact_sha256": checksum,
-            "repository_commit": repository_commit.trim(),
+            "artifact_sha256": checksum, "repository_commit": repository_commit.trim(),
             "xcode": xcode.replace('\n', " "),
         });
         let metadata_path = artifact.with_extension("gz.metadata.json");
         AtomicPublication::from((
-            metadata_path.as_ref(),
+            metadata_path.as_path(),
             serde_json::to_vec_pretty(&metadata)?.as_slice(),
         ))
         .result?;
@@ -148,7 +145,7 @@ impl TryFrom<CefDistributionInput<'_>> for CefDistribution {
                 OpenAppend::try_from(PathBuf::from(path))?.0,
                 "artifact={}\nchecksum={checksum}\nchecksum_file={}\nmetadata={}",
                 artifact.display(),
-                artifact.with_extension("gz.sha256").display(),
+                sha_path.display(),
                 metadata_path.display()
             )?;
         }
