@@ -67,7 +67,7 @@ pub(crate) const STARTS_HIDDEN_FOR_NATIVE_GLASS: bool = cfg!(feature = "native-g
 
 impl From<()> for BeforePanicHook {
     fn from((): ()) -> Self {
-        let _ = vmux_simulator::CoreSimulatorKeyboardHelper::from(());
+        let _ = vmux_simulator::CoreSimulatorKeyboard::from(());
         Self
     }
 }

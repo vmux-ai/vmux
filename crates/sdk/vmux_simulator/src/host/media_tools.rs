@@ -1,0 +1,509 @@
+use std::collections::{HashMap, HashSet};
+use std::env;
+use std::path::{Path, PathBuf};
+use std::process::{self, Child};
+
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+pub(super) use diff::{PngVisualDiff, SimulatorPathCheck, VisualDiffOutcome};
+use vmux_ecs::{JobWake, OperationBundle, Selected};
+
+use super::attachment::Attempt;
+use super::media::{SimulatorRecordingState, TempMediaPath};
+use super::media_jobs::{
+    CONSOLE_LOG_TIMEOUT, MAX_LOG_STDERR_BYTES, MAX_LOG_STDOUT_BYTES, PendingBoundedCommand,
+    PendingScreenshot, PendingStopRecording, PendingVisualDiff, UI_CONFIG_TIMEOUT,
+};
+use super::{
+    Axe, ControlResponse, Device, ScreenshotRequest, ScreenshotResponse, SimulatorPlugin,
+    SimulatorToolHandleSet, ViewSelector,
+};
+use crate::storage::simctl::{SimctlProcess, SimctlStartRecordingFn};
+
+mod apply;
+mod diff;
+
+const VALID_CONTENT_SIZES: &[&str] = &[
+    "extra-small",
+    "small",
+    "medium",
+    "large",
+    "extra-large",
+    "extra-extra-large",
+    "extra-extra-extra-large",
+    "accessibility-medium",
+    "accessibility-large",
+    "accessibility-extra-large",
+    "accessibility-extra-extra-large",
+    "accessibility-extra-extra-extra-large",
+];
+
+pub(super) struct SimulatorMediaToolsPlugin;
+
+impl Plugin for SimulatorMediaToolsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(apply::MediaToolsApplyPlugin)
+            .add_message::<ScreenshotRequest>()
+            .add_message::<ScreenshotResponse>()
+            .add_message::<RecordVideoRequest>()
+            .add_message::<VisualDiffToolRequest>()
+            .add_message::<ConsoleLogsToolRequest>()
+            .add_message::<UiConfigToolRequest>()
+            .add_systems(
+                PostUpdate,
+                (
+                    capture_screenshot.run_if(on_message::<ScreenshotRequest>),
+                    control_recording
+                        .pipe(send_control_responses)
+                        .run_if(on_message::<RecordVideoRequest>),
+                    request_visual_diff
+                        .pipe(send_control_responses)
+                        .run_if(on_message::<VisualDiffToolRequest>),
+                    read_console_logs
+                        .pipe(send_control_responses)
+                        .run_if(on_message::<ConsoleLogsToolRequest>),
+                    apply_ui_config
+                        .pipe(send_control_responses)
+                        .run_if(on_message::<UiConfigToolRequest>),
+                )
+                    .in_set(SimulatorToolHandleSet),
+            );
+    }
+}
+
+#[derive(Component)]
+struct ToolScreenshot {
+    request_id: [u8; 16],
+    path: PathBuf,
+}
+
+#[derive(Component)]
+struct ToolStopRecording {
+    request_id: [u8; 16],
+    saved: String,
+}
+
+#[derive(Component)]
+struct ToolVisualDiff {
+    request_id: [u8; 16],
+}
+
+#[derive(Component)]
+struct ToolConsoleLogs {
+    request_id: [u8; 16],
+    filter: Option<String>,
+    limit: usize,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UiConfigStep {
+    Appearance,
+    ContentSize,
+}
+
+#[derive(Component)]
+struct ToolUiConfig {
+    request_id: [u8; 16],
+    udid: String,
+    step: UiConfigStep,
+    current_value: String,
+    remaining_content_size: Option<String>,
+    applied: Vec<String>,
+}
+
+#[derive(Message, Clone)]
+pub struct RecordVideoRequest {
+    pub request_id: [u8; 16],
+    pub start: bool,
+    pub output: Option<String>,
+}
+
+#[derive(Message, Clone)]
+pub struct VisualDiffToolRequest {
+    pub request_id: [u8; 16],
+    pub baseline: String,
+    pub current: Option<String>,
+    pub diff_output: Option<String>,
+}
+
+#[derive(Message, Clone)]
+pub struct ConsoleLogsToolRequest {
+    pub request_id: [u8; 16],
+    pub seconds: u32,
+    pub filter: Option<String>,
+    pub limit: usize,
+}
+
+#[derive(Message, Clone)]
+pub struct UiConfigToolRequest {
+    pub request_id: [u8; 16],
+    pub appearance: Option<String>,
+    pub content_size: Option<String>,
+}
+
+fn capture_screenshot(
+    mut requests: MessageReader<ScreenshotRequest>,
+    mut responses: MessageWriter<ScreenshotResponse>,
+    active: Query<Entity, With<Selected<SimulatorPlugin>>>,
+    attachments: Query<(Entity, &Device, &Axe), Without<Attempt>>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
+    let active = active.iter().next();
+    for request in requests.read() {
+        let picked = ViewSelector::from((active, attachments.iter().map(|(e, _, _)| e))).0;
+        let Some((_, device, axe)) = picked.and_then(|e| attachments.get(e).ok()) else {
+            responses.write(ScreenshotResponse {
+                request_id: request.request_id,
+                result: Err("no iOS Simulator is attached".to_string()),
+            });
+            continue;
+        };
+        let path = env::temp_dir().join(format!(
+            "vmux-simulator-{}-{:02x}{:02x}{:02x}{:02x}.png",
+            process::id(),
+            request.request_id[0],
+            request.request_id[1],
+            request.request_id[2],
+            request.request_id[3]
+        ));
+        commands.spawn((
+            OperationBundle::named("simulator-tool-screenshot"),
+            ToolScreenshot {
+                request_id: request.request_id,
+                path: path.clone(),
+            },
+            PendingScreenshot {
+                axe: axe.path.clone(),
+                udid: device.udid.clone(),
+                path,
+            },
+        ));
+        if let Some(wake) = wake.as_ref() {
+            wake.0.wake_by_ref();
+        }
+    }
+}
+
+fn control_recording(
+    mut requests: MessageReader<RecordVideoRequest>,
+    active: Query<Entity, With<Selected<SimulatorPlugin>>>,
+    mut attachments: Query<(Entity, &Device, Option<&mut SimulatorRecordingState>)>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) -> Vec<ControlResponse> {
+    let active = active.iter().next();
+    let mut started: HashMap<Entity, (String, Child)> = HashMap::new();
+    let mut stopped: HashSet<Entity> = HashSet::new();
+    let mut responses = Vec::new();
+    for request in requests.read() {
+        let request_id = request.request_id;
+        let picked = ViewSelector::from((active, attachments.iter().map(|(e, _, _)| e))).0;
+        let Some((entity, device, mut rec)) = picked.and_then(|e| attachments.get_mut(e).ok())
+        else {
+            responses.push(ControlResponse {
+                request_id,
+                result: Err("no iOS Simulator is attached".to_string()),
+            });
+            continue;
+        };
+        let live_rec = !stopped.contains(&entity);
+        if request.start {
+            let existing = started.get(&entity).map(|(p, _)| p.as_str()).or_else(|| {
+                rec.as_deref()
+                    .filter(|_| live_rec)
+                    .map(|r| r.output_path.as_str())
+            });
+            let result = if let Some(existing) = existing {
+                Ok(format!("already recording to {existing}"))
+            } else {
+                let path = match request.output.as_deref() {
+                    Some(raw) => String::try_from(SimulatorPathCheck {
+                        raw,
+                        field: "simulator_record_video.output",
+                        roots: None,
+                    })
+                    .map(PathBuf::from),
+                    None => Ok(PathBuf::from(TempMediaPath("recording", "mp4"))),
+                };
+                path.and_then(|path| {
+                    let child = SimctlStartRecordingFn::from(SimctlProcess(Path::new("xcrun")))(
+                        &device.udid,
+                        &path,
+                    )?;
+                    let saved = path.to_string_lossy().into_owned();
+                    started.insert(entity, (saved.clone(), child));
+                    stopped.remove(&entity);
+                    Ok(format!("recording started: {saved}"))
+                })
+            };
+            responses.push(ControlResponse { request_id, result });
+        } else if let Some((saved, child)) = started
+            .remove(&entity)
+            .map(|(s, c)| (s, Some(c)))
+            .or_else(|| {
+                rec.as_mut()
+                    .filter(|_| live_rec)
+                    .map(|r| (r.output_path.clone(), r.handle.take()))
+            })
+        {
+            stopped.insert(entity);
+            commands.entity(entity).remove::<SimulatorRecordingState>();
+            commands.spawn((
+                OperationBundle::named("simulator-tool-stop-recording"),
+                ToolStopRecording {
+                    request_id,
+                    saved: saved.clone(),
+                },
+                PendingStopRecording::from((child, Some(PathBuf::from(&saved)))),
+            ));
+            if let Some(wake) = wake.as_ref() {
+                wake.0.wake_by_ref();
+            }
+        } else {
+            responses.push(ControlResponse {
+                request_id,
+                result: Err("no simulator recording is active".to_string()),
+            });
+        }
+    }
+    for (entity, (output_path, child)) in started {
+        commands.entity(entity).insert(SimulatorRecordingState {
+            output_path,
+            handle: Some(child),
+        });
+    }
+    responses
+}
+
+fn request_visual_diff(
+    mut requests: MessageReader<VisualDiffToolRequest>,
+    active: Query<Entity, With<Selected<SimulatorPlugin>>>,
+    attachments: Query<(Entity, &Device, &Axe)>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) -> Vec<ControlResponse> {
+    let active = active.iter().next();
+    let mut responses = Vec::new();
+    for request in requests.read() {
+        let capture = if request.current.is_some() {
+            None
+        } else if let Some((_, device, axe)) =
+            ViewSelector::from((active, attachments.iter().map(|(e, _, _)| e)))
+                .0
+                .and_then(|e| attachments.get(e).ok())
+        {
+            Some((axe.path.clone(), device.udid.clone()))
+        } else {
+            responses.push(ControlResponse {
+                request_id: request.request_id,
+                result: Err(
+                    "no iOS Simulator is attached and no current screenshot path provided"
+                        .to_string(),
+                ),
+            });
+            continue;
+        };
+        let validated = String::try_from(SimulatorPathCheck {
+            raw: &request.baseline,
+            field: "simulator_visual_diff.baseline",
+            roots: None,
+        })
+        .and_then(|baseline| {
+            let current = request
+                .current
+                .as_deref()
+                .map(|raw| {
+                    String::try_from(SimulatorPathCheck {
+                        raw,
+                        field: "simulator_visual_diff.current",
+                        roots: None,
+                    })
+                    .map(PathBuf::from)
+                })
+                .transpose()?;
+            let diff = request
+                .diff_output
+                .as_deref()
+                .map(|raw| {
+                    String::try_from(SimulatorPathCheck {
+                        raw,
+                        field: "simulator_visual_diff.diff_output",
+                        roots: None,
+                    })
+                    .map(PathBuf::from)
+                })
+                .transpose()?;
+            Ok((PathBuf::from(baseline), current, diff))
+        });
+        let (baseline_path, current_path, diff_output) = match validated {
+            Ok(paths) => paths,
+            Err(error) => {
+                responses.push(ControlResponse {
+                    request_id: request.request_id,
+                    result: Err(error),
+                });
+                continue;
+            }
+        };
+        commands.spawn((
+            OperationBundle::named("simulator-tool-visual-diff"),
+            ToolVisualDiff {
+                request_id: request.request_id,
+            },
+            PendingVisualDiff {
+                baseline_path,
+                current_path,
+                capture,
+                diff_output,
+            },
+        ));
+        if let Some(wake) = wake.as_ref() {
+            wake.0.wake_by_ref();
+        }
+    }
+    responses
+}
+
+fn read_console_logs(
+    mut requests: MessageReader<ConsoleLogsToolRequest>,
+    active: Query<Entity, With<Selected<SimulatorPlugin>>>,
+    attachments: Query<(Entity, &Device)>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) -> Vec<ControlResponse> {
+    let active = active.iter().next();
+    let mut responses = Vec::new();
+    for request in requests.read() {
+        let picked = ViewSelector::from((active, attachments.iter().map(|(e, _)| e))).0;
+        let Some((_, device)) = picked.and_then(|e| attachments.get(e).ok()) else {
+            responses.push(ControlResponse {
+                request_id: request.request_id,
+                result: Err("no iOS Simulator is attached".to_string()),
+            });
+            continue;
+        };
+        let clamped_secs = request.seconds.clamp(1, 300);
+        commands.spawn((
+            OperationBundle::named("simulator-tool-console-logs"),
+            ToolConsoleLogs {
+                request_id: request.request_id,
+                filter: request.filter.clone(),
+                limit: request.limit,
+            },
+            PendingBoundedCommand {
+                program: "xcrun".to_string(),
+                args: vec![
+                    "simctl".to_string(),
+                    "spawn".to_string(),
+                    device.udid.clone(),
+                    "log".to_string(),
+                    "show".to_string(),
+                    "--last".to_string(),
+                    format!("{clamped_secs}s"),
+                    "--style".to_string(),
+                    "compact".to_string(),
+                ],
+                timeout: CONSOLE_LOG_TIMEOUT,
+                max_stdout: MAX_LOG_STDOUT_BYTES,
+            },
+        ));
+        if let Some(wake) = wake.as_ref() {
+            wake.0.wake_by_ref();
+        }
+    }
+    responses
+}
+
+fn apply_ui_config(
+    mut requests: MessageReader<UiConfigToolRequest>,
+    active: Query<Entity, With<Selected<SimulatorPlugin>>>,
+    attachments: Query<(Entity, &Device)>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) -> Vec<ControlResponse> {
+    let active = active.iter().next();
+    let mut responses = Vec::new();
+    for request in requests.read() {
+        let picked = ViewSelector::from((active, attachments.iter().map(|(e, _)| e))).0;
+        let Some((_, device)) = picked.and_then(|e| attachments.get(e).ok()) else {
+            responses.push(ControlResponse {
+                request_id: request.request_id,
+                result: Err("no iOS Simulator is attached".to_string()),
+            });
+            continue;
+        };
+        let (step, flag, value, remaining_content_size) =
+            if let Some(appearance) = &request.appearance {
+                if !matches!(appearance.as_str(), "light" | "dark") {
+                    responses.push(ControlResponse {
+                        request_id: request.request_id,
+                        result: Err(format!("invalid simulator appearance: {appearance}")),
+                    });
+                    continue;
+                }
+                (
+                    UiConfigStep::Appearance,
+                    "appearance",
+                    appearance.clone(),
+                    request.content_size.clone(),
+                )
+            } else if let Some(content_size) = &request.content_size {
+                if !VALID_CONTENT_SIZES.contains(&content_size.as_str()) {
+                    responses.push(ControlResponse {
+                        request_id: request.request_id,
+                        result: Err(format!("invalid simulator content_size: {content_size}")),
+                    });
+                    continue;
+                }
+                (
+                    UiConfigStep::ContentSize,
+                    "content_size",
+                    content_size.clone(),
+                    None,
+                )
+            } else {
+                responses.push(ControlResponse {
+                    request_id: request.request_id,
+                    result: Ok(String::new()),
+                });
+                continue;
+            };
+        commands.spawn((
+            OperationBundle::named("simulator-tool-ui-config"),
+            ToolUiConfig {
+                request_id: request.request_id,
+                udid: device.udid.clone(),
+                step,
+                current_value: value.clone(),
+                remaining_content_size,
+                applied: Vec::new(),
+            },
+            PendingBoundedCommand {
+                program: "xcrun".to_string(),
+                args: vec![
+                    "simctl".to_string(),
+                    "ui".to_string(),
+                    device.udid.clone(),
+                    flag.to_string(),
+                    value,
+                ],
+                timeout: UI_CONFIG_TIMEOUT,
+                max_stdout: MAX_LOG_STDERR_BYTES,
+            },
+        ));
+        if let Some(wake) = wake.as_ref() {
+            wake.0.wake_by_ref();
+        }
+    }
+    responses
+}
+
+fn send_control_responses(
+    In(outcomes): In<Vec<ControlResponse>>,
+    mut responses: MessageWriter<ControlResponse>,
+) {
+    for response in outcomes {
+        responses.write(response);
+    }
+}
