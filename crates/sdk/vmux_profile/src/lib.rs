@@ -346,26 +346,27 @@ impl From<&Paths> for RecordingDirectory {
     }
 }
 
-struct SettingsCandidates(Vec<PathBuf>);
+#[derive(Clone, Copy)]
+struct SettingsCandidatesInput<'a>(&'a Path, Option<&'a str>);
 
-impl From<(&Path, Option<&str>)> for SettingsCandidates {
-    fn from((base, suffix): (&Path, Option<&str>)) -> Self {
-        let mut candidates = Vec::new();
+impl From<SettingsCandidatesInput<'_>> for Vec<PathBuf> {
+    fn from(SettingsCandidatesInput(base, suffix): SettingsCandidatesInput<'_>) -> Self {
+        let mut candidates = Self::new();
         if let Some(suffix) = suffix {
             candidates.push(base.join(suffix).join("settings.ron"));
         }
         candidates.push(base.join("settings.ron"));
-        Self(candidates)
+        candidates
     }
 }
 
-impl From<&Paths> for SettingsCandidates {
-    fn from(paths: &Paths) -> Self {
+impl From<SettingsFile<'_>> for Vec<PathBuf> {
+    fn from(SettingsFile(paths): SettingsFile<'_>) -> Self {
         let suffix = match BUILD_PROFILE {
             "release" | "local" => None,
             other => Some(other),
         };
-        Self::from((paths.config.as_path(), suffix))
+        Self::from(SettingsCandidatesInput(paths.config.as_path(), suffix))
     }
 }
 
@@ -389,14 +390,14 @@ impl From<(Profile, PathBuf)> for Paths {
 pub struct SettingsFile<'a>(pub &'a Paths);
 
 impl From<SettingsFile<'_>> for PathBuf {
-    fn from(SettingsFile(paths): SettingsFile<'_>) -> Self {
-        let candidates = SettingsCandidates::from(paths).0;
+    fn from(file: SettingsFile<'_>) -> Self {
+        let candidates = Vec::<Self>::from(file);
         candidates
             .iter()
             .find(|path| path.exists())
             .or_else(|| candidates.last())
             .cloned()
-            .expect("settings candidates always include the shared path")
+            .unwrap_or_else(|| file.0.config.join("settings.ron"))
     }
 }
 
@@ -654,7 +655,7 @@ mod tests {
                 store_override: None,
                 test: false,
             };
-            for candidate in SettingsCandidates::from(&paths).0 {
+            for candidate in Vec::<PathBuf>::from(SettingsFile(&paths)) {
                 assert!(candidate.starts_with(&paths.config));
                 if isolated {
                     assert!(candidate.starts_with(paths.data.join("config")));
@@ -669,11 +670,11 @@ mod tests {
     fn settings_candidates_prefer_per_build_override_then_shared() {
         let base = PathBuf::from("/base");
         assert_eq!(
-            SettingsCandidates::from((base.as_path(), None)).0,
+            Vec::<PathBuf>::from(SettingsCandidatesInput(base.as_path(), None)),
             vec![base.join("settings.ron")]
         );
         assert_eq!(
-            SettingsCandidates::from((base.as_path(), Some("dev"))).0,
+            Vec::<PathBuf>::from(SettingsCandidatesInput(base.as_path(), Some("dev"))),
             vec![
                 base.join("dev").join("settings.ron"),
                 base.join("settings.ron"),
