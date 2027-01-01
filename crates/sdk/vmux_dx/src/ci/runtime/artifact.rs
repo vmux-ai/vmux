@@ -451,10 +451,7 @@ mod tests {
                     .unwrap_err()
                     .contains("provenance")
             );
-            fixture
-                .environment
-                .values
-                .insert((key).into(), (original).into());
+            fixture.environment.values.insert(key.into(), original);
         }
         fixture.write("artifact/vmux", "tampered");
         assert!(

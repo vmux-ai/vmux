@@ -102,7 +102,7 @@ fn prepare_run(requests: Query<IncomingRow, IncomingFilter>, mut commands: Comma
                 .insert(CliOutcome(Err("Missing workflow name".into())));
             continue;
         };
-        let LoadedWorkflowDag(wf_name, jobs) = match LoadedWorkflowDag::try_from((
+        let LoadedWorkflowDag(dag_root, wf_name, jobs) = match LoadedWorkflowDag::try_from((
             root.as_path(),
             selector,
             CliArgValue::from((invocation, "job")).0,
@@ -126,8 +126,8 @@ fn prepare_run(requests: Query<IncomingRow, IncomingFilter>, mut commands: Comma
             }
         };
         let checkout = Checkout {
-            root: root.clone(),
-            target: root.join("target"),
+            root: dag_root.to_path_buf(),
+            target: dag_root.join("target"),
             build_target: Some(env!("VMUX_DX_HOST_TARGET").into()),
         };
         let mut job_tails: HashMap<String, Entity> = HashMap::new();
@@ -340,7 +340,7 @@ jobs:
         fs::create_dir_all(&wf_dir).unwrap();
         fs::write(wf_dir.join("ci.yml"), yaml).unwrap();
 
-        let LoadedWorkflowDag(name, all_jobs) =
+        let LoadedWorkflowDag(_, name, all_jobs) =
             LoadedWorkflowDag::try_from((dir.path(), "ci", None)).unwrap();
         let all: Vec<_> = all_jobs
             .into_iter()
@@ -355,7 +355,7 @@ jobs:
         assert!(all[1].1.continue_on_error);
         assert_eq!(all[1].1.env, vec![("SHARED".into(), "2".into())]);
 
-        let LoadedWorkflowDag(_, filtered_jobs) =
+        let LoadedWorkflowDag(_, _, filtered_jobs) =
             LoadedWorkflowDag::try_from((dir.path(), "ci", Some("test"))).unwrap();
         let filtered: Vec<_> = filtered_jobs
             .into_iter()

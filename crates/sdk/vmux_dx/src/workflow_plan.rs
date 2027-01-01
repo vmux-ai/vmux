@@ -94,12 +94,16 @@ impl TryFrom<(&Path, &str)> for ResolvedWorkflowPath {
     }
 }
 
-pub(crate) struct LoadedWorkflowDag(pub(crate) String, pub(crate) Vec<PlannedJob>);
+pub(crate) struct LoadedWorkflowDag<'a>(
+    pub(crate) &'a Path,
+    pub(crate) String,
+    pub(crate) Vec<PlannedJob>,
+);
 
-impl TryFrom<(&Path, &str, Option<&str>)> for LoadedWorkflowDag {
+impl<'a> TryFrom<(&'a Path, &str, Option<&str>)> for LoadedWorkflowDag<'a> {
     type Error = Box<dyn Error + Send + Sync>;
 
-    fn try_from((root, selector, job_filter): (&Path, &str, Option<&str>)) -> Result<Self> {
+    fn try_from((root, selector, job_filter): (&'a Path, &str, Option<&str>)) -> Result<Self> {
         let path = ResolvedWorkflowPath::try_from((root, selector))?.0;
         let source = WorkflowYamlText::try_from(path.as_path())?.0;
         let fallback = path
@@ -168,7 +172,7 @@ impl TryFrom<(&Path, &str, Option<&str>)> for LoadedWorkflowDag {
             }
             return Err(format!("Workflow '{wf_name}' contains no runnable steps").into());
         }
-        Ok(Self(wf_name, planned_jobs))
+        Ok(Self(root, wf_name, planned_jobs))
     }
 }
 
