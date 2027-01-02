@@ -5,13 +5,14 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::time::{Clock, ClockAdvanced, TimePlugin};
 use vmux_ecs::{Active, Order};
 use vmux_ui::widgets::{
-    KanbanCardEntry, KanbanCardOrder, KanbanMoveCardRequest, KanbanPlugin, PaletteCloseRequest,
-    PaletteOpenRequest, PalettePlugin, PaletteQueryRequest, PaletteState, PaletteStepDirection,
-    PaletteStepSelectionRequest, SplitPaneKey, SplitPlugin, SplitRatio, SplitResetRequest,
-    SplitResizeRequest, TabActivateRequest, TabCloseRequest, TabEntry, TabOpenRequest,
-    TabReorderRequest, TabsPlugin, ToastDismissAllRequest, ToastDismissRequest, ToastEntry,
-    ToastPlugin, ToastPushRequest, ToastTone, TreeCollapseAllRequest, TreeExpanded, TreeNodeKey,
-    TreePlugin, TreeSetExpandedRequest, TreeToggleExpandRequest,
+    KanbanAddCardRequest, KanbanCardEntry, KanbanCardOrder, KanbanMoveCardRequest, KanbanPlugin,
+    KanbanRemoveCardRequest, PaletteCloseRequest, PaletteOpenRequest, PalettePlugin,
+    PaletteQueryRequest, PaletteState, PaletteStepDirection, PaletteStepSelectionRequest,
+    SplitPaneKey, SplitPlugin, SplitRatio, SplitResetRequest, SplitResizeRequest,
+    TabActivateRequest, TabCloseRequest, TabEntry, TabOpenRequest, TabReorderRequest, TabsPlugin,
+    ToastDismissAllRequest, ToastDismissRequest, ToastEntry, ToastPlugin, ToastPushRequest,
+    ToastTone, TreeCollapseAllRequest, TreeExpanded, TreeNodeKey, TreePlugin,
+    TreeSetExpandedRequest, TreeToggleExpandRequest,
 };
 
 #[test]
@@ -206,26 +207,29 @@ fn tree_split_kanban_and_palette_plugins_manage_canonical_ecs_state() {
     app.update();
     assert_eq!(app.world().get::<SplitRatio>(pane).unwrap().ratio, 0.4);
 
-    app.world_mut().spawn((
-        KanbanCardEntry {
-            id: "c1".into(),
-            column_id: "todo".into(),
-            title: "First".into(),
-        },
-        KanbanCardOrder(0),
-    ));
-    app.world_mut().spawn((
-        KanbanCardEntry {
-            id: "c2".into(),
-            column_id: "done".into(),
-            title: "Second".into(),
-        },
-        KanbanCardOrder(0),
-    ));
+    app.world_mut().write_message(KanbanAddCardRequest {
+        id: "c1".into(),
+        column_id: "todo".into(),
+        title: "First".into(),
+    });
+    app.world_mut().write_message(KanbanAddCardRequest {
+        id: "c2".into(),
+        column_id: "done".into(),
+        title: "Second".into(),
+    });
+    app.world_mut().write_message(KanbanAddCardRequest {
+        id: "c3".into(),
+        column_id: "done".into(),
+        title: "Third".into(),
+    });
+    app.update();
     app.world_mut().write_message(KanbanMoveCardRequest {
         card_id: "c1".into(),
         target_column_id: "done".into(),
         target_index: 0,
+    });
+    app.world_mut().write_message(KanbanRemoveCardRequest {
+        card_id: "c2".into(),
     });
     app.update();
     let mut done_cards: Vec<(u32, String)> = app
@@ -236,7 +240,7 @@ fn tree_split_kanban_and_palette_plugins_manage_canonical_ecs_state() {
         .map(|(c, o)| (o.0, c.id.clone()))
         .collect();
     done_cards.sort_by_key(|(o, _)| *o);
-    assert_eq!(done_cards, vec![(0, "c1".into()), (1, "c2".into())]);
+    assert_eq!(done_cards, vec![(0, "c1".into()), (1, "c3".into())]);
 
     app.world_mut().write_message(PaletteOpenRequest {
         initial_query: Some("open".into()),

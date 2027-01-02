@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use bevy_app::{App, AppExit, Last, PostUpdate};
 use bevy_ecs::prelude::*;
+use vmux_ecs::ShutdownSet;
 use vmux_time::{
     BackoffPolicy, Clock, Deadline, DeadlinePlugin, DeadlineReached, DeadlineSet, Debounce,
     RetryBackoff, TimePlugin,
@@ -35,7 +36,13 @@ impl<S: Send + Sync + 'static> AutoSavePlugin<S> {
             )
                 .chain(),
         )
-        .configure_sets(Last, AutoSaveSet::Flush.before(DeadlineSet::Sync))
+        .configure_sets(
+            Last,
+            (
+                ShutdownSet::Request.before(AutoSaveSet::Flush),
+                AutoSaveSet::Flush.before(DeadlineSet::Sync),
+            ),
+        )
         .add_observer(on_dirty::<S>)
         .add_observer(on_debounce::<S>)
         .add_observer(on_periodic::<S>)

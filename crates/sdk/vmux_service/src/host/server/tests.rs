@@ -19,7 +19,7 @@ use tokio::sync::oneshot;
 use tokio::task::JoinSet;
 use tokio::time;
 use vmux_api::protocol::{ClientMessage, ProcessId, ServiceMessage};
-use vmux_flag::clock::ClockPlugin;
+use vmux_flag::SystemClock;
 use vmux_process::Service;
 use vmux_test::TempDir;
 use vmux_transport::framing::LengthPrefixedWrite;
@@ -49,9 +49,11 @@ async fn native_local_peer_is_materialized_before_dispatch_without_disabling_leg
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            (vmux_flag::RuntimePlugin, ClockPlugin),
+            vmux_flag::RuntimePlugin,
             ServiceDaemonPlugin,
         ));
+        app.world_mut()
+            .spawn((Name::new("Flag system clock"), SystemClock));
         app.world_mut().spawn((
             Daemon,
             SocketListener(Some(listener)),
@@ -434,9 +436,10 @@ fn daemon_plugin_initializes_update_schedule_with_reap_after_control() {
         bevy_app::TaskPoolPlugin::default(),
         bevy_time::TimePlugin,
         vmux_flag::RuntimePlugin,
-        ClockPlugin,
         ServiceDaemonPlugin,
     ));
+    app.world_mut()
+        .spawn((Name::new("Flag system clock"), SystemClock));
     app.update();
 }
 

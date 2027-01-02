@@ -20,11 +20,8 @@ fn effective_startup_url_reflects_active_space_override() {
     );
 
     let mut app = App::new();
-    app.add_plugins((
-        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        LayoutContractPlugin,
-    ))
-    .add_systems(Update, update_effective_startup);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
+        .add_systems(Update, update_effective_startup);
     app.world_mut()
         .spawn((settings, GlobalStartupUrl("https://global.example".into())));
     let space = app
@@ -121,11 +118,8 @@ fn effective_startup_dir_is_stored_on_each_space() {
         },
     );
     let mut app = App::new();
-    app.add_plugins((
-        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        LayoutContractPlugin,
-    ))
-    .add_systems(Update, update_effective_startup);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
+        .add_systems(Update, update_effective_startup);
     app.world_mut().spawn(settings);
     let inactive = app
         .world_mut()
@@ -370,11 +364,8 @@ fn effective_startup_dir_is_unchanged_without_relevant_updates() {
         },
     );
     let mut app = App::new();
-    app.add_plugins((
-        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        LayoutContractPlugin,
-    ))
-    .add_systems(Update, update_effective_startup);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
+        .add_systems(Update, update_effective_startup);
     app.world_mut().spawn(settings);
     let space = app
         .world_mut()
@@ -422,11 +413,8 @@ fn effective_startup_dir_re_resolves_when_current_directory_disappears() {
         }),
     );
     let mut app = App::new();
-    app.add_plugins((
-        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        LayoutContractPlugin,
-    ))
-    .add_systems(Update, update_effective_startup);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
+        .add_systems(Update, update_effective_startup);
     app.world_mut().spawn((settings, document));
     let space = app
         .world_mut()

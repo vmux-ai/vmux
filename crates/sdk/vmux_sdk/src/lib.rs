@@ -122,8 +122,6 @@ pub mod __private {
 mod desktop;
 mod groups;
 pub mod prelude;
-#[cfg(all(feature = "ecs", feature = "store"))]
-mod store_schedule;
 #[cfg(feature = "http")]
 mod web;
 #[cfg(feature = "ui")]

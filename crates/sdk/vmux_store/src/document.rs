@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::component::Mutable;
 use bevy_ecs::prelude::*;
 use serde::{Serialize, de::DeserializeOwned};
-use vmux_ecs::{AsyncIoTaskPlugin, AsyncIoTaskSet};
+use vmux_ecs::{AsyncIoTaskPlugin, AsyncIoTaskSet, FrameSet};
 
 use crate::autosave::{AutoSavePlugin, AutoSaveSet};
 use crate::ticket::TicketClock;
@@ -105,6 +105,14 @@ where
                     DocumentStoreSet::Dispatch,
                 )
                     .chain(),
+            )
+            .configure_sets(
+                Update,
+                (
+                    DocumentStoreSet::Collect.in_set(FrameSet::Io),
+                    DocumentStoreSet::Sync.in_set(FrameSet::Reconcile),
+                    DocumentStoreSet::Dispatch.in_set(FrameSet::Reconcile),
+                ),
             )
             .configure_sets(
                 Update,

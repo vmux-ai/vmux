@@ -12,7 +12,7 @@ use vmux_api::control::{
     ControlHello, ControlLease, ControlToken, CredentialOffer, CredentialWithdraw,
 };
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
-use vmux_flag::clock::ClockPlugin;
+use vmux_flag::SystemClock;
 use vmux_flag::flag;
 use vmux_test::TempDir;
 use vmux_transport::Executor;
@@ -47,9 +47,11 @@ impl Fixture {
         let mut app = bevy_app::App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            (vmux_flag::RuntimePlugin, ClockPlugin),
+            vmux_flag::RuntimePlugin,
             super::super::server::ServiceDaemonPlugin,
         ));
+        app.world_mut()
+            .spawn((Name::new("Flag system clock"), SystemClock));
         app.world_mut().spawn((
             Daemon,
             super::super::server::SocketListener(Some(listener)),

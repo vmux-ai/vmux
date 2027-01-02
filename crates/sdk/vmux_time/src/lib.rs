@@ -1,10 +1,8 @@
 use std::task::Waker;
 
 use bevy_app::{App, First, Last, Plugin};
-use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::message::MessageUpdateSystems;
 use bevy_ecs::prelude::*;
-use bevy_ecs::world::DeferredWorld;
 
 pub use calendar::{
     CivilDate, CivilDateTime, CompactMillisStamp, CompactNanosStamp, EpochDays, EpochMillis,
@@ -67,34 +65,37 @@ impl Plugin for TimePlugin {
                     .after(MessageUpdateSystems),
             )
             .configure_sets(Last, DeadlineSet::Sync)
+            .add_observer(bind_wake)
+            .add_observer(unbind_wake)
             .add_systems(First, sync_wake.in_set(DeadlineSet::Wake));
     }
 }
 
 #[derive(Resource, Clone)]
-#[component(on_insert = bind_wake, on_remove = unbind_wake)]
 pub struct TimeWake(pub Waker);
 
-fn bind_wake(world: DeferredWorld, context: HookContext) {
-    let Some(wake) = world.get::<TimeWake>(context.entity) else {
+fn bind_wake(
+    _trigger: On<Insert<TimeWake>>,
+    wake: Option<Res<TimeWake>>,
+    clock: Option<Res<Clock>>,
+    schedulers: Query<&DeadlineScheduler>,
+) {
+    let Some(wake) = wake else {
         return;
     };
-    let waker = wake.0.clone();
-    let is_fake = world.get_resource::<Clock>().is_some_and(bool::from);
-    if let Some(scheduler) = world
-        .get_resource::<DeadlineSchedulerIndex>()
-        .and_then(|index| world.get::<DeadlineScheduler>(index.0))
-    {
-        let _ = ScheduleUpdate::from((&scheduler.0, Some(waker), !is_fake));
+    let is_fake = clock.as_deref().is_some_and(bool::from);
+    if let Ok(scheduler) = schedulers.single() {
+        let _ = ScheduleUpdate::from((&scheduler.0, Some(wake.0.clone()), !is_fake));
     }
 }
 
-fn unbind_wake(world: DeferredWorld, _context: HookContext) {
-    let is_fake = world.get_resource::<Clock>().is_some_and(bool::from);
-    if let Some(scheduler) = world
-        .get_resource::<DeadlineSchedulerIndex>()
-        .and_then(|index| world.get::<DeadlineScheduler>(index.0))
-    {
+fn unbind_wake(
+    _trigger: On<Remove<TimeWake>>,
+    clock: Option<Res<Clock>>,
+    schedulers: Query<&DeadlineScheduler>,
+) {
+    let is_fake = clock.as_deref().is_some_and(bool::from);
+    if let Ok(scheduler) = schedulers.single() {
         let _ = ScheduleUpdate::from((&scheduler.0, None, !is_fake));
     }
 }

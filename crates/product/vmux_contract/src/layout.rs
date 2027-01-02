@@ -21,9 +21,9 @@ pub use capture_bridge::ViewCaptureBridgePlugin;
 #[cfg(feature = "host")]
 pub use contract::{
     BrowserGoBackRequest, BrowserGoForwardRequest, BrowserNavigateRequest,
-    CloseRequiresConfirmation, LayoutContractPlugin, LayoutGeometryRevision,
-    LayoutRestoreCommitted, LayoutRestoreRequest, OpenInNewStackRequest, ProjectionReceipt,
-    StateRevision, TabLayoutSpawnContent, TabLayoutSpawnRequest, TerminalLayoutSpawnRequest,
+    CloseRequiresConfirmation, LayoutGeometryRevision, LayoutRestoreCommitted,
+    LayoutRestoreRequest, OpenInNewStackRequest, ProjectionReceipt, StateRevision,
+    TabLayoutSpawnContent, TabLayoutSpawnRequest, TerminalLayoutSpawnRequest,
 };
 #[cfg(feature = "host")]
 pub use pane::{

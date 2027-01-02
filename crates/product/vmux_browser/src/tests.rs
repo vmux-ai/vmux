@@ -4,7 +4,6 @@ use vmux_cef::core::prelude::{Responser, WebviewCommittedNavigationEvent};
 use vmux_cef::prelude::{
     CustomSchemeProxy, WebviewCommittedNavigationReceiver, is_bridge_allowed_origin_with,
 };
-use vmux_contract::layout::LayoutContractPlugin;
 use vmux_contract::layout::stack::Stack;
 use vmux_contract::layout::surface::Current;
 use vmux_contract::layout::{
@@ -175,7 +174,6 @@ fn agent_cli_url_redirects_tab_to_session_id() {
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         EcsTimePlugin,
         CommandRuntimePlugin,
-        LayoutContractPlugin,
         crate::page::PagePlugin,
         crate::navigation::NavigationPlugin,
     ))

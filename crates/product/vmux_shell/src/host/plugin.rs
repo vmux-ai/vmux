@@ -1,8 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_contract::NewTabRequest;
 use vmux_contract::overlay::ActiveAnnotationSpace;
 use vmux_contract::store::WorkspaceStoredPlugin;
+use vmux_contract::{NewTabRequest, WorkspaceKind};
 use vmux_ecs::feedback::FeedbackPlugin;
 use vmux_ecs::page::PageManifestPlugin;
 use vmux_flex::prelude::*;
@@ -39,8 +39,9 @@ use crate::window::WindowLayoutPlugin;
 use crate::worktree::{TabDirectoryObserved, WorktreePlugin};
 use crate::{
     BrowserGoBackRequest, BrowserGoForwardRequest, BrowserNavigateRequest,
-    ContributedCommandChosen, Header, LauncherDismissRequest, LayoutStartupSet, Open,
-    OpenInNewStackRequest, TerminalLayoutSpawnRequest, apply, settings,
+    ContributedCommandChosen, Header, LauncherDismissRequest, LayoutRestoreCommitted,
+    LayoutRestoreRequest, LayoutStartupSet, Open, OpenInNewStackRequest, TabLayoutSpawnRequest,
+    TerminalLayoutSpawnRequest, apply, settings,
 };
 
 #[vmux_page::page]
@@ -55,7 +56,8 @@ impl Plugin for LayoutRuntimePlugin {
                 crate::ui::ErrorPage::plugin(),
             ));
         }
-        app.add_observer(on_header_open_added)
+        app.register_type::<WorkspaceKind>()
+            .add_observer(on_header_open_added)
             .add_observer(on_header_open_removed)
             .add_systems(PreUpdate, (sync_annotation_space, sync_overlays))
             .add_message::<LauncherDismissRequest>()
@@ -68,12 +70,15 @@ impl Plugin for LayoutRuntimePlugin {
             .add_message::<LayoutApplyCancelRequest>()
             .add_message::<LayoutApplyRequest>()
             .add_message::<LayoutApplyResponse>()
+            .add_message::<LayoutRestoreRequest>()
+            .add_message::<LayoutRestoreCommitted>()
             .add_message::<LayoutSnapshotRequest>()
             .add_message::<LayoutSnapshotResponse>()
             .add_message::<NewTabRequest>()
             .add_message::<OpenBesideRequest>()
             .add_message::<OpenInNewStackRequest>()
             .add_message::<TabDirectoryObserved>()
+            .add_message::<TabLayoutSpawnRequest>()
             .add_message::<TerminalLayoutSpawnRequest>()
             .add_message::<vmux_ecs::PageOpenRequest>()
             .add_plugins((

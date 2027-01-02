@@ -7,7 +7,7 @@ use tokio::sync::mpsc;
 use tokio::time;
 use vmux_api::control::{ControlLease, ControlToken};
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
-use vmux_flag::clock::ClockPlugin;
+use vmux_flag::SystemClock;
 use vmux_flag::flag::Context;
 use vmux_test::TempDir;
 use vmux_transport::service::{
@@ -44,9 +44,12 @@ impl Fixture {
         let mut daemon = App::new();
         daemon.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            (vmux_flag::RuntimePlugin, ClockPlugin),
+            vmux_flag::RuntimePlugin,
             ServiceDaemonPlugin,
         ));
+        daemon
+            .world_mut()
+            .spawn((Name::new("Flag system clock"), SystemClock));
         daemon.world_mut().spawn((
             Daemon,
             SocketListener(Some(listener)),

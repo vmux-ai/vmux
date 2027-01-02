@@ -34,6 +34,15 @@ pub struct HttpPlugin;
 
 impl bevy_app::Plugin for HttpPlugin {
     fn build(&self, app: &mut App) {
+        let world = app.world_mut();
+        if world
+            .query::<&crate::SystemClock>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((Name::new("Flag system clock"), crate::SystemClock));
+        }
         app.add_plugins((
             WorkerTaskPlugin::<FetchOutcome>::default(),
             polling::PollingPlugin,
@@ -47,10 +56,6 @@ impl bevy_app::Plugin for HttpPlugin {
         assert!(
             app.is_plugin_added::<crate::RuntimePlugin>(),
             "HttpPlugin requires RuntimePlugin"
-        );
-        assert!(
-            app.is_plugin_added::<crate::clock::ClockPlugin>(),
-            "HttpPlugin requires ClockPlugin"
         );
     }
 }

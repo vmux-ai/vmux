@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
@@ -35,6 +36,7 @@ impl bevy_app::Plugin for RuntimePlugin {
                     .chain(),
             )
             .add_observer(project)
+            .add_systems(Update, sample.before(Set::Clock))
             .add_systems(Update, advance.in_set(Set::Clock))
             .add_systems(Update, (accept, fail, expire).chain().in_set(Set::Accept))
             .add_systems(Update, evaluate.in_set(Set::Evaluate))
@@ -187,11 +189,21 @@ struct Published;
 #[derive(Component, Default)]
 pub struct Now(pub u64);
 
+#[derive(Component)]
+pub struct SystemClock;
+
 #[derive(QueryData)]
 pub(crate) struct BindingTarget {
     pub(crate) declarations: Option<&'static FlagDeclarations>,
     pub(crate) context: Option<&'static Context>,
     pub(crate) failure: Option<&'static ContextFailure>,
+}
+
+fn sample(_enabled: Populated<(), With<SystemClock>>, mut ticks: MessageWriter<Tick>) {
+    let Ok(elapsed) = SystemTime::now().duration_since(UNIX_EPOCH) else {
+        return;
+    };
+    ticks.write(Tick(elapsed.as_secs()));
 }
 
 fn advance(mut ticks: MessageReader<Tick>, mut now: Single<&mut Now>) {

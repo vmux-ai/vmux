@@ -4,7 +4,6 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::open_target::PaneDirection;
 use vmux_api::protocol::ProcessId;
-use vmux_contract::layout::LayoutContractPlugin;
 use vmux_contract::layout::pane::{
     Pane, PlaceStackRequest, PlacementCommitSet, SpawnCounter, SpawnSeq, StackPlaced,
 };
@@ -242,11 +241,8 @@ fn touch_reused_run_pane_spawn_seq(input: Res<ReusedRunPaneTouchInput>, mut comm
 #[test]
 fn reusable_run_pane_touch_refreshes_spawn_seq() {
     let mut app = App::new();
-    app.add_plugins((
-        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        LayoutContractPlugin,
-    ))
-    .add_systems(Update, touch_reused_run_pane_spawn_seq);
+    app.add_plugins(((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),))
+        .add_systems(Update, touch_reused_run_pane_spawn_seq);
 
     let reused = app.world_mut().spawn((Pane, SpawnSeq(2))).id();
     app.world_mut().spawn(SpawnCounter::default());
@@ -300,14 +296,11 @@ fn split_run_placed(
 #[test]
 fn split_run_pane_becomes_newest_for_followup_placement() {
     let mut app = App::new();
-    app.add_plugins((
-        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        LayoutContractPlugin,
-    ))
-    .init_resource::<SplitRunPaneOutput>()
-    .add_plugins(TestPlacementPlugin)
-    .add_observer(split_run_placed)
-    .add_systems(Update, split_run_pane.before(PlacementCommitSet));
+    app.add_plugins(((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),))
+        .init_resource::<SplitRunPaneOutput>()
+        .add_plugins(TestPlacementPlugin)
+        .add_observer(split_run_placed)
+        .add_systems(Update, split_run_pane.before(PlacementCommitSet));
 
     let tab = app
         .world_mut()

@@ -28,6 +28,7 @@ impl Plugin for CommandBarInputPlugin {
             PipelinePlugin,
             UiIpcEventPlugin::<(CommandBarPageOpenRequest, InvokeRequest)>::default(),
         ))
+        .add_message::<ContributedCommandChosen>()
         .add_message::<OpenPageTarget>()
         .add_observer(open)
         .add_observer(invoke)

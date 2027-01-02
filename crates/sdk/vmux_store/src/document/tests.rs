@@ -401,3 +401,64 @@ fn reload_request_refreshes_from_disk_and_oversized_file_errors_without_backup()
             .is_none()
     );
 }
+
+#[derive(Resource, Default)]
+struct StageTrace(Vec<&'static str>);
+
+fn record_stage(label: &'static str) -> impl FnMut(ResMut<StageTrace>) {
+    move |mut trace: ResMut<StageTrace>| {
+        trace.0.push(label);
+    }
+}
+
+#[test]
+fn document_store_sets_anchor_into_io_and_reconcile_phases() {
+    let mut app = App::new();
+    app.add_plugins((
+        vmux_time::TimePlugin,
+        vmux_ecs::PrimitivesPlugin,
+        DocumentPlugin::<SampleDoc>::default(),
+    ))
+    .init_resource::<StageTrace>()
+    .add_systems(
+        PostUpdate,
+        record_stage("project").in_set(vmux_ecs::FrameSet::Project),
+    )
+    .add_systems(
+        Update,
+        record_stage("doc_dispatch").in_set(DocumentStoreSet::Dispatch),
+    )
+    .add_systems(
+        Update,
+        record_stage("doc_sync").in_set(DocumentStoreSet::Sync),
+    )
+    .add_systems(
+        Update,
+        record_stage("reconcile_persist")
+            .in_set(vmux_ecs::FrameSet::Reconcile)
+            .before(DocumentStoreSet::Sync),
+    )
+    .add_systems(
+        Update,
+        record_stage("doc_collect").in_set(DocumentStoreSet::Collect),
+    )
+    .add_systems(
+        Update,
+        record_stage("sync").in_set(vmux_ecs::FrameSet::Sync),
+    );
+
+    app.update();
+
+    let trace = &app.world().resource::<StageTrace>().0;
+    let pos = |label: &str| {
+        trace
+            .iter()
+            .position(|item| *item == label)
+            .unwrap_or_else(|| panic!("missing stage {label}"))
+    };
+    assert!(pos("sync") < pos("doc_collect"));
+    assert!(pos("doc_collect") < pos("reconcile_persist"));
+    assert!(pos("reconcile_persist") < pos("doc_sync"));
+    assert!(pos("doc_sync") < pos("doc_dispatch"));
+    assert!(pos("doc_dispatch") < pos("project"));
+}

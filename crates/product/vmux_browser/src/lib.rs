@@ -43,8 +43,6 @@ pub use vmux_contract::browser::{
     RetiredInfrastructureWebview, WebviewLoadCompleted,
 };
 #[cfg(feature = "host")]
-use vmux_contract::layout::LayoutContractPlugin;
-#[cfg(feature = "host")]
 use vmux_contract::layout::WindowDragRegionEvent;
 #[cfg(feature = "host")]
 pub use vmux_contract::layout::surface::{Browser, Loading};
@@ -360,7 +358,6 @@ impl Plugin for BrowserPlugin {
             .add_systems(Startup, sync_embedded_page_config)
             .add_message::<WebviewCommittedNavigationEvent>()
             .add_message::<WebviewLoadCompleted>()
-            .add_plugins(LayoutContractPlugin)
             .add_plugins((
                 cef_plugin,
                 UiIpcEventPlugin::<(WindowDragRegionEvent,)>::default(),

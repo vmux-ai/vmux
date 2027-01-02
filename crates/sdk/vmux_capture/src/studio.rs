@@ -6,6 +6,8 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::demo::{ActiveDemoStep, ChapterMark, MarkDemoChapter, RecordedChapters};
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum StudioError {
     InvalidTrimRange { start_ms: u64, end_ms: u64 },
@@ -377,7 +379,17 @@ impl Plugin for StudioTimelinePlugin {
         app.add_message::<StudioTrimRequest>()
             .add_message::<StudioSpeedRequest>()
             .add_message::<StudioAddChapterRequest>()
-            .add_systems(Update, (apply_trims, apply_speeds, apply_chapters).chain());
+            .add_message::<MarkDemoChapter>()
+            .add_systems(
+                Update,
+                (
+                    apply_trims,
+                    apply_speeds,
+                    apply_chapters,
+                    record_demo_chapters,
+                )
+                    .chain(),
+            );
     }
 }
 
@@ -419,6 +431,34 @@ fn apply_chapters(
                 StudioApplied::try_from((&mut project.0, request.title.clone(), request.start_ms))
         {
             tracing::warn!("ignoring invalid studio chapter: {error}");
+        }
+    }
+}
+
+fn record_demo_chapters(
+    mut events: MessageReader<MarkDemoChapter>,
+    mut tracks: Query<(&mut RecordedChapters, Option<&mut ActiveDemoStep>)>,
+) {
+    for event in events.read() {
+        let Ok((mut recorded, active)) = tracks.get_mut(event.target) else {
+            continue;
+        };
+        let timestamp = event.timestamp_sec.max(0.0);
+        if let Some(previous) = recorded.0.last_mut()
+            && previous.end_sec.is_none()
+        {
+            previous.end_sec = Some(timestamp.max(previous.start_sec));
+        }
+        let index = recorded.0.len();
+        recorded.0.push(ChapterMark {
+            index,
+            title: event.title.clone(),
+            detail: event.detail.clone(),
+            start_sec: timestamp,
+            end_sec: None,
+        });
+        if let Some(mut step) = active {
+            step.0 = index;
         }
     }
 }

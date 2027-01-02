@@ -1,7 +1,6 @@
 use std::error::Error;
 use std::fmt;
 
-use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -210,45 +209,12 @@ pub struct MarkDemoChapter {
     pub timestamp_sec: f64,
 }
 
-pub struct DemoChapterPlugin;
-
-impl Plugin for DemoChapterPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_message::<MarkDemoChapter>()
-            .add_systems(Update, record_chapters);
-    }
-}
-
-fn record_chapters(
-    mut events: MessageReader<MarkDemoChapter>,
-    mut tracks: Query<(&mut RecordedChapters, Option<&mut ActiveDemoStep>)>,
-) {
-    for event in events.read() {
-        let Ok((mut recorded, active)) = tracks.get_mut(event.target) else {
-            continue;
-        };
-        let timestamp = event.timestamp_sec.max(0.0);
-        if let Some(previous) = recorded.0.last_mut()
-            && previous.end_sec.is_none()
-        {
-            previous.end_sec = Some(timestamp.max(previous.start_sec));
-        }
-        let index = recorded.0.len();
-        recorded.0.push(ChapterMark {
-            index,
-            title: event.title.clone(),
-            detail: event.detail.clone(),
-            start_sec: timestamp,
-            end_sec: None,
-        });
-        if let Some(mut step) = active {
-            step.0 = index;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use bevy_app::App;
+
+    use crate::studio::StudioTimelinePlugin;
+
     use super::*;
 
     #[test]
@@ -316,7 +282,7 @@ mod tests {
     #[test]
     fn ecs_chapter_plugin_records_marks_and_closes_previous_chapter() {
         let mut app = App::new();
-        app.add_plugins(DemoChapterPlugin);
+        app.add_plugins(StudioTimelinePlugin);
         let run = app
             .world_mut()
             .spawn((RecordedChapters::default(), ActiveDemoStep::default()))

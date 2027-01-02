@@ -8,7 +8,6 @@ use vmux_api::protocol::{
     ProcessId,
 };
 use vmux_contract::agent::AgentRequestDispatchPlugin;
-use vmux_contract::layout::LayoutContractPlugin;
 use vmux_contract::layout::pane::{Pane, PaneSplit, PaneSplitDirection};
 use vmux_contract::layout::stack::StackBundle;
 use vmux_contract::layout::tab::Tab;
@@ -101,15 +100,12 @@ fn file_touch_url_builds_goto_fragment() {
 
 pub(crate) fn file_touch_test_app() -> App {
     let mut app = App::new();
-    app.add_plugins((
-        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        LayoutContractPlugin,
-    ))
-    .add_message::<FileViewModeRequest>()
-    .add_message::<GlobalSearchRequest>()
-    .add_message::<AgentRequestInput>()
-    .add_message::<PageOpenRequest>()
-    .add_plugins((AgentRequestDispatchPlugin, FollowPlugin));
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
+        .add_message::<FileViewModeRequest>()
+        .add_message::<GlobalSearchRequest>()
+        .add_message::<AgentRequestInput>()
+        .add_message::<PageOpenRequest>()
+        .add_plugins((AgentRequestDispatchPlugin, FollowPlugin));
     app.world_mut().spawn(test_settings());
     app
 }
@@ -440,15 +436,12 @@ fn file_read_does_not_reload_matching_dirty_page() {
 #[test]
 fn skill_file_read_does_not_open_follow_pane() {
     let mut app = App::new();
-    app.add_plugins((
-        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        LayoutContractPlugin,
-    ))
-    .add_message::<FileViewModeRequest>()
-    .add_message::<GlobalSearchRequest>()
-    .add_message::<AgentRequestInput>()
-    .add_message::<PageOpenRequest>()
-    .add_plugins((AgentRequestDispatchPlugin, FollowPlugin));
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
+        .add_message::<FileViewModeRequest>()
+        .add_message::<GlobalSearchRequest>()
+        .add_message::<AgentRequestInput>()
+        .add_message::<PageOpenRequest>()
+        .add_plugins((AgentRequestDispatchPlugin, FollowPlugin));
     app.world_mut().spawn(test_settings());
 
     let tab = app.world_mut().spawn(Tab::default()).id();
@@ -494,15 +487,12 @@ fn file_touch_emits_tab_directory_observation_when_file_follow_is_disabled() {
     let mut settings = test_settings();
     settings.follow_files = false;
     let mut app = App::new();
-    app.add_plugins((
-        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        LayoutContractPlugin,
-    ))
-    .add_message::<FileViewModeRequest>()
-    .add_message::<GlobalSearchRequest>()
-    .add_message::<AgentRequestInput>()
-    .add_message::<PageOpenRequest>()
-    .add_plugins((AgentRequestDispatchPlugin, FollowPlugin));
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
+        .add_message::<FileViewModeRequest>()
+        .add_message::<GlobalSearchRequest>()
+        .add_message::<AgentRequestInput>()
+        .add_message::<PageOpenRequest>()
+        .add_plugins((AgentRequestDispatchPlugin, FollowPlugin));
     app.world_mut().spawn(settings);
 
     let tab = app.world_mut().spawn(Tab::default()).id();
@@ -561,15 +551,12 @@ fn file_touch_rejects_command_anchor_mismatched_with_origin() {
     let mut settings = test_settings();
     settings.follow_files = false;
     let mut app = App::new();
-    app.add_plugins((
-        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        LayoutContractPlugin,
-    ))
-    .add_message::<FileViewModeRequest>()
-    .add_message::<GlobalSearchRequest>()
-    .add_message::<AgentRequestInput>()
-    .add_message::<PageOpenRequest>()
-    .add_plugins((AgentRequestDispatchPlugin, FollowPlugin));
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
+        .add_message::<FileViewModeRequest>()
+        .add_message::<GlobalSearchRequest>()
+        .add_message::<AgentRequestInput>()
+        .add_message::<PageOpenRequest>()
+        .add_plugins((AgentRequestDispatchPlugin, FollowPlugin));
     app.world_mut().spawn(settings);
 
     let tab = app.world_mut().spawn(Tab::default()).id();
@@ -645,14 +632,11 @@ fn edit_file_touch_rebinds_tab_in_same_frame() {
     settings.follow_files = false;
     let mut app = App::new();
     app.add_plugins((
-        (
-            bevy_app::TaskPoolPlugin::default(),
-            bevy_time::TimePlugin,
-            time::TimePlugin,
-            vmux_ecs::OperationPlugin,
-            vmux_job::JobsPlugin,
-        ),
-        LayoutContractPlugin,
+        bevy_app::TaskPoolPlugin::default(),
+        bevy_time::TimePlugin,
+        time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
     ))
     .add_systems(
         Update,

@@ -50,7 +50,7 @@ pub type TuiRenderPlugin = VirtualDomGridPlugin;
 impl Plugin for VirtualDomGridPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<TuiNodeIndex>()
-            .add_plugins((TuiSurfacePlugin, effects::TuiEffectsPlugin))
+            .add_plugins(TuiSurfacePlugin)
             .configure_sets(
                 PostUpdate,
                 TuiRenderSet::Reconcile
@@ -72,6 +72,10 @@ impl Plugin for VirtualDomGridPlugin {
                 (reconcile, ApplyDeferred)
                     .chain()
                     .in_set(TuiRenderSet::Reconcile),
+            )
+            .add_systems(
+                PostUpdate,
+                effects::apply.in_set(TuiRenderSet::ApplyEffects),
             )
             .add_systems(PostUpdate, draw.in_set(TuiRenderSet::Paint));
     }

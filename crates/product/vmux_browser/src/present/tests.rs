@@ -4,7 +4,6 @@ use super::*;
 use crate::host::CommandBarRoute;
 use bevy_math::prelude::*;
 use bevy_transform::prelude::*;
-use vmux_contract::layout::LayoutContractPlugin;
 use vmux_contract::layout::PresentationTransition;
 use vmux_contract::layout::pane::Pane;
 use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle, Stack};
@@ -163,7 +162,6 @@ fn layout_shell_osr_renders_above_player_page_osr() {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        LayoutContractPlugin,
         LayoutPresentationPlugin,
     ));
 
@@ -251,7 +249,6 @@ fn pending_tab_reveal_keeps_the_previous_osr_surface_presented() {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        LayoutContractPlugin,
         LayoutPresentationPlugin,
     ));
 
@@ -360,7 +357,7 @@ fn pending_tab_reveal_keeps_the_previous_osr_surface_presented() {
 #[test]
 fn open_command_bar_is_exclusive_cef_keyboard_target() {
     let mut app = App::new();
-    app.add_plugins((LayoutContractPlugin, LayoutPresentationPlugin));
+    app.add_plugins(LayoutPresentationPlugin);
     let page = app.world_mut().spawn((Browser, KeyboardOwner)).id();
     let modal = app
         .world_mut()
@@ -384,7 +381,7 @@ fn open_command_bar_is_exclusive_cef_keyboard_target() {
 #[test]
 fn only_the_focused_stack_owns_page_keyboard_input() {
     let mut app = App::new();
-    app.add_plugins((LayoutContractPlugin, LayoutPresentationPlugin));
+    app.add_plugins(LayoutPresentationPlugin);
     let focused_stack = app
         .world_mut()
         .spawn((Stack::default(), PresentationLayer::Current))
@@ -416,7 +413,7 @@ fn only_the_focused_stack_owns_page_keyboard_input() {
 #[test]
 fn retained_page_releases_keyboard_while_the_incoming_stack_loads() {
     let mut app = App::new();
-    app.add_plugins((LayoutContractPlugin, LayoutPresentationPlugin));
+    app.add_plugins(LayoutPresentationPlugin);
     let retained_stack = app
         .world_mut()
         .spawn((Stack::default(), PresentationLayer::Retained))

@@ -12,7 +12,6 @@ use bevy_ecs::message::Messages;
 use bevy_window::PrimaryWindow;
 use vmux_api::open_target::PaneDirection;
 use vmux_cef::prelude::HostWindow;
-use vmux_contract::layout::LayoutContractPlugin;
 use vmux_ecs::PointerSet;
 use vmux_ecs::input::{
     PointerButtons, PointerCapture, PointerInput, PointerState, PointerTransition, PointerUpdated,
@@ -124,7 +123,6 @@ impl FocusFixture {
             bevy_input::InputPlugin,
             TestPointerPlugin,
             crate::LayoutPlugin,
-            LayoutContractPlugin,
             LayoutRequestPlugin,
             FocusPlugin,
             crate::active::ActivePlugin,

@@ -28,7 +28,8 @@ pub use rules::{
 pub use runtime::{
     Changed, Current, Decided, Definition, DevelopmentOverride, EvaluationFailure, Failure,
     FlagDeclarations, Generation, InstallationScope, Now, OverridePolicy, Provider, ProviderBundle,
-    Receive, RefreshFailed, ReleaseProvider, RuntimePlugin, Set, SnapshotAccepted, Tick,
+    Receive, RefreshFailed, ReleaseProvider, RuntimePlugin, Set, SnapshotAccepted, SystemClock,
+    Tick,
 };
 #[cfg(feature = "sync")]
 pub use sync::{FlagOverrideSyncPlugin, FlagOverrideSyncSet, OverrideStore};
@@ -37,8 +38,6 @@ pub use sync::{FlagOverrideSyncPlugin, FlagOverrideSyncSet, OverrideStore};
 pub mod cache;
 #[cfg(feature = "cache")]
 mod cache_document;
-#[cfg(feature = "ecs")]
-pub mod clock;
 #[cfg(feature = "ecs")]
 mod evaluation;
 #[cfg(feature = "cache")]
