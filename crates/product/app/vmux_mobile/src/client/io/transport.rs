@@ -1,14 +1,11 @@
-use std::sync::atomic::Ordering;
-
 use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Populated, Res};
 use vmux_ecs::{AsyncRuntime, JobWake, OperationRetained, OperationState};
-use vmux_transport::quic::CloseCode;
 
-use super::quic::QuicSession;
+use super::quic::{CloseSession, QuicSession, ResetSession};
 use super::rpc::ApiError;
 use super::{ConnectionHandle, PendingIoTask};
 use crate::client::credentials::Credentials;
@@ -123,15 +120,7 @@ fn submit_close_connection(
         let _ = bool::from(&handle);
         let task = CloseConnectionTask::from((&*runtime, wake.as_deref(), async move {
             if let Some(session) = handle.session {
-                session.sealed.store(true, Ordering::Release);
-                if let Some(dialled) = session.connection.lock().await.take() {
-                    dialled
-                        .connection
-                        .close(u32::from(CloseCode::Normal).into(), b"replaced");
-                    dialled
-                        .control
-                        .close(u32::from(CloseCode::Normal).into(), b"replaced");
-                }
+                CloseSession(&session).await;
             }
         }));
         commands
@@ -174,15 +163,8 @@ fn submit_reset_connection(
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
         let task = ResetConnectionTask::from((&*runtime, wake.as_deref(), async move {
-            if let Some(session) = handle.session
-                && let Some(dialled) = session.connection.lock().await.take()
-            {
-                dialled
-                    .connection
-                    .close(u32::from(CloseCode::Normal).into(), b"suspended");
-                dialled
-                    .control
-                    .close(u32::from(CloseCode::Normal).into(), b"suspended");
+            if let Some(session) = handle.session {
+                ResetSession(&session).await;
             }
         }));
         commands

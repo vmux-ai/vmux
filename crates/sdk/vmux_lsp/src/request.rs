@@ -1,4 +1,5 @@
-use std::sync::{PoisonError, mpsc};
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, PoisonError, mpsc};
 use std::time::Duration;
 
 use bevy_app::{App, Plugin, Update};
@@ -45,13 +46,14 @@ impl Plugin for RequestsPlugin {
 struct RequestCancelGuard {
     transport: Transport,
     id: i64,
+    active: Arc<AtomicBool>,
     finished: bool,
 }
 
 impl Drop for RequestCancelGuard {
     fn drop(&mut self) {
         if !self.finished {
-            let _ = CancelledWireRequest::from((&*self.transport, self.id));
+            let _ = CancelledWireRequest::from((&*self.transport, self.id, self.active.as_ref()));
             self.finished = true;
         }
     }
@@ -84,12 +86,14 @@ impl Default for RequestPolicy {
 impl From<(Entity, Stamp, Transport, WireReply)> for PendingCall {
     fn from((owner, stamp, transport, wire): (Entity, Stamp, Transport, WireReply)) -> Self {
         let id = wire.id;
+        let active = Arc::clone(&wire.active);
         Self {
             owner,
             stamp,
             cancel: RequestCancelGuard {
                 transport,
                 id,
+                active,
                 finished: false,
             },
             wire,
@@ -173,7 +177,11 @@ fn cancel(
             continue;
         }
         if !request.cancel.finished {
-            let _ = CancelledWireRequest::from((&*request.cancel.transport, request.cancel.id));
+            let _ = CancelledWireRequest::from((
+                &*request.cancel.transport,
+                request.cancel.id,
+                request.cancel.active.as_ref(),
+            ));
             request.cancel.finished = true;
         }
         if active {
@@ -210,8 +218,11 @@ fn collect(mut requests: Query<(Entity, &mut PendingCall)>, mut commands: Comman
             Err(mpsc::TryRecvError::Empty) => continue,
             Err(mpsc::TryRecvError::Disconnected) => {
                 if !request.cancel.finished {
-                    let _ =
-                        CancelledWireRequest::from((&*request.cancel.transport, request.cancel.id));
+                    let _ = CancelledWireRequest::from((
+                        &*request.cancel.transport,
+                        request.cancel.id,
+                        request.cancel.active.as_ref(),
+                    ));
                     request.cancel.finished = true;
                 }
                 commands.trigger(OperationCompleted {

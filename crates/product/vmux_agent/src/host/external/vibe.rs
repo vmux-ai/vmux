@@ -1,13 +1,17 @@
 use std::fs::File;
-use std::io::{self, BufReader, ErrorKind, Write};
+use std::io::{BufReader, ErrorKind, Write};
 use std::path::{Path, PathBuf};
-use std::process::Child;
+use std::sync::mpsc;
 use std::time::{Duration, UNIX_EPOCH};
 
+use bevy_tasks::{IoTaskPool, TaskPool};
 use vmux_contract::session::{ProviderSession, history::Received};
+use vmux_ecs::channel::ChannelSender;
 use vmux_path::{DirectoryEntries, ReadOnlyFile};
 
+use super::state::VibeReadRequest;
 use super::{BoundedLines, PromptText, Timestamp};
+use crate::storage::PipedChild;
 
 pub(super) struct Reader {
     sessions: PathBuf,
@@ -17,31 +21,30 @@ impl Reader {
     const MAX_SESSIONS: usize = 50_000;
 }
 
-impl<F: FnOnce(&Path, &[&str]) -> io::Result<Child>>
-    TryFrom<(&Path, &str, &super::NativeReaders, F)> for super::conversation::ReadResult
-{
-    type Error = String;
+struct VibeProcessCall<'a> {
+    process: &'a mut Option<super::conversation::ProcessReader>,
+    root: &'a Path,
+    sid: &'a str,
+}
 
-    fn try_from(
-        (root, sid, readers, spawn): (&Path, &str, &super::NativeReaders, F),
-    ) -> Result<Self, Self::Error> {
-        if !bool::from(super::conversation::SessionFileId(sid)) {
-            return Err("invalid session history identifier".into());
-        }
+impl From<VibeProcessCall<'_>> for Result<serde_json::Value, String> {
+    fn from(call: VibeProcessCall<'_>) -> Self {
         let home = vmux_path::UserHome::current().ok_or("local history reader is unavailable")?;
         let python = home
             .as_path()
             .join(".local/share/uv/tools/mistral-vibe/bin/python3");
-        let mut process = readers.0.lock().map_err(|error| error.to_string())?;
-        let reader = match process.as_mut() {
+        let reader = match call.process.as_mut() {
             Some(reader) => reader,
             None => {
-                let child = spawn(&python, &["-B", "-u", "-c", READER])
-                    .map_err(|error| error.to_string())?;
-                process.insert(super::conversation::ProcessReader::try_from(child)?)
+                let child =
+                    PipedChild::try_from((python.as_path(), &["-B", "-u", "-c", READER][..]))
+                        .map_err(|error| error.to_string())?
+                        .0;
+                call.process
+                    .insert(super::conversation::ProcessReader::try_from(child)?)
             }
         };
-        let request = serde_json::json!({"root": root, "id": sid});
+        let request = serde_json::json!({"root": call.root, "id": call.sid});
         let result = serde_json::to_writer(&mut reader.input, &request)
             .map_err(|error| error.to_string())
             .and_then(|()| {
@@ -65,9 +68,51 @@ impl<F: FnOnce(&Path, &[&str]) -> io::Result<Child>>
                 }
             });
         if result.is_err() {
-            process.take();
+            call.process.take();
         }
-        let value = result?;
+        result
+    }
+}
+
+impl Default for super::NativeReaders {
+    fn default() -> Self {
+        let (sender, receiver) = ChannelSender::<VibeReadRequest>::unbounded();
+        IoTaskPool::get_or_init(TaskPool::new)
+            .spawn(async move {
+                let mut process: Option<super::conversation::ProcessReader> = None;
+                while let Some(request) = receiver.recv().await {
+                    let outcome = Result::<serde_json::Value, String>::from(VibeProcessCall {
+                        process: &mut process,
+                        root: &request.root,
+                        sid: &request.sid,
+                    });
+                    let _ = request.reply.send(outcome);
+                }
+            })
+            .detach();
+        Self(sender)
+    }
+}
+
+impl TryFrom<(&Path, &str, &super::NativeReaders)> for super::conversation::ReadResult {
+    type Error = String;
+
+    fn try_from(
+        (root, sid, readers): (&Path, &str, &super::NativeReaders),
+    ) -> Result<Self, String> {
+        if !bool::from(super::conversation::SessionFileId(sid)) {
+            return Err("invalid session history identifier".into());
+        }
+        let (reply, response) = mpsc::sync_channel(1);
+        readers
+            .0
+            .send(VibeReadRequest {
+                root: root.to_path_buf(),
+                sid: sid.to_string(),
+                reply,
+            })
+            .map_err(|error| error.to_string())?;
+        let value = response.recv().map_err(|error| error.to_string())??;
         let watch_paths = value
             .get("files")
             .and_then(serde_json::Value::as_array)

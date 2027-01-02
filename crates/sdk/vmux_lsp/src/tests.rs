@@ -11,11 +11,15 @@ use super::*;
 mod diagnostics;
 mod requests;
 
+type PendingMap = HashMap<i64, (mpsc::SyncSender<Value>, Arc<AtomicBool>)>;
+
 #[derive(Clone, Debug)]
 pub(super) struct Probe {
     outgoing_tx: mpsc::SyncSender<Value>,
     outgoing_rx: Arc<Mutex<mpsc::Receiver<Value>>>,
     pub(super) pending: PendingReplies,
+    pending_inbox: Arc<Mutex<PendingReplyInbox>>,
+    pending_entries: Arc<Mutex<PendingMap>>,
     canceled: Arc<Mutex<Vec<i64>>>,
     calls: Arc<Mutex<Vec<(String, Value)>>>,
     pub(super) capabilities: ServerCapabilities,
@@ -32,10 +36,13 @@ impl Default for Probe {
 impl Probe {
     pub(super) fn with_capabilities(capabilities: ServerCapabilities) -> Self {
         let (outgoing_tx, outgoing_rx) = mpsc::sync_channel(256);
+        let PendingReplyChannel { sender, inbox } = PendingReplyChannel::default();
         Self {
             outgoing_tx,
             outgoing_rx: Arc::new(Mutex::new(outgoing_rx)),
-            pending: Arc::new(Mutex::new(HashMap::new())),
+            pending: sender,
+            pending_inbox: Arc::new(Mutex::new(inbox)),
+            pending_entries: Arc::new(Mutex::new(HashMap::new())),
             canceled: Arc::new(Mutex::new(Vec::new())),
             calls: Arc::new(Mutex::new(Vec::new())),
             capabilities,
@@ -87,10 +94,28 @@ impl Probe {
         self.canceled.lock().unwrap().clone()
     }
 
+    fn sync_pending(&self) {
+        let inbox = self.pending_inbox.lock().unwrap();
+        let mut pending = self.pending_entries.lock().unwrap();
+        for entry in inbox.register.drain() {
+            pending.insert(entry.id, (entry.sender, entry.active));
+        }
+        for canceled in inbox.cancel.drain() {
+            pending.remove(&canceled);
+        }
+    }
+
+    pub(super) fn pending_len(&self) -> usize {
+        self.sync_pending();
+        self.pending_entries.lock().unwrap().len()
+    }
+
     pub(super) fn reply(&self, value: Value) {
-        let pending = self.pending.lock().unwrap();
+        self.sync_pending();
+        let mut pending = self.pending_entries.lock().unwrap();
         let min_id = *pending.keys().min().expect("pending LSP request");
-        pending[&min_id].send(value).unwrap();
+        let (sender, _) = pending.remove(&min_id).expect("pending LSP request");
+        sender.send(value).unwrap();
     }
 }
 

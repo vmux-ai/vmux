@@ -313,7 +313,7 @@ fn full_semantic_requests_require_full_support_in_both_provider_variants() {
                 serde_json::json!({}),
             );
             assert_eq!(request.is_some(), enabled);
-            assert_eq!(probe.pending.lock().unwrap().len(), usize::from(enabled));
+            assert_eq!(probe.pending_len(), usize::from(enabled));
         }
     }
 }
@@ -371,7 +371,7 @@ fn replacing_a_transport_invalidates_pending_and_retained_responses() {
                 )
                 .is_none()
         );
-        assert!(replacement.pending.lock().unwrap().is_empty());
+        assert_eq!(replacement.pending_len(), 0);
         if !completed {
             harness.probes[0].reply(serde_json::json!({ "result": "old" }));
         }

@@ -14,11 +14,9 @@ use vmux_transport::framing::{Frame, FrameStream, FrameStreamOpen};
 use vmux_transport::quic::MessageType;
 use vmux_ui::i18n::translate;
 
-use super::quic::{
-    ConnectedFuture, NextFrameFuture, PairedCredentialsFuture, QuicError, QuicSession, StreamFrame,
-    Subscription,
-};
+use super::quic::{ConnectedFuture, PairedCredentialsFuture, QuicError, QuicSession};
 use super::rpc::{ApiError, CreatedChatParser, QuicRpc, RpcBrokerJsonFn, RpcRequestFn};
+use super::stream::{NextFrameFuture, StreamFrame, Subscription};
 use super::{
     ConnectionHandle, PendingIoTask, StreamCancel, StreamCancelFuture, StreamHandle,
     StreamReadOutcome,

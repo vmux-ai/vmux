@@ -2,10 +2,10 @@ use std::collections::HashMap;
 use std::future::{Future, IntoFuture};
 use std::hash::Hash;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::sync::{Mutex, broadcast, mpsc, oneshot};
+use tokio::runtime::Handle;
+use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::time;
 use vmux_api::browser::AgentOpenBrowser;
 use vmux_api::protocol::{
@@ -17,26 +17,64 @@ pub type AgentCommandResponses = PendingResponses<AgentRequestId, AgentCommandRe
 pub type AgentQueryResponses = PendingResponses<AgentRequestId, ServiceMessage>;
 pub type AgentToolResponses = PendingResponses<AgentRequestId, (String, bool)>;
 
+type ClientTx = mpsc::UnboundedSender<ServiceMessage>;
+type Ack = oneshot::Sender<()>;
 type BrowserClientMap = (RecipientList, HashMap<String, RecipientList>);
+type BrowserLookupReply = oneshot::Sender<Result<ClientTx, String>>;
 
 const NO_AGENT_SUBSCRIBER: &str = "no desktop subscribed to agent commands";
 
 pub struct PendingResponses<K, V> {
-    entries: Arc<Mutex<HashMap<K, oneshot::Sender<V>>>>,
+    register: mpsc::UnboundedSender<(K, oneshot::Sender<V>, oneshot::Sender<()>)>,
+    cancel: mpsc::UnboundedSender<K>,
+    resolve: mpsc::UnboundedSender<(K, V, oneshot::Sender<bool>)>,
 }
 
 impl<K, V> Clone for PendingResponses<K, V> {
     fn clone(&self) -> Self {
         Self {
-            entries: Arc::clone(&self.entries),
+            register: self.register.clone(),
+            cancel: self.cancel.clone(),
+            resolve: self.resolve.clone(),
         }
     }
 }
 
-impl<K, V> Default for PendingResponses<K, V> {
-    fn default() -> Self {
+impl<K, V> From<&Handle> for PendingResponses<K, V>
+where
+    K: Copy + Eq + Hash + Send + 'static,
+    V: Send + 'static,
+{
+    fn from(handle: &Handle) -> Self {
+        let (register, mut register_rx) =
+            mpsc::unbounded_channel::<(K, oneshot::Sender<V>, oneshot::Sender<()>)>();
+        let (cancel, mut cancel_rx) = mpsc::unbounded_channel::<K>();
+        let (resolve, mut resolve_rx) = mpsc::unbounded_channel::<(K, V, oneshot::Sender<bool>)>();
+        handle.spawn(async move {
+            let mut entries = HashMap::<K, oneshot::Sender<V>>::new();
+            loop {
+                tokio::select! {
+                    Some((id, sender, ack)) = register_rx.recv() => {
+                        entries.insert(id, sender);
+                        let _ = ack.send(());
+                    }
+                    Some(id) = cancel_rx.recv() => {
+                        entries.remove(&id);
+                    }
+                    Some((id, response, reply)) = resolve_rx.recv() => {
+                        let delivered = entries
+                            .remove(&id)
+                            .is_some_and(|sender| sender.send(response).is_ok());
+                        let _ = reply.send(delivered);
+                    }
+                    else => break,
+                }
+            }
+        });
         Self {
-            entries: Arc::new(Mutex::new(HashMap::new())),
+            register,
+            cancel,
+            resolve,
         }
     }
 }
@@ -62,15 +100,24 @@ where
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let (sender, receiver) = oneshot::channel();
-            self.pending.entries.lock().await.insert(self.id, sender);
+            let (ack_tx, ack_rx) = oneshot::channel();
+            if self
+                .pending
+                .register
+                .send((self.id, sender, ack_tx))
+                .is_err()
+                || ack_rx.await.is_err()
+            {
+                return Err(self.unavailable.to_string());
+            }
             if !(self.publish)() {
-                self.pending.entries.lock().await.remove(&self.id);
+                let _ = self.pending.cancel.send(self.id);
                 return Err(self.unavailable.to_string());
             }
             match time::timeout(self.timeout, receiver).await {
                 Ok(Ok(response)) => Ok(response),
                 _ => {
-                    self.pending.entries.lock().await.remove(&self.id);
+                    let _ = self.pending.cancel.send(self.id);
                     Err(self.timed_out.to_string())
                 }
             }
@@ -131,10 +178,16 @@ where
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let Some(sender) = self.pending.entries.lock().await.remove(&self.id) else {
+            let (reply_tx, reply_rx) = oneshot::channel();
+            if self
+                .pending
+                .resolve
+                .send((self.id, self.response, reply_tx))
+                .is_err()
+            {
                 return false;
-            };
-            sender.send(self.response).is_ok()
+            }
+            reply_rx.await.unwrap_or(false)
         })
     }
 }
@@ -150,8 +203,94 @@ impl From<&mut RecipientList> for Option<mpsc::UnboundedSender<ServiceMessage>> 
     }
 }
 
-#[derive(Clone, Default)]
-struct BrowserClients(Arc<Mutex<BrowserClientMap>>);
+struct RegisteredRecipient<'a>(&'a mut RecipientList, &'a ClientTx);
+
+impl From<RegisteredRecipient<'_>> for () {
+    fn from(RegisteredRecipient(list, outbound): RegisteredRecipient<'_>) -> Self {
+        list.0
+            .retain(|client| client.upgrade().is_some_and(|c| !c.is_closed()));
+        if !list
+            .0
+            .iter()
+            .any(|c| c.upgrade().is_some_and(|c| c.same_channel(outbound)))
+        {
+            list.0.push(outbound.downgrade());
+        }
+    }
+}
+
+#[derive(Clone)]
+struct BrowserClients {
+    lookup: mpsc::UnboundedSender<(Option<String>, BrowserLookupReply)>,
+    subscribe: mpsc::UnboundedSender<(ClientTx, Ack)>,
+    attach: mpsc::UnboundedSender<(String, ClientTx, Ack)>,
+    detach: mpsc::UnboundedSender<(String, ClientTx, Ack)>,
+}
+
+impl From<&Handle> for BrowserClients {
+    fn from(handle: &Handle) -> Self {
+        let (lookup, mut lookup_rx) =
+            mpsc::unbounded_channel::<(Option<String>, BrowserLookupReply)>();
+        let (subscribe, mut subscribe_rx) = mpsc::unbounded_channel::<(ClientTx, Ack)>();
+        let (attach, mut attach_rx) = mpsc::unbounded_channel::<(String, ClientTx, Ack)>();
+        let (detach, mut detach_rx) = mpsc::unbounded_channel::<(String, ClientTx, Ack)>();
+        handle.spawn(async move {
+            let mut clients = BrowserClientMap::default();
+            loop {
+                tokio::select! {
+                    Some((source, reply)) = lookup_rx.recv() => {
+                        let target = if let Some(source) = source.as_deref() {
+                            clients
+                                .1
+                                .get_mut(source)
+                                .and_then(Option::<ClientTx>::from)
+                                .ok_or_else(|| {
+                                    "browser source conversation is not attached to a desktop"
+                                        .to_string()
+                                })
+                        } else {
+                            Option::<ClientTx>::from(&mut clients.0)
+                                .ok_or_else(|| NO_AGENT_SUBSCRIBER.to_string())
+                        };
+                        let _ = reply.send(target);
+                    }
+                    Some((outbound, ack)) = subscribe_rx.recv() => {
+                        let () = RegisteredRecipient(&mut clients.0, &outbound).into();
+                        clients
+                            .1
+                            .retain(|_, recipients| Option::<ClientTx>::from(recipients).is_some());
+                        let _ = ack.send(());
+                    }
+                    Some((sid, outbound, ack)) = attach_rx.recv() => {
+                        let list = clients.1.entry(sid).or_default();
+                        let () = RegisteredRecipient(list, &outbound).into();
+                        let _ = ack.send(());
+                    }
+                    Some((sid, outbound, ack)) = detach_rx.recv() => {
+                        if let Some(recipients) = clients.1.get_mut(&sid) {
+                            recipients.0.retain(|client| {
+                                client
+                                    .upgrade()
+                                    .is_some_and(|c| !c.is_closed() && !c.same_channel(&outbound))
+                            });
+                        }
+                        clients
+                            .1
+                            .retain(|_, recipients| Option::<ClientTx>::from(recipients).is_some());
+                        let _ = ack.send(());
+                    }
+                    else => break,
+                }
+            }
+        });
+        Self {
+            lookup,
+            subscribe,
+            attach,
+            detach,
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct AgentBroker {
@@ -162,28 +301,14 @@ pub struct AgentBroker {
     browsers: BrowserClients,
 }
 
-impl
-    From<(
-        broadcast::Sender<ServiceMessage>,
-        AgentCommandResponses,
-        AgentQueryResponses,
-        AgentToolResponses,
-    )> for AgentBroker
-{
-    fn from(
-        (outbound, commands, queries, tools): (
-            broadcast::Sender<ServiceMessage>,
-            AgentCommandResponses,
-            AgentQueryResponses,
-            AgentToolResponses,
-        ),
-    ) -> Self {
+impl From<(&Handle, broadcast::Sender<ServiceMessage>)> for AgentBroker {
+    fn from((handle, outbound): (&Handle, broadcast::Sender<ServiceMessage>)) -> Self {
         Self {
             outbound,
-            commands,
-            queries,
-            tools,
-            browsers: BrowserClients::default(),
+            commands: AgentCommandResponses::from(handle),
+            queries: AgentQueryResponses::from(handle),
+            tools: AgentToolResponses::from(handle),
+            browsers: BrowserClients::from(handle),
         }
     }
 }
@@ -230,22 +355,15 @@ impl IntoFuture for DispatchCommand {
             if let Some(browser) =
                 AgentPayload::<Option<AgentOpenBrowser>>::try_from(&self.request)?.0
             {
-                let target = {
-                    let mut browsers = self.broker.browsers.0.lock().await;
-                    if let Some(source) = browser.source.as_deref() {
-                        browsers
-                            .1
-                            .get_mut(source)
-                            .and_then(Option::<mpsc::UnboundedSender<ServiceMessage>>::from)
-                            .ok_or_else(|| {
-                                "browser source conversation is not attached to a desktop"
-                                    .to_string()
-                            })?
-                    } else {
-                        Option::<mpsc::UnboundedSender<ServiceMessage>>::from(&mut browsers.0)
-                            .ok_or_else(|| NO_AGENT_SUBSCRIBER.to_string())?
-                    }
-                };
+                let (reply_tx, reply_rx) = oneshot::channel();
+                self.broker
+                    .browsers
+                    .lookup
+                    .send((browser.source, reply_tx))
+                    .map_err(|_| NO_AGENT_SUBSCRIBER.to_string())?;
+                let target = reply_rx
+                    .await
+                    .map_err(|_| NO_AGENT_SUBSCRIBER.to_string())??;
                 return PendingRequest {
                     pending: self.broker.commands,
                     id: self.request_id,
@@ -292,22 +410,16 @@ impl IntoFuture for SubscribeBrowser {
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let mut clients = self.broker.browsers.0.lock().await;
-            clients
-                .0
-                .0
-                .retain(|client| client.upgrade().is_some_and(|c| !c.is_closed()));
-            if !clients
-                .0
-                .0
-                .iter()
-                .any(|c| c.upgrade().is_some_and(|c| c.same_channel(&self.outbound)))
+            let (ack_tx, ack_rx) = oneshot::channel();
+            if self
+                .broker
+                .browsers
+                .subscribe
+                .send((self.outbound, ack_tx))
+                .is_ok()
             {
-                clients.0.0.push(self.outbound.downgrade());
+                let _ = ack_rx.await;
             }
-            clients.1.retain(|_, recipients| {
-                Option::<mpsc::UnboundedSender<ServiceMessage>>::from(recipients).is_some()
-            });
         })
     }
 }
@@ -324,16 +436,15 @@ impl IntoFuture for AttachBrowser {
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let mut clients = self.broker.browsers.0.lock().await;
-            let list = clients.1.entry(self.sid).or_default();
-            list.0
-                .retain(|client| client.upgrade().is_some_and(|c| !c.is_closed()));
-            if !list
-                .0
-                .iter()
-                .any(|c| c.upgrade().is_some_and(|c| c.same_channel(&self.outbound)))
+            let (ack_tx, ack_rx) = oneshot::channel();
+            if self
+                .broker
+                .browsers
+                .attach
+                .send((self.sid, self.outbound, ack_tx))
+                .is_ok()
             {
-                list.0.push(self.outbound.downgrade());
+                let _ = ack_rx.await;
             }
         })
     }
@@ -351,17 +462,16 @@ impl IntoFuture for DetachBrowser {
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let mut browsers = self.broker.browsers.0.lock().await;
-            if let Some(recipients) = browsers.1.get_mut(&self.sid) {
-                recipients.0.retain(|client| {
-                    client
-                        .upgrade()
-                        .is_some_and(|c| !c.is_closed() && !c.same_channel(&self.outbound))
-                });
+            let (ack_tx, ack_rx) = oneshot::channel();
+            if self
+                .broker
+                .browsers
+                .detach
+                .send((self.sid, self.outbound, ack_tx))
+                .is_ok()
+            {
+                let _ = ack_rx.await;
             }
-            browsers.1.retain(|_, recipients| {
-                Option::<mpsc::UnboundedSender<ServiceMessage>>::from(recipients).is_some()
-            });
         })
     }
 }
@@ -436,12 +546,7 @@ mod tests {
     impl AgentBroker {
         fn start() -> Self {
             let (outbound, _) = broadcast::channel(16);
-            Self::from((
-                outbound,
-                Default::default(),
-                Default::default(),
-                Default::default(),
-            ))
+            Self::from((&Handle::current(), outbound))
         }
     }
 

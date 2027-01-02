@@ -2,10 +2,10 @@ use std::collections::HashMap;
 use std::future::{Future, IntoFuture};
 use std::io::ErrorKind;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
 
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
 use crate::platform::{BridgeListener, BridgeStream};
@@ -16,11 +16,75 @@ use super::frame::ConnectionRoute;
 use super::handshake::BridgeHandshake;
 use super::{BridgeIdentity, BridgeInboundQueue, BridgeSession, ExtensionBridgeServer};
 
+#[derive(Clone)]
+pub(super) struct SessionRegistryHandle {
+    pub(super) register: mpsc::UnboundedSender<(String, BridgeSession, oneshot::Sender<()>)>,
+    pub(super) unregister: mpsc::UnboundedSender<(String, u64)>,
+}
+
+pub(super) struct SessionRegistryLoop {
+    pub(super) sessions: watch::Sender<HashMap<String, BridgeSession>>,
+    pub(super) register_rx: mpsc::UnboundedReceiver<(String, BridgeSession, oneshot::Sender<()>)>,
+    pub(super) unregister_rx: mpsc::UnboundedReceiver<(String, u64)>,
+    pub(super) shutdown_rx: watch::Receiver<bool>,
+}
+
+impl IntoFuture for SessionRegistryLoop {
+    type Output = ();
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        let Self {
+            sessions,
+            mut register_rx,
+            mut unregister_rx,
+            mut shutdown_rx,
+        } = self;
+        Box::pin(async move {
+            loop {
+                tokio::select! {
+                    biased;
+                    () = async { let _ = shutdown_rx.wait_for(|&stopped| stopped).await; } => {
+                        sessions.send_modify(|map| {
+                            for session in map.values() {
+                                let _ = session.cancel_tx.send(true);
+                            }
+                            map.clear();
+                        });
+                        break;
+                    }
+                    Some((extension_id, session, ack)) = register_rx.recv() => {
+                        let mut previous = None;
+                        sessions.send_modify(|map| {
+                            previous = map.insert(extension_id, session);
+                        });
+                        if let Some(previous) = previous {
+                            let _ = previous.cancel_tx.send(true);
+                        }
+                        let _ = ack.send(());
+                    }
+                    Some((extension_id, session_id)) = unregister_rx.recv() => {
+                        sessions.send_modify(|map| {
+                            if map
+                                .get(&extension_id)
+                                .is_some_and(|session| session.session_id == session_id)
+                            {
+                                map.remove(&extension_id);
+                            }
+                        });
+                    }
+                    else => break,
+                }
+            }
+        })
+    }
+}
+
 pub(super) struct BridgeAcceptLoop {
     pub(super) listener: BridgeListener,
     pub(super) identities: HashMap<String, BridgeIdentity>,
     pub(super) inbound_tx: BridgeInboundQueue,
-    pub(super) sessions: Arc<Mutex<HashMap<String, BridgeSession>>>,
+    pub(super) sessions: SessionRegistryHandle,
     pub(super) shutdown_rx: watch::Receiver<bool>,
     pub(super) active_connections: Arc<AtomicUsize>,
     pub(super) unauthenticated_connections: Arc<AtomicUsize>,
@@ -31,7 +95,7 @@ struct BridgeConnection {
     identities: HashMap<String, BridgeIdentity>,
     stream: BridgeStream,
     inbound_tx: BridgeInboundQueue,
-    sessions: Arc<Mutex<HashMap<String, BridgeSession>>>,
+    sessions: SessionRegistryHandle,
     shutdown_rx: watch::Receiver<bool>,
     unauthenticated_permit: CounterGuard,
     session_id: u64,
@@ -83,12 +147,14 @@ impl IntoFuture for BridgeConnection {
                 queued_bytes: Arc::clone(&queued_bytes),
                 cancel_tx,
             };
-            let previous = sessions
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .insert(extension_id.clone(), session);
-            if let Some(previous) = previous {
-                let _ = previous.cancel_tx.send(true);
+            let (ack_tx, ack_rx) = oneshot::channel();
+            if sessions
+                .register
+                .send((extension_id.clone(), session, ack_tx))
+                .is_err()
+                || ack_rx.await.is_err()
+            {
+                return Ok(());
             }
 
             let ready = BridgeServerMessage::Ready {
@@ -114,14 +180,7 @@ impl IntoFuture for BridgeConnection {
                 }
                 Err(error) => Err(error),
             };
-            let mut sessions = sessions.lock().unwrap_or_else(|error| error.into_inner());
-            if sessions
-                .get(&extension_id)
-                .is_some_and(|session| session.session_id == session_id)
-            {
-                sessions.remove(&extension_id);
-            }
-            drop(sessions);
+            let _ = sessions.unregister.send((extension_id, session_id));
             result
         })
     }
@@ -166,7 +225,7 @@ impl IntoFuture for BridgeAcceptLoop {
                         };
                         let identities = identities.clone();
                         let inbound_tx = inbound_tx.clone();
-                        let sessions = Arc::clone(&sessions);
+                        let sessions = sessions.clone();
                         let shutdown_rx = shutdown_rx.clone();
                         let session_id = next_session_id.fetch_add(1, Ordering::AcqRel).max(1);
                         tokio::spawn(async move {

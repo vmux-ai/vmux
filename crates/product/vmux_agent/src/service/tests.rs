@@ -91,12 +91,7 @@ impl RemoteFixture {
             receivers,
         );
         let (outbound_tx, _) = broadcast::channel(128);
-        let broker = AgentBroker::from((
-            outbound_tx.clone(),
-            Default::default(),
-            Default::default(),
-            Default::default(),
-        ));
+        let broker = AgentBroker::from((&Handle::current(), outbound_tx.clone()));
         let service = AcpService {
             sessions: sessions.clone(),
             broker,

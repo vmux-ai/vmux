@@ -18,7 +18,9 @@ use crate::semantic::SemanticLegend;
 use crate::server_request::ServerInputSender;
 use crate::store::{PackageStore, ServerPathEnv};
 use crate::uri::FileUri;
-use crate::{DiagnosticsSender, PendingReplies, WireNotificationSent};
+use crate::{
+    DiagnosticsSender, PendingReplies, PendingReplyChannel, PendingReplyEntry, WireNotificationSent,
+};
 
 struct StderrDrain {
     stderr: ChildStderr,
@@ -106,17 +108,7 @@ impl From<ClientCapabilitiesSpec> for lsp_types::ClientCapabilities {
 }
 
 struct ServerProcessGuard {
-    pending: PendingReplies,
     _monitor_cmd: mpsc::SyncSender<()>,
-}
-
-impl Drop for ServerProcessGuard {
-    fn drop(&mut self) {
-        self.pending
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .clear();
-    }
 }
 
 pub struct ServerClient {
@@ -162,12 +154,13 @@ impl TryFrom<(&ServerClient, &Path)> for Capabilities {
             "clientInfo": { "name": "vmux" }
         });
         let id = client.next_id.fetch_add(1, Ordering::Relaxed);
-        let (tx, rx) = mpsc::channel();
-        client
-            .pending
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(id, tx);
+        let (tx, rx) = mpsc::sync_channel(1);
+        let active = Arc::new(AtomicBool::new(true));
+        let _ = client.pending.register.send(PendingReplyEntry {
+            id,
+            sender: tx,
+            active: Arc::clone(&active),
+        });
         if client
             .outgoing
             .try_send(serde_json::json!({
@@ -178,18 +171,12 @@ impl TryFrom<(&ServerClient, &Path)> for Capabilities {
             }))
             .is_err()
         {
-            client
-                .pending
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .remove(&id);
+            active.store(false, Ordering::Release);
+            let _ = client.pending.cancel.send(id);
         }
         let reply = rx.recv_timeout(Duration::from_secs(10)).map_err(|_| {
-            client
-                .pending
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .remove(&id);
+            active.store(false, Ordering::Release);
+            let _ = client.pending.cancel.send(id);
             io::Error::new(io::ErrorKind::TimedOut, "lsp request timed out")
         })?;
         if let Some(error) = reply.get("error").filter(|v| !v.is_null()) {
@@ -208,7 +195,6 @@ struct ProcessMonitor {
     child: Child,
     cmd_rx: mpsc::Receiver<()>,
     exited: Arc<AtomicBool>,
-    pending: PendingReplies,
     wake: Option<Waker>,
 }
 
@@ -221,11 +207,6 @@ impl From<ProcessMonitor> for JoinHandle<()> {
                         let _ = monitor.child.kill();
                         let _ = monitor.child.wait();
                         monitor.exited.store(true, Ordering::Release);
-                        monitor
-                            .pending
-                            .lock()
-                            .unwrap_or_else(|error| error.into_inner())
-                            .clear();
                         break;
                     }
                     Err(mpsc::RecvTimeoutError::Timeout) => {
@@ -236,11 +217,6 @@ impl From<ProcessMonitor> for JoinHandle<()> {
                         }
                         if monitor.child.try_wait().ok().flatten().is_some() {
                             monitor.exited.store(true, Ordering::Release);
-                            monitor
-                                .pending
-                                .lock()
-                                .unwrap_or_else(|error| error.into_inner())
-                                .clear();
                             if let Some(wake) = &monitor.wake {
                                 wake.wake_by_ref();
                             }
@@ -296,7 +272,10 @@ impl
         else {
             return Err(io::Error::other("language server stdio is unavailable"));
         };
-        let pending = PendingReplies::default();
+        let PendingReplyChannel {
+            sender: pending,
+            inbox: pending_inbox,
+        } = PendingReplyChannel::default();
         let (outgoing, out_rx) = mpsc::sync_channel::<serde_json::Value>(1024);
         let exited = Arc::new(AtomicBool::new(false));
         let identity = uuid::Uuid::new_v4();
@@ -315,8 +294,8 @@ impl
                 }
             }
         });
-        let dispatcher = Reader::from((
-            pending.clone(),
+        let mut dispatcher = Reader::from((
+            pending_inbox,
             diagnostics,
             outgoing.clone(),
             inputs,
@@ -328,16 +307,13 @@ impl
             let mut r = BufReader::new(stdout);
             while let Ok(ReadFrame(Some(frame))) = ReadFrame::try_from(&mut r as &mut dyn BufRead) {
                 let () = ServerResponder {
-                    reader: &dispatcher,
+                    reader: &mut dispatcher,
                     message: serde_json::Value::from(frame),
                 }
                 .into();
             }
-            dispatcher
-                .pending
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .clear();
+            dispatcher.entries.clear();
+            dispatcher.pending.register.close_and_clear();
             reader_exited.store(true, Ordering::Release);
             if let Some(wake) = reader_wake {
                 wake.wake();
@@ -352,13 +328,11 @@ impl
             child,
             cmd_rx,
             exited: exited.clone(),
-            pending: pending.clone(),
             wake,
         });
         let mut client = Self {
             identity,
             _process: ServerProcessGuard {
-                pending: pending.clone(),
                 _monitor_cmd: monitor_cmd,
             },
             outgoing,

@@ -1,5 +1,6 @@
 use std::ops::{Add, Deref, Sub};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use bevy_ecs::prelude::Resource;
@@ -11,17 +12,17 @@ pub struct Clock(pub ClockHandle);
 
 #[derive(Clone, Default)]
 pub struct ClockHandle {
-    fake: Option<Arc<Mutex<FakeClock>>>,
+    fake: Option<Arc<FakeClock>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClockAdvanced;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 struct FakeClock {
-    monotonic: Instant,
-    unix_millis: i64,
-    sub_millis_nanos: u32,
+    origin: Instant,
+    origin_unix_millis: i64,
+    elapsed_nanos: AtomicU64,
 }
 
 impl From<i64> for Clock {
@@ -33,11 +34,11 @@ impl From<i64> for Clock {
 impl From<(Instant, i64)> for Clock {
     fn from((monotonic, unix_millis): (Instant, i64)) -> Self {
         Self(ClockHandle {
-            fake: Some(Arc::new(Mutex::new(FakeClock {
-                monotonic,
-                unix_millis,
-                sub_millis_nanos: 0,
-            }))),
+            fake: Some(Arc::new(FakeClock {
+                origin: monotonic,
+                origin_unix_millis: unix_millis,
+                elapsed_nanos: AtomicU64::new(0),
+            })),
         })
     }
 }
@@ -66,10 +67,8 @@ impl From<&ClockHandle> for Instant {
     fn from(handle: &ClockHandle) -> Self {
         match &handle.fake {
             Some(state) => {
-                state
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .monotonic
+                let elapsed = Duration::from_nanos(state.elapsed_nanos.load(Ordering::Acquire));
+                state.origin.checked_add(elapsed).unwrap_or(state.origin)
             }
             None => Instant::now(),
         }
@@ -86,10 +85,8 @@ impl From<&ClockHandle> for i64 {
     fn from(handle: &ClockHandle) -> Self {
         match &handle.fake {
             Some(state) => {
-                state
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .unix_millis
+                let whole_millis = (state.elapsed_nanos.load(Ordering::Acquire) / 1_000_000) as i64;
+                state.origin_unix_millis.saturating_add(whole_millis)
             }
             None => SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -146,14 +143,12 @@ impl From<(&ClockHandle, Duration)> for ClockAdvanced {
             .fake
             .as_ref()
             .expect("Clock::advance requires a fake clock");
-        let mut state = state
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        state.monotonic += duration;
-        let total_nanos = u128::from(state.sub_millis_nanos) + duration.as_nanos();
-        let whole_millis = (total_nanos / 1_000_000).min(i64::MAX as u128) as i64;
-        state.sub_millis_nanos = (total_nanos % 1_000_000) as u32;
-        state.unix_millis = state.unix_millis.saturating_add(whole_millis);
+        let delta = u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX);
+        let _ = state
+            .elapsed_nanos
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+                Some(current.saturating_add(delta))
+            });
         Self
     }
 }

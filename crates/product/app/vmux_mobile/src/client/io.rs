@@ -35,10 +35,10 @@ use queries::IoQueriesPlugin;
 pub(crate) use queries::{
     ReadMediaJob, ReadMediaReceipt, ReadModelsJob, ReadModelsReceipt, ReadTeamJob, ReadTeamReceipt,
 };
-use quic::Subscription;
 pub(crate) use quic::{Endpoint, QuicSession};
 pub(crate) use rpc::ApiError;
 use rpc::QuicRpc;
+use stream::Subscription;
 use transport::IoTransportPlugin;
 pub(crate) use transport::{
     CloseConnectionJob, CloseConnectionReceipt, OpenConnectionJob, OpenConnectionReceipt,
@@ -51,6 +51,7 @@ mod credentials;
 mod queries;
 mod quic;
 mod rpc;
+mod stream;
 mod transport;
 
 pub struct RemoteClientIoPlugin;

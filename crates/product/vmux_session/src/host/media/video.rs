@@ -5,11 +5,12 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Weak, mpsc};
 use std::time::Duration;
 
 use bevy_ecs::prelude::Component;
 use vmux_api::media::MediaPath;
+use vmux_ecs::channel::ChannelSender;
 use vmux_ecs::{AsyncRuntime, AsyncTaskHandle};
 
 use crate::platform::{FileReadAtBytes, RegularReadFile};
@@ -39,12 +40,19 @@ impl Drop for VideoServer {
     }
 }
 
+struct VideoFileQuery {
+    token: String,
+    register: Option<(Weak<RegisteredFile>, mpsc::SyncSender<()>)>,
+    lookup: Option<mpsc::SyncSender<Option<Arc<RegisteredFile>>>>,
+}
+
 #[derive(Clone)]
 pub(crate) struct VideoServerHandle {
     port: u16,
-    files: Arc<Mutex<HashMap<String, Weak<RegisteredFile>>>>,
+    files: ChannelSender<VideoFileQuery>,
     shutdown: Arc<AtomicBool>,
     _task: Arc<AsyncTaskHandle>,
+    _registry: Arc<AsyncTaskHandle>,
 }
 
 #[derive(Clone)]
@@ -62,9 +70,22 @@ impl TryFrom<VideoServerStart> for VideoServerHandle {
     fn try_from(start: VideoServerStart) -> Result<Self, Self::Error> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let port = listener.local_addr()?.port();
-        let files = Arc::new(Mutex::new(HashMap::<String, Weak<RegisteredFile>>::new()));
+        let (files, files_rx) = ChannelSender::<VideoFileQuery>::unbounded();
         let shutdown = Arc::new(AtomicBool::new(false));
-        let worker_files = Arc::clone(&files);
+        let registry_join = start.0.handle.spawn(async move {
+            let mut entries = HashMap::<String, Weak<RegisteredFile>>::new();
+            while let Some(query) = files_rx.recv().await {
+                if let Some((file, ack)) = query.register {
+                    entries.retain(|_, existing| existing.strong_count() != 0);
+                    entries.insert(query.token, file);
+                    let _ = ack.send(());
+                } else if let Some(reply) = query.lookup {
+                    let found = entries.get(&query.token).and_then(Weak::upgrade);
+                    let _ = reply.send(found);
+                }
+            }
+        });
+        let worker_files = files.clone();
         let worker_shutdown = Arc::clone(&shutdown);
         let worker_runtime = start.0.clone();
         let join = start.0.handle.spawn_blocking(move || {
@@ -72,7 +93,7 @@ impl TryFrom<VideoServerStart> for VideoServerHandle {
                 if worker_shutdown.load(Ordering::Acquire) {
                     break;
                 }
-                let files = Arc::clone(&worker_files);
+                let files = worker_files.clone();
                 worker_runtime.spawn_blocking(move || {
                     let mut stream = stream;
                     let _ = (|| -> io::Result<()> {
@@ -91,11 +112,21 @@ impl TryFrom<VideoServerStart> for VideoServerHandle {
                                 "HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                             );
                         }
+                        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+                        let token = request
+                            .target
+                            .strip_prefix('/')
+                            .unwrap_or_default()
+                            .to_string();
                         let source = files
-                            .lock()
-                            .unwrap_or_else(|error| error.into_inner())
-                            .get(request.target.strip_prefix('/').unwrap_or_default())
-                            .and_then(Weak::upgrade);
+                            .send(VideoFileQuery {
+                                token,
+                                register: None,
+                                lookup: Some(reply_tx),
+                            })
+                            .ok()
+                            .and_then(|()| reply_rx.recv().ok())
+                            .flatten();
                         let Some(source) = source else {
                             return write!(
                                 &mut stream,
@@ -109,11 +140,13 @@ impl TryFrom<VideoServerStart> for VideoServerHandle {
             drop(worker_runtime);
         });
         let task = AsyncTaskHandle::from(join);
+        let registry = AsyncTaskHandle::from(registry_join);
         Ok(Self {
             port,
             files,
             shutdown,
             _task: Arc::new(task),
+            _registry: Arc::new(registry),
         })
     }
 }
@@ -149,12 +182,18 @@ impl TryFrom<(&VideoServerHandle, &Path)> for Source {
 
     fn try_from((handle, path): (&VideoServerHandle, &Path)) -> io::Result<Self> {
         let source = Self::try_from((handle.port, path))?;
-        let mut files = handle
+        let (ack_tx, ack_rx) = mpsc::sync_channel(1);
+        handle
             .files
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        files.retain(|_, file| file.strong_count() != 0);
-        files.insert(source.0.token.clone(), Arc::downgrade(&source.0));
+            .send(VideoFileQuery {
+                token: source.0.token.clone(),
+                register: Some((Arc::downgrade(&source.0), ack_tx)),
+                lookup: None,
+            })
+            .map_err(|_| io::Error::other("video server stopped"))?;
+        ack_rx
+            .recv()
+            .map_err(|_| io::Error::other("video server stopped"))?;
         Ok(source)
     }
 }

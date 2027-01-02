@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc;
 
 use bevy_ecs::prelude::*;
 use vmux_contract::session::history::Received as HistoryReceived;
@@ -9,7 +9,7 @@ use vmux_contract::session::provider::{
     Source as CatalogSource,
 };
 use vmux_contract::session::{AgentFamily, AgentId, ProviderSession, ProviderSessionKey};
-use vmux_ecs::channel::AsyncChannel;
+use vmux_ecs::channel::{AsyncChannel, ChannelSender};
 use vmux_job::WorkerTask;
 
 use super::conversation;
@@ -96,8 +96,14 @@ pub(super) struct ConversationReadReady {
     pub(super) complete: bool,
 }
 
-#[derive(Component, Clone, Default)]
-pub(super) struct NativeReaders(pub(super) Arc<Mutex<Option<conversation::ProcessReader>>>);
+pub(super) struct VibeReadRequest {
+    pub(super) root: PathBuf,
+    pub(super) sid: String,
+    pub(super) reply: mpsc::SyncSender<Result<serde_json::Value, String>>,
+}
+
+#[derive(Component, Clone)]
+pub(super) struct NativeReaders(pub(super) ChannelSender<VibeReadRequest>);
 
 #[derive(Component)]
 pub(super) struct ConversationWatchPaths(pub(super) Vec<PathBuf>);

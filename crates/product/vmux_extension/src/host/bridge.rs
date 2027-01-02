@@ -1,14 +1,14 @@
 use std::collections::{HashMap, HashSet};
 use std::future::IntoFuture;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
 #[cfg(test)]
 use std::task::Waker;
 use std::time::Duration;
 
 use bevy_app::prelude::{App, Plugin, Startup};
 use bevy_ecs::prelude::{Commands, Component, Entity, Name, Res, Single};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use vmux_ecs::AsyncRuntime;
 use vmux_ecs::channel::{AsyncChannel, ChannelSender};
@@ -19,7 +19,7 @@ use crate::protocol::{
     BRIDGE_MAX_FRAME_SIZE, BridgeClientMessage, BridgeServerMessage, ExtensionContextKind,
 };
 
-use connection::BridgeAcceptLoop;
+use connection::{BridgeAcceptLoop, SessionRegistryHandle, SessionRegistryLoop};
 
 mod auth;
 mod connection;
@@ -120,13 +120,13 @@ struct QueuedServerMessage {
     bytes: usize,
 }
 
-#[derive(Default)]
-pub(super) struct BridgeSessions(Arc<Mutex<HashMap<String, BridgeSession>>>);
+pub(super) struct BridgeSessions {
+    current: watch::Receiver<HashMap<String, BridgeSession>>,
+}
 
 impl Drop for BridgeSessions {
     fn drop(&mut self) {
-        let sessions = self.0.lock().unwrap_or_else(|error| error.into_inner());
-        for session in sessions.values() {
+        for session in self.current.borrow().values() {
             let _ = session.cancel_tx.send(true);
         }
     }
@@ -142,11 +142,7 @@ impl TryFrom<BridgeSend<'_>> for () {
     type Error = String;
 
     fn try_from(request: BridgeSend<'_>) -> Result<Self, Self::Error> {
-        let sessions = request
-            .sessions
-            .0
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let sessions = request.sessions.current.borrow();
         let sender = sessions
             .get(request.extension_id)
             .ok_or_else(|| format!("extension {} is not connected", request.extension_id))?;
@@ -165,11 +161,7 @@ impl TryFrom<SessionSend<'_>> for () {
     type Error = String;
 
     fn try_from(request: SessionSend<'_>) -> Result<Self, Self::Error> {
-        let sessions = request
-            .sessions
-            .0
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let sessions = request.sessions.current.borrow();
         let session = sessions
             .get(request.extension_id)
             .filter(|session| session.session_id == request.session_id)
@@ -189,9 +181,8 @@ impl From<(&BridgeSessions, &str, u64)> for SessionIsCurrent {
     fn from((sessions, extension_id, session_id): (&BridgeSessions, &str, u64)) -> Self {
         Self(
             sessions
-                .0
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
+                .current
+                .borrow()
                 .get(extension_id)
                 .is_some_and(|session| session.session_id == session_id),
         )
@@ -346,13 +337,31 @@ impl TryFrom<(&str, Vec<BridgeRegistration>, Option<AsyncRuntime>)> for Extensio
             ChannelSender::bounded(ExtensionBridgeServer::MAX_INBOUND_MESSAGES);
         let inbound_tx = BridgeInboundQueue::from(inbound_tx);
         let inbound_queue = inbound_tx.clone();
-        let sessions = BridgeSessions::default();
+        let (sessions_tx, sessions_rx) = watch::channel(HashMap::new());
+        let (register_tx, register_rx) =
+            mpsc::unbounded_channel::<(String, BridgeSession, oneshot::Sender<()>)>();
+        let (unregister_tx, unregister_rx) = mpsc::unbounded_channel::<(String, u64)>();
+        let sessions = BridgeSessions {
+            current: sessions_rx,
+        };
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let active_connections = Arc::new(AtomicUsize::new(0));
         let unauthenticated_connections = Arc::new(AtomicUsize::new(0));
         let next_session_id = Arc::new(AtomicU64::new(1));
         let task_identities = identities.clone();
-        let task_sessions = Arc::clone(&sessions.0);
+        runtime.handle.spawn(
+            SessionRegistryLoop {
+                sessions: sessions_tx,
+                register_rx,
+                unregister_rx,
+                shutdown_rx: shutdown_rx.clone(),
+            }
+            .into_future(),
+        );
+        let task_sessions = SessionRegistryHandle {
+            register: register_tx,
+            unregister: unregister_tx,
+        };
         let accept_task = runtime.handle.spawn(
             BridgeAcceptLoop {
                 listener,

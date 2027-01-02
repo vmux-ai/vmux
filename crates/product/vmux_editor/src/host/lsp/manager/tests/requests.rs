@@ -78,7 +78,7 @@ fn deferred_folds_refuse_edits_reopen_and_server_replacement_after_response_deli
             4 => {
                 fixture.app.world_mut().entity_mut(fixture.server).insert(
                     ProbeTransport::transport(
-                        fixture.replies.clone(),
+                        fixture.replies_tx.clone(),
                         lsp_types::ServerCapabilities::default(),
                     )
                     .0,
@@ -163,7 +163,7 @@ fn queued_completion_guards_recheck_buffer_and_transport_before_delivery() {
             }
             2 => {
                 fixture.app.world_mut().entity_mut(fixture.server).insert(
-                    ProbeTransport::transport(fixture.replies.clone(), Default::default()).0,
+                    ProbeTransport::transport(fixture.replies_tx.clone(), Default::default()).0,
                 );
             }
             _ => {}
