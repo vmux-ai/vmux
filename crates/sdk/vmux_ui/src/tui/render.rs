@@ -16,6 +16,7 @@ use crate::tui::elements::NodeKind;
 use crate::tui::grid::{Cell, CellGrid, CellRect, TextCells, TuiHitMap};
 use crate::tui::style::{TextWrap, TuiStyleLayout};
 use crate::tui::surface::{TuiDomStore, TuiPage, TuiSurfacePlugin};
+use crate::tui::terminal::TerminalDriver;
 use crate::tui::terminal_plugin::{TuiAnimationActive, TuiSession};
 
 mod effects;
@@ -73,10 +74,7 @@ impl Plugin for VirtualDomGridPlugin {
                     .chain()
                     .in_set(TuiRenderSet::Reconcile),
             )
-            .add_systems(
-                PostUpdate,
-                effects::apply.in_set(TuiRenderSet::ApplyEffects),
-            )
+            .add_systems(PostUpdate, apply.in_set(TuiRenderSet::ApplyEffects))
             .add_systems(PostUpdate, draw.in_set(TuiRenderSet::Paint));
     }
 }
@@ -405,6 +403,22 @@ fn reconcile(
     if let Ok(mut animation) = animations.single_mut() {
         animation.0 = has_animation;
     }
+}
+
+fn apply(
+    pages: Query<Entity, With<TuiPage>>,
+    mut store: NonSendMut<TuiDomStore>,
+    index: Res<TuiNodeIndex>,
+    computed: Query<&ComputedNode>,
+    driver: Option<NonSend<TerminalDriver>>,
+) {
+    let _ = effects::AppliedTuiEffects::from((
+        &pages,
+        &mut *store,
+        &*index,
+        &computed,
+        driver.as_deref(),
+    ));
 }
 
 fn draw(
