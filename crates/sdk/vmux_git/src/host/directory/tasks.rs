@@ -2,7 +2,6 @@ use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::UiEvent;
 
 use crate::event::RepositoryRequest;
 
@@ -223,10 +222,7 @@ fn poll_loads(
             continue;
         };
         let repo_root = repo_root.to_string_lossy().into_owned();
-        commands.trigger(UiEvent {
-            page: entity,
-            payload: RepositoryRequest::from(repo_root),
-        });
+        commands.trigger(RepositoryRequest::from((entity, repo_root)));
     }
 }
 

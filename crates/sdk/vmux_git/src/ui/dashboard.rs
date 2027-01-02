@@ -3,11 +3,11 @@
 use dioxus::prelude::*;
 use vmux_api::editor::TreeWidth;
 use vmux_ui::components::manager::WorkspaceLayout;
-use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::scroll::{SectionNavigated, SectionNavigation, SectionSynced};
 
 use super::branches::BranchesCard;
+use super::callbacks::Callbacks;
 use super::changes::ChangesCard;
 use super::diff::{BranchDiffCard, CommitDiffCard, DiffCard, StashDiffCard};
 use super::empty::{RepositoryEmpty, RepositoryEmptyView};
@@ -307,6 +307,7 @@ struct DiffState {
 
 #[component]
 fn GitDiffPane(navigation: SectionNavigation, viewed_count: Signal<usize>) -> Element {
+    let callbacks = try_use_context::<Callbacks>().unwrap_or_default();
     let state = use_context::<PageState>();
     let snapshot = state.snapshot;
     let controller = state.controller;
@@ -390,7 +391,7 @@ fn GitDiffPane(navigation: SectionNavigation, viewed_count: Signal<usize>) -> El
         if !SectionSynced::from((navigation, fragment.as_str(), path)).0 {
             return;
         }
-        let _ = send(&crate::event::BranchFileSelectRequest { path_bytes });
+        callbacks.on_branch_file_select.call(path_bytes);
     });
     let selected_state = selected();
     let Some(repository) = selected_state.repository else {

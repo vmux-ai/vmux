@@ -1,3 +1,4 @@
+use bevy_ecs::prelude::Entity;
 use rkyv::rancor;
 use vmux_api::ProjectRow;
 use vmux_api::git::GitDiffAppend;
@@ -26,11 +27,12 @@ fn repository_selection_replaces_stale_content_immediately() {
         error: String::new(),
     });
     let request = crate::event::RepositoryRequest {
+        page: Entity::PLACEHOLDER,
         path: "/tmp/next".into(),
         label: "next".into(),
         branch: "feature".into(),
+        commit: String::new(),
         request_id: 7,
-        ..Default::default()
     };
 
     let nonce = state.snapshot.nonce.wrapping_add(1).max(1);

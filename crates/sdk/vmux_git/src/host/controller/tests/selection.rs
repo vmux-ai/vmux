@@ -2,7 +2,6 @@ use std::path::Path;
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
-use vmux_ecs::UiEvent;
 
 use crate::event::{
     BranchSelectRequest, PanelSelectRequest, RepositoryRequest, RepositorySnapshot,
@@ -65,7 +64,7 @@ struct CommitSelectionFixture {
 impl CommitSelectionFixture {
     fn new(panel: Panel, selected: Option<&str>) -> Self {
         let path = "/tmp/commit-selection";
-        let request = RepositoryRequest::from(path);
+        let request = RepositoryRequest::from((Entity::PLACEHOLDER, path));
         let mut app = App::new();
         app.add_plugins((vmux_ecs::UiIpcPlugin, ControllerPlugin));
         let page = app
@@ -135,9 +134,9 @@ impl CommitSelectionFixture {
     }
 
     fn select_panel(&mut self, panel: Panel) {
-        self.app.world_mut().trigger(UiEvent {
+        self.app.world_mut().trigger(PanelSelectRequest {
             page: self.page,
-            payload: PanelSelectRequest { panel },
+            panel,
         });
         self.app.update();
     }
@@ -236,7 +235,7 @@ fn automatic_commit_lookup_requires_a_complete_object_id() {
 
 #[test]
 fn repository_operations_are_disabled_during_revalidation() {
-    let request = RepositoryRequest::from("/tmp/repository");
+    let request = RepositoryRequest::from((Entity::PLACEHOLDER, "/tmp/repository"));
     let mut app = App::new();
     app.add_plugins(ReconcilePlugin);
     let page = app
@@ -285,12 +284,11 @@ fn browsing_branch_collections_preserves_the_selected_reference() {
         })
         .id();
 
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: crate::event::BranchCollectionSelectRequest {
+    app.world_mut()
+        .trigger(crate::event::BranchCollectionSelectRequest {
+            page,
             collection: BranchCollection::Tags,
-        },
-    });
+        });
     app.update();
 
     let controller = app.world().get::<PageControllerState>(page).unwrap();
@@ -350,11 +348,9 @@ fn selecting_a_local_branch_only_changes_the_viewed_reference() {
         ))
         .id();
 
-    app.world_mut().trigger(UiEvent {
+    app.world_mut().trigger(BranchSelectRequest {
         page,
-        payload: BranchSelectRequest {
-            reference: "feature".to_string(),
-        },
+        reference: "feature".to_string(),
     });
     app.update();
 

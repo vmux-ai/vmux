@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{UiEvent, UiStateWrite};
+use vmux_ecs::UiStateWrite;
 
 use crate::CommandInvocation;
 use crate::event::{FetchRequest, PullRequest, PushRequest, RepositoryRequest};
@@ -147,24 +147,12 @@ fn apply_repository(
         };
         let path = repository.repo_root.clone();
         match id {
-            "git_fetch" => commands.trigger(UiEvent {
-                page,
-                payload: FetchRequest { path },
-            }),
-            "git_pull" => commands.trigger(UiEvent {
-                page,
-                payload: PullRequest { path },
-            }),
+            "git_fetch" => commands.trigger(FetchRequest { page, path }),
+            "git_pull" => commands.trigger(PullRequest { page, path }),
             "git_push" if controller.is_some_and(|ctrl| ctrl.operations.push) => {
-                commands.trigger(UiEvent {
-                    page,
-                    payload: PushRequest { path },
-                });
+                commands.trigger(PushRequest { page, path });
             }
-            "git_refresh" => commands.trigger(UiEvent {
-                page,
-                payload: RepositoryRequest::from(path),
-            }),
+            "git_refresh" => commands.trigger(RepositoryRequest::from((page, path))),
             _ => {}
         }
     }

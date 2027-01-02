@@ -3,16 +3,11 @@ use std::path::PathBuf;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use url::Url;
-use vmux_ecs::{
-    CheckUpdatesRequest, JobWake, PageMetadata, PageOpenRequest, PageOpenTarget, UiEvent, UiPlugin,
-};
+use vmux_ecs::{CheckUpdatesRequest, JobWake, PageMetadata, PageOpenRequest, PageOpenTarget};
 
 use crate::core::command::{CommandOutput, CommandText};
 use crate::core::repository::GitError;
-use crate::event::{
-    BranchDraftRequest, BranchPromptCloseRequest, BranchPromptOpenRequest, BranchSubmitRequest,
-    CommitDraftRequest, CommitSubmitRequest, ConfigEditRequest, UpdateCheckRequest,
-};
+use crate::event::{ConfigEditRequest, UpdateCheckRequest};
 use crate::{NormalizedLegacyRoute, RouteCodec};
 
 use super::GitPlugin;
@@ -45,16 +40,6 @@ impl Plugin for GitReviewPlugin {
             .add_systems(Update, poll_config_edits)
             .add_plugins((
                 GitPlugin,
-                UiPlugin::events::<(
-                    ConfigEditRequest,
-                    UpdateCheckRequest,
-                    BranchPromptOpenRequest,
-                    BranchPromptCloseRequest,
-                    BranchDraftRequest,
-                    BranchSubmitRequest,
-                    CommitDraftRequest,
-                    CommitSubmitRequest,
-                )>(),
                 RepositoryPickerPlugin,
                 StatusPlugin,
                 StatePlugin,
@@ -85,7 +70,7 @@ fn normalize_route(
 }
 
 fn config_edit_request(
-    trigger: On<UiEvent<ConfigEditRequest>>,
+    trigger: On<ConfigEditRequest>,
     child_of: Query<&ChildOf>,
     runtime: Res<Runtime>,
     wake: Option<Res<JobWake>>,
@@ -97,7 +82,7 @@ fn config_edit_request(
         .and_then(|stack| child_of.get(stack.parent()).ok())
         .map(|pane| PageOpenTarget::NewStackInPane(pane.parent()))
         .unwrap_or(PageOpenTarget::ActiveStack);
-    let repo_root = PathBuf::from(trigger.event().payload.repo_root.clone());
+    let repo_root = PathBuf::from(trigger.event().repo_root.clone());
     let wake = wake.as_deref().map(|wake| wake.0.clone());
     let Ok(task) = GitTask::try_from((&runtime.interactive, wake, move || {
         let (stdout, stderr, ok) = CommandText::from(CommandOutput::try_from((
@@ -156,7 +141,7 @@ fn poll_config_edits(
 }
 
 fn update_check_request(
-    _trigger: On<UiEvent<UpdateCheckRequest>>,
+    _trigger: On<UpdateCheckRequest>,
     mut requests: MessageWriter<CheckUpdatesRequest>,
 ) {
     requests.write(CheckUpdatesRequest::default());
@@ -222,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn headless_git_host_loads_and_stages_via_ui_ipc_and_job_wake() {
+    fn headless_git_host_loads_and_stages_via_ecs_events_and_job_wake() {
         let repo = test_repo::init();
         let file = test_repo::write(repo.path(), "tracked.txt", "before\n");
         test_repo::run(repo.path(), &["add", "tracked.txt"]);
@@ -255,12 +240,7 @@ mod tests {
         let mut surface = UiSurface::new(
             crate::DEFAULT_ROUTE_PREFIX,
             "Git",
-            &[
-                PageReady::PERMISSION,
-                RepositoryUiState::PERMISSION,
-                RepositoryRequest::PERMISSION,
-                StageRequest::PERMISSION,
-            ],
+            &[PageReady::PERMISSION, RepositoryUiState::PERMISSION],
         )
         .owning_subtree();
         surface.metadata.url = page_url.clone();
@@ -272,12 +252,11 @@ mod tests {
             (1, 1, 1),
             &PageReady {},
         ));
-        app.world_mut().write_message(UiReceiveRaw::from_event(
+        app.update();
+        app.world_mut().trigger(RepositoryRequest::from((
             page,
-            &page_url,
-            (1, 1, 1),
-            &RepositoryRequest::from(repo.path().to_string_lossy().into_owned()),
-        ));
+            repo.path().to_string_lossy().into_owned(),
+        )));
 
         let deadline = Instant::now() + Duration::from_secs(5);
         let (repo_root, path_bytes) = loop {
@@ -299,37 +278,12 @@ mod tests {
         };
         assert!(wakes.load(Ordering::SeqCst) > 0);
 
-        let stage_request = StageRequest {
+        app.world_mut().trigger(StageRequest {
+            page,
             repo_root,
             path: file.to_string_lossy().into_owned(),
             path_bytes,
-        };
-        app.world_mut().write_message(UiReceiveRaw::from_event(
-            page,
-            "denied://",
-            (1, 1, 1),
-            &stage_request,
-        ));
-        for _ in 0..5 {
-            app.update();
-            thread::sleep(Duration::from_millis(5));
-        }
-        let still_unstaged = app
-            .world()
-            .resource::<RecordedGitState>()
-            .current
-            .as_ref()
-            .and_then(|state| state.snapshot.repository.as_ref())
-            .and_then(|repo| repo.files.iter().find(|entry| entry.path == "tracked.txt"))
-            .is_some_and(|entry| entry.unstaged && !entry.staged);
-        assert!(still_unstaged);
-
-        app.world_mut().write_message(UiReceiveRaw::from_event(
-            page,
-            &page_url,
-            (1, 1, 1),
-            &stage_request,
-        ));
+        });
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             app.update();

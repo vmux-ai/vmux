@@ -264,6 +264,7 @@ mod tests {
                 continue;
             };
             let reveal = DiffRevealRequest {
+                page: request.entity,
                 generation: 1,
                 revision: 1,
                 start: request.start,

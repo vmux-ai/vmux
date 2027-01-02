@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
-use vmux_ecs::{UiEvent, UiPlugin};
 use vmux_path::PathIdentity;
 
 use crate::event::{
@@ -37,8 +36,7 @@ pub(super) struct ProjectionPlugin;
 
 impl Plugin for ProjectionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiPlugin::events::<RepositoryRequest>())
-            .add_observer(page_ready)
+        app.add_observer(page_ready)
             .add_observer(repository_request)
             .add_systems(
                 Update,
@@ -342,15 +340,15 @@ impl
 }
 
 fn repository_request(
-    trigger: On<UiEvent<RepositoryRequest>>,
+    trigger: On<RepositoryRequest>,
     mut pages: Query<RepositoryRequestPage>,
     aliases: Query<&RepositoryAlias>,
     reads: Query<(&RepositoryRead, &RepositoryOutput)>,
     watch: Option<NonSendMut<GitWatch>>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().page;
-    let request = &trigger.event().payload;
+    let request = trigger.event();
+    let webview = request.page;
     let Ok(mut page) = pages.get_mut(webview) else {
         return;
     };

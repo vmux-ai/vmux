@@ -12,13 +12,14 @@ use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
 
-use crate::event::{FileGitState, PushRequest};
+use crate::event::FileGitState;
 
 #[component]
 pub fn GitFooter(
     git_state: ReadSignal<FileGitState>,
     leading: Element,
     always_visible: bool,
+    #[props(default)] on_push: Option<EventHandler<String>>,
     children: Element,
 ) -> Element {
     let state = git_state();
@@ -69,7 +70,9 @@ pub fn GitFooter(
                     variant: ButtonVariant::Ghost,
                     class: "h-auto shrink-0 gap-1 px-2 py-0.5 text-xs hover:bg-foreground/10",
                     onclick: move |_| {
-                        let _ = send(&PushRequest { path: git_state().path });
+                        if let Some(handler) = on_push {
+                            handler.call(git_state().path);
+                        }
                     },
                     LineIconView { icon: LineIcon::Upload, class: "h-3 w-3" }
                     {translate("git-push")}

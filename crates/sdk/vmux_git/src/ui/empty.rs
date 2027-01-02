@@ -11,8 +11,8 @@ use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{BuiltinIconView, LineIcon, LineIconView};
 
-use super::state::{PageState, RepositoryRequested};
-use crate::event::{RepositoryPickerRequest, RepositoryRequest};
+use super::callbacks::Callbacks;
+use super::state::{NextRepositoryRequestId, PageState};
 use crate::state::{PageControllerState, PageSnapshot, Panel};
 
 #[derive(Clone, PartialEq)]
@@ -107,13 +107,15 @@ pub(super) fn RepositoryEmptyView(state: RepositoryEmpty) -> Element {
 
 #[cfg(test)]
 mod repository_empty_tests {
+    use bevy_ecs::prelude::Entity;
+
     use super::*;
 
     #[test]
     fn empty_branch_waits_for_the_requested_comparison_to_finish() {
         let mut snapshot = PageSnapshot {
             repository: Some(crate::event::RepositorySnapshot::from(
-                &RepositoryRequest::from("/repo"),
+                &crate::event::RepositoryRequest::from((Entity::PLACEHOLDER, "/repo")),
             )),
             ..Default::default()
         };
@@ -139,6 +141,7 @@ mod repository_empty_tests {
 
 #[component]
 pub(super) fn EmptyRepository() -> Element {
+    let callbacks = try_use_context::<Callbacks>().unwrap_or_default();
     let page = use_context::<PageState>();
     let snapshot = page.snapshot;
     let projects = page.projects;
@@ -191,13 +194,14 @@ pub(super) fn EmptyRepository() -> Element {
                             empty_label: Some(translate("agent-project-none")),
                             on_pick: move |project: vmux_api::ProjectRow| {
                                 open.set(false);
-                                let request = RepositoryRequest {
-                                    path: project.path.clone(),
-                                    label: project.label,
-                                    branch: project.branch,
-                                    ..Default::default()
-                                };
-                                let _ = RepositoryRequested::from((page, request));
+                                let request_id = NextRepositoryRequestId::from(page).0;
+                                callbacks.on_open_repository.call((
+                                    project.path.clone(),
+                                    project.label,
+                                    project.branch,
+                                    String::new(),
+                                    request_id,
+                                ));
                                 let _ = send(&ProjectActivateRequest {
                                     path: project.path,
                                     branch: String::new(),
@@ -207,7 +211,7 @@ pub(super) fn EmptyRepository() -> Element {
                             },
                             on_add: move |_| {
                                 open.set(false);
-                                let _ = send(&RepositoryPickerRequest { path: workspace.clone() });
+                                callbacks.on_repository_picker.call(workspace.clone());
                             },
                         }
                     }

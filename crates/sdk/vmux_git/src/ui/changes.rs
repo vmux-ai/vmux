@@ -6,13 +6,13 @@ use vmux_ui::components::empty_state::EmptyState;
 use vmux_ui::components::textarea::{Textarea, TextareaVariant};
 use vmux_ui::components::virtual_list::{VirtualList, VirtualListRow};
 use vmux_ui::file_icon::TypeIcon;
-use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
 
-use crate::event::*;
+use crate::event::{FileEntry, FileStatus, RepositorySnapshot};
 use crate::state::{OperationEligibility, Panel};
 
+use super::callbacks::Callbacks;
 use super::model::{AbsoluteEntryPath, FileEntryPath, FileStatusBadge};
 use super::operation::HeaderOperationButton;
 
@@ -208,6 +208,7 @@ fn FileOperationsBar(
     has_unstaged: bool,
     operations: OperationEligibility,
 ) -> Element {
+    let callbacks = try_use_context::<Callbacks>().unwrap_or_default();
     rsx! {
         div { class: "flex shrink-0 items-center gap-0.5",
             if has_unstaged {
@@ -220,7 +221,7 @@ fn FileOperationsBar(
                     onpress: {
                         let repo_root = repo_root.clone();
                         move |_| {
-                            let _ = send(&StageAllRequest { path: repo_root.clone() });
+                            callbacks.on_stage_all.call(repo_root.clone());
                         }
                     },
                 }
@@ -233,7 +234,7 @@ fn FileOperationsBar(
                 danger: false,
                 onpress: {
                     let repo_root = repo_root.clone();
-                    move |_| Operation::StashPush.send(repo_root.clone())
+                    move |_| callbacks.on_stash_push.call(repo_root.clone())
                 },
             }
             HeaderOperationButton {
@@ -244,7 +245,7 @@ fn FileOperationsBar(
                 danger: false,
                 onpress: {
                     let repo_root = repo_root.clone();
-                    move |_| Operation::Amend.send(repo_root.clone())
+                    move |_| callbacks.on_amend.call(repo_root.clone())
                 },
             }
         }
@@ -260,6 +261,7 @@ fn FileRow(
     selected_path_bytes: Vec<u8>,
     confirm_discard: Vec<u8>,
 ) -> Element {
+    let callbacks = try_use_context::<Callbacks>().unwrap_or_default();
     let absolute = AbsoluteEntryPath::from((repo_root.as_str(), entry.path.as_str())).0;
     let selected = selected_path_bytes == entry.path_bytes;
     let file_path_bytes = entry.path_bytes.clone();
@@ -286,9 +288,7 @@ fn FileRow(
             onclick: {
                 let file_path_bytes = file_path_bytes.clone();
                 move |_| {
-                    let _ = send(&FileSelectRequest {
-                        path_bytes: file_path_bytes.clone(),
-                    });
+                    callbacks.on_file_select.call(file_path_bytes.clone());
                 }
             },
             span { class: "w-4 shrink-0 text-center font-mono text-xs font-semibold {status_class}", title: "{status_label}", "{status_code}" }
@@ -311,11 +311,11 @@ fn FileRow(
                         let repo_root = repo_root.clone();
                         move |event: Event<MouseData>| {
                             event.stop_propagation();
-                            let _ = send(&PanelSelectRequest { panel: Panel::Files });
+                            callbacks.on_panel_select.call(Panel::Files);
                             if staged_view {
-                                let _ = send(&UnstageRequest { repo_root: repo_root.clone(), path: absolute.clone(), path_bytes: path_bytes.clone() });
+                                callbacks.on_unstage.call((repo_root.clone(), absolute.clone(), path_bytes.clone()));
                             } else {
-                                let _ = send(&StageRequest { repo_root: repo_root.clone(), path: absolute.clone(), path_bytes: path_bytes.clone() });
+                                callbacks.on_stage.call((repo_root.clone(), absolute.clone(), path_bytes.clone()));
                             }
                         }
                     },
@@ -335,9 +335,7 @@ fn FileRow(
                             let path_bytes = file_path_bytes.clone();
                             move |event: Event<MouseData>| {
                                 event.stop_propagation();
-                                let _ = send(&DiscardFileRequest {
-                                    path_bytes: path_bytes.clone(),
-                                });
+                                callbacks.on_discard_file.call(path_bytes.clone());
                             }
                         },
                         LineIconView { icon: if confirming { LineIcon::AlertCircle } else { LineIcon::RotateCcw }, class: "h-3.5 w-3.5" }
@@ -355,6 +353,7 @@ fn CommitPanel(
     commit_pending: String,
     can_commit: bool,
 ) -> Element {
+    let callbacks = try_use_context::<Callbacks>().unwrap_or_default();
     let can_commit = can_commit && !commit_message.trim().is_empty() && commit_pending.is_empty();
 
     rsx! {
@@ -365,9 +364,7 @@ fn CommitPanel(
                 placeholder: translate("git-commit-message"),
                 value: "{commit_message}",
                 oninput: move |event: Event<FormData>| {
-                    let _ = send(&CommitDraftRequest {
-                        message: event.value(),
-                    });
+                    callbacks.on_commit_draft.call(event.value());
                 },
                 onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
             }
@@ -378,7 +375,7 @@ fn CommitPanel(
                     class: "ml-auto h-6 shrink-0 rounded-md px-2 text-[10px] font-medium shadow-sm disabled:opacity-40",
                     disabled: !can_commit,
                     onclick: move |_| {
-                        let _ = send(&CommitSubmitRequest);
+                        callbacks.on_commit_submit.call(());
                     },
                     {translate_with("git-commit", &[("count", TranslationValue::Number(staged_count as i64))])}
                 }

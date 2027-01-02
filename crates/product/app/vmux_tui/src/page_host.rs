@@ -5,11 +5,11 @@ use std::path::PathBuf;
 use bevy_app::{App, AppExit};
 use bevy_ecs::prelude::{ChildOf, Entity, With};
 use vmux_api::{BinEvent, PageReady, RouteMatch, RoutePattern, UiEventPermissions};
+use vmux_contract::git_ui::RepositoryRequest;
 use vmux_contract::git_url::{BuiltGitPageUrl, ParsedGitUrl};
 use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliOutcome};
 use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{PagePresented, RegisteredUiPermissions, UiReceiveRaw, UiSurface};
-use vmux_git::event::RepositoryRequest;
 use vmux_git::state::{Panel, PanelRoute};
 use vmux_manifest::manifest::{FeatureManifest, Page as ManifestPage};
 use vmux_ui::tui::{

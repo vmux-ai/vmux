@@ -4,7 +4,6 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use bevy_ecs::schedule::ApplyDeferred;
-use vmux_ecs::UiEvent;
 use vmux_ecs::UiStateWrite;
 
 use crate::event::{DirectoryOpenRequest, GitOperationError, RepositoryRequest};
@@ -161,13 +160,13 @@ fn workspace_changed(
     page.commit_result.0 = 0;
     page.revealed.0.clear();
     *page.directory = GitDirectoryNavigation::default();
-    commands.trigger(UiEvent {
+    commands.trigger(RepositoryRequest {
         page: webview,
-        payload: RepositoryRequest {
-            path: path.clone(),
-            branch: branch.clone(),
-            ..Default::default()
-        },
+        path: path.clone(),
+        label: String::new(),
+        branch: branch.clone(),
+        commit: String::new(),
+        request_id: 0,
     });
 }
 
@@ -315,11 +314,9 @@ fn directory_received(
         return;
     };
     *directory = GitDirectoryNavigation::default();
-    commands.trigger(UiEvent {
+    commands.trigger(DirectoryOpenRequest {
         page: event.webview,
-        payload: DirectoryOpenRequest {
-            path: event.path.clone(),
-        },
+        path: event.path.clone(),
     });
 }
 
@@ -456,20 +453,18 @@ fn deliver_repository_probes(
             let selected_commit = super::CommitObjectId::from(controller.selected_commit.as_str())
                 .0
                 .then(|| controller.selected_commit.clone());
-            commands.trigger(UiEvent {
+            commands.trigger(RepositoryRequest {
                 page: probe.owner,
-                payload: RepositoryRequest {
-                    path: probe.path.clone(),
-                    commit: selected_commit.unwrap_or_default(),
-                    ..Default::default()
-                },
+                path: probe.path.clone(),
+                label: String::new(),
+                branch: String::new(),
+                commit: selected_commit.unwrap_or_default(),
+                request_id: 0,
             });
         } else {
-            commands.trigger(UiEvent {
+            commands.trigger(DirectoryOpenRequest {
                 page: probe.owner,
-                payload: DirectoryOpenRequest {
-                    path: probe.path.clone(),
-                },
+                path: probe.path.clone(),
             });
         }
     }

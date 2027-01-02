@@ -1,10 +1,14 @@
 #[cfg(feature = "ui")]
+pub use callbacks::{Callbacks, DiffCallbacks};
+#[cfg(feature = "ui")]
 pub use root::Page;
 #[cfg(feature = "ui")]
 pub use shared::{DiffView, GitFooter};
 
 #[cfg(feature = "ui")]
 mod branches;
+#[cfg(feature = "ui")]
+mod callbacks;
 #[cfg(feature = "ui")]
 mod changes;
 #[cfg(feature = "ui")]

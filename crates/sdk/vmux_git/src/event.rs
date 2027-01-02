@@ -1,7 +1,4 @@
-use std::fmt::Write;
-#[cfg(any(feature = "ui", test))]
-use std::path::Path;
-
+use bevy_ecs::prelude::{Entity, EntityEvent};
 pub use vmux_api::git::{
     DiffKind, DiffLine, FileGitBranch, FileGitState, FileStatus, GitCatalog, GitDiffRow,
     GitDiffViewport, GitFileStatus, GitLineMarker, GitLineStatus, GitOperationError,
@@ -12,135 +9,211 @@ pub use vmux_api::page_location::PageLocationUiState;
 
 use crate::state::{BranchCollection, BranchPrompt, Panel};
 
-#[vmux_api::ui_event(Eq)]
+pub use operations::{
+    AmendRequest, CheckoutCommitRequest, CherryPickRequest, CreateBranchRequest,
+    DeleteBranchRequest, FastForwardRequest, MergeRequest, RebaseRequest, RevertRequest,
+    StashDropRequest, StashPopRequest, StashPushRequest,
+};
+pub use types::{
+    BranchEntry, BranchFileEntry, CommitEntry, FileEntry, PathChange, RepositorySnapshot,
+    RepositorySummary, RepositorySummaryRequest, RepositorySummaryResult, RepositorySummaryUiState,
+    StashEntry, TagEntry,
+};
+
+mod operations;
+mod types;
+
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct KeyRequest {
+    #[event_target]
+    pub page: Entity,
     pub key: String,
     pub code: String,
     pub modifiers: KeyModifiers,
     pub repeat: bool,
 }
 
-#[vmux_api::ui_event(Eq)]
+#[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PanelSelectRequest {
+    #[event_target]
+    pub page: Entity,
     pub panel: Panel,
 }
 
-#[vmux_api::ui_event(Copy, Eq)]
+#[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShortcutHelpRequest {
+    #[event_target]
+    pub page: Entity,
     pub visible: bool,
 }
 
-#[vmux_api::ui_event]
-pub struct FileGitBranchesRequest;
+#[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileGitBranchesRequest {
+    #[event_target]
+    pub page: Entity,
+}
 
-#[vmux_api::ui_event(Eq)]
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct FileSelectRequest {
+    #[event_target]
+    pub page: Entity,
     pub path_bytes: Vec<u8>,
 }
 
-#[vmux_api::ui_event(Eq)]
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct BranchFileSelectRequest {
+    #[event_target]
+    pub page: Entity,
     pub path_bytes: Vec<u8>,
 }
 
-#[vmux_api::ui_event]
-pub struct BranchFilesNextRequest;
+#[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BranchFilesNextRequest {
+    #[event_target]
+    pub page: Entity,
+}
 
-#[vmux_api::ui_event]
-pub struct BranchFilesRetryRequest;
+#[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BranchFilesRetryRequest {
+    #[event_target]
+    pub page: Entity,
+}
 
-#[vmux_api::ui_event(Copy, Eq)]
+#[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CatalogNextRequest {
+    #[event_target]
+    pub page: Entity,
     pub catalog: GitCatalog,
 }
 
-#[vmux_api::ui_event(Copy, Eq)]
+#[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CatalogRetryRequest {
+    #[event_target]
+    pub page: Entity,
     pub catalog: GitCatalog,
 }
 
-#[vmux_api::ui_event(Copy, Eq)]
+#[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DiffRevealRequest {
+    #[event_target]
+    pub page: Entity,
     pub generation: u64,
     pub revision: u64,
     pub start: u32,
     pub end: u32,
 }
 
-#[vmux_api::ui_event(Copy, Eq)]
+impl DiffRevealRequest {
+    pub const CHUNK: u32 = 20;
+}
+
+#[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DiffNextRequest {
+    #[event_target]
+    pub page: Entity,
     pub generation: u64,
     pub revision: u64,
 }
 
-#[vmux_api::ui_event(Eq)]
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct DiffSeekRequest {
+    #[event_target]
+    pub page: Entity,
     pub generation: u64,
     pub revision: u64,
     pub path: String,
 }
 
-#[vmux_api::ui_event]
-pub struct DiffRetryRequest;
-
-impl DiffRevealRequest {
-    pub const CHUNK: u32 = 20;
+#[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DiffRetryRequest {
+    #[event_target]
+    pub page: Entity,
 }
 
-#[vmux_api::ui_event(Eq)]
+#[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BranchCollectionSelectRequest {
+    #[event_target]
+    pub page: Entity,
     pub collection: BranchCollection,
 }
 
-#[vmux_api::ui_event(Eq)]
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct BranchSelectRequest {
+    #[event_target]
+    pub page: Entity,
     pub reference: String,
 }
 
-#[vmux_api::ui_event(Eq)]
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct CommitSelectRequest {
+    #[event_target]
+    pub page: Entity,
     pub commit: String,
 }
 
-#[vmux_api::ui_event]
-pub struct BranchDiffSelectRequest;
+#[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BranchDiffSelectRequest {
+    #[event_target]
+    pub page: Entity,
+}
 
-#[vmux_api::ui_event(Eq)]
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct StashSelectRequest {
+    #[event_target]
+    pub page: Entity,
     pub reference: String,
 }
 
-#[vmux_api::ui_event(Eq)]
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct DiscardFileRequest {
+    #[event_target]
+    pub page: Entity,
     pub path_bytes: Vec<u8>,
 }
 
-#[vmux_api::ui_event(Eq)]
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct BranchPromptOpenRequest {
+    #[event_target]
+    pub page: Entity,
     pub prompt: BranchPrompt,
 }
 
-#[vmux_api::ui_event]
-pub struct BranchPromptCloseRequest;
+#[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BranchPromptCloseRequest {
+    #[event_target]
+    pub page: Entity,
+}
 
-#[vmux_api::ui_event(Default, Eq)]
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct BranchDraftRequest {
+    #[event_target]
+    pub page: Entity,
     pub draft: String,
 }
 
-#[vmux_api::ui_event]
-pub struct BranchSubmitRequest;
+#[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BranchSubmitRequest {
+    #[event_target]
+    pub page: Entity,
+}
 
-#[vmux_api::ui_event(Default, Eq)]
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct CommitDraftRequest {
+    #[event_target]
+    pub page: Entity,
     pub message: String,
 }
 
-#[vmux_api::ui_event]
-pub struct CommitSubmitRequest;
+#[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CommitSubmitRequest {
+    #[event_target]
+    pub page: Entity,
+}
 
-#[vmux_api::ui_event(Default, Eq)]
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct RepositoryRequest {
+    #[event_target]
+    pub page: Entity,
     pub path: String,
     pub label: String,
     pub branch: String,
@@ -148,275 +221,173 @@ pub struct RepositoryRequest {
     pub request_id: u64,
 }
 
-impl From<String> for RepositoryRequest {
-    fn from(path: String) -> Self {
+impl From<(Entity, String)> for RepositoryRequest {
+    fn from((page, path): (Entity, String)) -> Self {
         Self {
+            page,
             path,
-            ..Self::default()
+            label: String::new(),
+            branch: String::new(),
+            commit: String::new(),
+            request_id: 0,
         }
     }
 }
 
-impl From<&str> for RepositoryRequest {
-    fn from(path: &str) -> Self {
-        Self::from(path.to_string())
+impl From<(Entity, &str)> for RepositoryRequest {
+    fn from((page, path): (Entity, &str)) -> Self {
+        Self::from((page, path.to_string()))
     }
 }
-#[vmux_api::ui_event(Eq)]
+
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct RepositoryPickerRequest {
+    #[event_target]
+    pub page: Entity,
     pub path: String,
 }
-#[vmux_api::ui_event(Eq)]
+
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct ConfigEditRequest {
+    #[event_target]
+    pub page: Entity,
     pub repo_root: String,
 }
-#[vmux_api::ui_event]
-pub struct UpdateCheckRequest;
-#[vmux_api::ui_event(Eq)]
+
+#[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UpdateCheckRequest {
+    #[event_target]
+    pub page: Entity,
+}
+
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct DirectoryOpenRequest {
+    #[event_target]
+    pub page: Entity,
     pub path: String,
 }
-#[vmux_api::ui_event(Eq)]
+
+#[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DirectorySelectRequest {
+    #[event_target]
+    pub page: Entity,
     pub index: u32,
 }
-#[vmux_api::ui_event]
-pub struct DirectoryNextRequest;
-#[vmux_api::ui_event]
-pub struct DirectoryPreviousRequest;
-#[vmux_api::ui_event(Eq)]
+
+#[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DirectoryNextRequest {
+    #[event_target]
+    pub page: Entity,
+}
+
+#[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DirectoryPreviousRequest {
+    #[event_target]
+    pub page: Entity,
+}
+
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct DirectoryAscendRequest {
+    #[event_target]
+    pub page: Entity,
     pub target: String,
 }
-#[vmux_api::ui_event(Eq)]
+
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct DirectoryDescendRequest {
+    #[event_target]
+    pub page: Entity,
     pub target: String,
 }
-#[vmux_api::ui_event]
-pub struct DirectoryActivateRequest;
-#[vmux_api::ui_event]
-pub struct DirectoryParentRequest;
-#[vmux_api::ui_event]
-pub struct DirectoryToggleHiddenRequest;
-#[vmux_api::ui_event(Eq)]
+
+#[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DirectoryActivateRequest {
+    #[event_target]
+    pub page: Entity,
+}
+
+#[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DirectoryParentRequest {
+    #[event_target]
+    pub page: Entity,
+}
+
+#[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DirectoryToggleHiddenRequest {
+    #[event_target]
+    pub page: Entity,
+}
+
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct StageRequest {
+    #[event_target]
+    pub page: Entity,
     pub repo_root: String,
     pub path: String,
     pub path_bytes: Vec<u8>,
 }
-#[vmux_api::ui_event(Eq)]
+
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct UnstageRequest {
+    #[event_target]
+    pub page: Entity,
     pub repo_root: String,
     pub path: String,
     pub path_bytes: Vec<u8>,
 }
-#[vmux_api::ui_event(Eq)]
+
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct DiscardRequest {
+    #[event_target]
+    pub page: Entity,
     pub repo_root: String,
     pub path: String,
     pub path_bytes: Vec<u8>,
 }
-#[vmux_api::ui_event(Eq)]
+
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct CommitRequest {
+    #[event_target]
+    pub page: Entity,
     pub path: String,
     pub message: String,
 }
-#[vmux_api::ui_event(Eq)]
+
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct FetchRequest {
+    #[event_target]
+    pub page: Entity,
     pub path: String,
 }
-#[vmux_api::ui_event(Eq)]
+
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct PullRequest {
+    #[event_target]
+    pub page: Entity,
     pub path: String,
 }
-#[vmux_api::ui_event(Eq)]
+
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct PushRequest {
+    #[event_target]
+    pub page: Entity,
     pub path: String,
 }
-#[vmux_api::ui_event(Eq)]
+
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct StageAllRequest {
+    #[event_target]
+    pub page: Entity,
     pub path: String,
 }
-#[vmux_api::ui_event(Eq)]
+
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct HunkRequest {
+    #[event_target]
+    pub page: Entity,
     pub repo_root: String,
     pub path: String,
     pub path_bytes: Vec<u8>,
     pub hunk: u32,
     pub accept: bool,
-}
-
-#[vmux_api::contract(Eq)]
-pub struct FileEntry {
-    pub path: String,
-    pub path_bytes: Vec<u8>,
-    pub previous_path: Option<String>,
-    pub previous_path_bytes: Option<Vec<u8>>,
-    pub status: FileStatus,
-    pub staged: bool,
-    pub unstaged: bool,
-}
-
-#[vmux_api::contract(Copy, Eq)]
-pub enum PathChange {
-    Added,
-    Modified,
-    Deleted,
-    Renamed,
-    Copied,
-    TypeChanged,
-    Unmerged,
-}
-
-#[vmux_api::contract(Eq)]
-pub struct BranchFileEntry {
-    pub path: String,
-    pub path_bytes: Vec<u8>,
-    pub previous_path: Option<String>,
-    pub previous_path_bytes: Option<Vec<u8>>,
-    pub change: PathChange,
-}
-
-impl From<&BranchFileEntry> for String {
-    fn from(entry: &BranchFileEntry) -> Self {
-        let mut id = Self::from("git-branch-file-row-");
-        for byte in &entry.path_bytes {
-            let _ = write!(id, "{byte:02x}");
-        }
-        id
-    }
-}
-
-#[vmux_api::contract(Eq)]
-pub struct CommitEntry {
-    pub sha: String,
-    pub short_sha: String,
-    pub author: String,
-    pub date: String,
-    pub summary: String,
-    pub body: String,
-    pub references: String,
-}
-
-#[vmux_api::contract(Eq)]
-pub struct BranchEntry {
-    pub name: String,
-    pub current: bool,
-    pub upstream: String,
-    pub checkout: String,
-    pub short_sha: String,
-    pub ahead: u32,
-    pub behind: u32,
-    pub changed_files: u32,
-    pub insertions: u32,
-    pub deletions: u32,
-}
-
-#[vmux_api::contract(Eq)]
-pub struct TagEntry {
-    pub name: String,
-    pub short_sha: String,
-    pub date: String,
-    pub message: String,
-}
-
-#[vmux_api::contract(Eq)]
-pub struct StashEntry {
-    pub index: u32,
-    pub reference: String,
-    pub message: String,
-}
-
-#[vmux_api::contract(Eq)]
-pub struct RepositorySnapshot {
-    pub path: String,
-    pub repo_root: String,
-    pub repo_name: String,
-    pub is_worktree: bool,
-    pub branch: String,
-    pub base_ref: String,
-    pub upstream: String,
-    pub ahead: u32,
-    pub behind: u32,
-    pub files: Vec<FileEntry>,
-    pub commits: Vec<CommitEntry>,
-    pub branches: Vec<BranchEntry>,
-    pub remote_branches: Vec<BranchEntry>,
-    pub tags: Vec<TagEntry>,
-    pub stashes: Vec<StashEntry>,
-}
-
-#[vmux_api::contract(Default, Eq)]
-pub struct RepositorySummary {
-    pub root: String,
-    pub name: String,
-    pub branch: String,
-    pub changed_files: u32,
-    pub ahead: u32,
-    pub behind: u32,
-}
-
-#[vmux_api::contract(Default, Eq)]
-pub struct RepositorySummaryResult {
-    pub root: String,
-    pub summary: Option<RepositorySummary>,
-    pub loading: bool,
-    pub error: String,
-}
-
-#[vmux_api::ui_state(Default, Eq)]
-pub struct RepositorySummaryUiState {
-    pub repositories: Vec<RepositorySummaryResult>,
-}
-
-#[vmux_api::ui_event(Eq)]
-pub struct RepositorySummaryRequest {
-    pub roots: Vec<String>,
-}
-
-#[cfg(any(feature = "ui", test))]
-impl From<&RepositoryRequest> for RepositorySnapshot {
-    fn from(request: &RepositoryRequest) -> Self {
-        let repo_name = if request.label.trim().is_empty() {
-            Path::new(&request.path)
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| request.path.clone())
-        } else {
-            request.label.clone()
-        };
-        Self {
-            path: request.path.clone(),
-            repo_root: request.path.clone(),
-            repo_name,
-            is_worktree: false,
-            branch: request.branch.clone(),
-            base_ref: String::new(),
-            upstream: String::new(),
-            ahead: 0,
-            behind: 0,
-            files: Vec::new(),
-            commits: Vec::new(),
-            branches: Vec::new(),
-            remote_branches: Vec::new(),
-            tags: Vec::new(),
-            stashes: Vec::new(),
-        }
-    }
-}
-
-#[vmux_api::ui_event_variants(Eq, shared(repo_root: String))]
-pub enum Operation {
-    Amend,
-    CheckoutCommit { commit: String },
-    CherryPick { commit: String },
-    CreateBranch { branch: String, start_point: String },
-    DeleteBranch { branch: String },
-    FastForward { branch: String },
-    Merge { branch: String },
-    Rebase { branch: String },
-    Revert { commit: String },
-    StashDrop { reference: String },
-    StashPop { reference: String },
-    StashPush,
 }

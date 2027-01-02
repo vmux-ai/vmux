@@ -5,10 +5,10 @@ use std::collections::{BTreeMap, HashSet};
 use dioxus::prelude::*;
 use vmux_ui::components::tree_row::{FileTreeRow, FileTreeRowGroup};
 use vmux_ui::components::virtual_list::{VirtualList, VirtualListRow, VirtualScrollAlign};
-use vmux_ui::hooks::send;
 
-use crate::event::{BranchFileEntry, BranchFileSelectRequest, BranchFilesNextRequest};
+use crate::event::BranchFileEntry;
 
+use super::super::callbacks::Callbacks;
 use super::super::model::{FileEntryPath, PathChangeBadge};
 
 const BRANCH_TREE_ROW_HEIGHT: f64 = 28.0;
@@ -67,6 +67,7 @@ pub(super) fn BranchFileTreeView(
             }
         }
     }
+    let callbacks = try_use_context::<Callbacks>().unwrap_or_default();
     let current_path = active_path();
     let selected_index = flat_rows.iter().position(|row| match row {
         FlatBranchRow::File { entry, .. } => {
@@ -154,7 +155,7 @@ pub(super) fn BranchFileTreeView(
             loading_more: files_loading,
             skeleton_tail_count: 4,
             on_load_more: move |_| {
-                let _ = send(&BranchFilesNextRequest);
+                callbacks.on_branch_files_next.call(());
             },
             empty,
             footer,
@@ -213,6 +214,7 @@ fn BranchFileRow(
     active_path: Signal<String>,
     onfileselect: EventHandler<String>,
 ) -> Element {
+    let callbacks = try_use_context::<Callbacks>().unwrap_or_default();
     let current_path = active_path();
     let selected = if current_path.is_empty() {
         selected_path_bytes == entry.path_bytes
@@ -239,9 +241,7 @@ fn BranchFileRow(
                     },
                     on_activate: move |_| {
                         onfileselect.call(path.clone());
-                        let _ = send(&BranchFileSelectRequest {
-                            path_bytes: path_bytes.clone(),
-                        });
+                        callbacks.on_branch_file_select.call(path_bytes.clone());
                     },
                 }
             }

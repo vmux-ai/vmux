@@ -13,14 +13,19 @@ use vmux_ui::hooks::{
 use vmux_ui::i18n::translate;
 
 use super::branches::BranchPromptDialog;
+use super::callbacks::Callbacks;
 use super::dashboard::GitDashboard;
 use super::empty::EmptyRepository;
 use super::state::PageState;
 use crate::state::Panel;
 
 #[component]
-pub fn Page(#[props(default)] routes: crate::UiRoutes) -> Element {
+pub fn Page(
+    #[props(default)] routes: crate::UiRoutes,
+    #[props(default)] callbacks: Callbacks,
+) -> Element {
     use_context_provider(|| routes);
+    use_context_provider(|| callbacks);
     use_theme();
     use_ui_state::<crate::state::RepositoryUiState>();
     use_ui_state::<crate::review::ReviewUiState>();

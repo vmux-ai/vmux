@@ -72,6 +72,8 @@ pub mod component;
 pub mod event;
 #[cfg(all(feature = "ui", feature = "headless-host"))]
 mod file_ui_state;
+#[cfg(feature = "host")]
+pub mod git_ui;
 #[cfg(feature = "contracts")]
 pub mod git_url;
 pub mod knowledge;

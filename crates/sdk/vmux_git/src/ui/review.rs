@@ -16,10 +16,8 @@ use vmux_ui::hooks::{send, use_ui_state};
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
 
-use crate::review::{
-    ReviewDraftAddRequest, ReviewDraftClearRequest, ReviewDraftComment, ReviewDraftRemoveRequest,
-    ReviewSubmitRequest, ReviewSyncRequest, ReviewToggleRequest, ReviewUiState,
-};
+use super::callbacks::Callbacks;
+use crate::review::{ReviewDraftComment, ReviewUiState};
 
 const REVIEW_EVENTS: [(&str, &str); 3] = [
     ("COMMENT", "git-review-event-comment"),
@@ -29,6 +27,7 @@ const REVIEW_EVENTS: [(&str, &str); 3] = [
 
 #[component]
 pub(super) fn GitReviewToggleButton() -> Element {
+    let callbacks = try_use_context::<Callbacks>().unwrap_or_default();
     let review = use_ui_state::<ReviewUiState>().state;
     let annotations = use_ui_state::<AnnotationUiState>().state;
     let state = review.read();
@@ -48,7 +47,7 @@ pub(super) fn GitReviewToggleButton() -> Element {
             variant: if open { ButtonVariant::Primary } else { ButtonVariant::Secondary },
             size: ButtonSize::Xs,
             onclick: move |_| {
-                let _ = send(&ReviewToggleRequest);
+                callbacks.on_review_toggle.call(());
             },
             LineIconView { icon: LineIcon::GitPullRequest, class: "size-3" }
             span { {translate("git-review-title")} }
@@ -61,6 +60,7 @@ pub(super) fn GitReviewToggleButton() -> Element {
 
 #[component]
 pub(super) fn GitReviewDrawer(repo_root: String, default_path: String) -> Element {
+    let callbacks = try_use_context::<Callbacks>().unwrap_or_default();
     let review = use_ui_state::<ReviewUiState>().state;
     let state = review.read().clone();
     let annotations_state = use_ui_state::<AnnotationUiState>().state;
@@ -175,10 +175,9 @@ pub(super) fn GitReviewDrawer(repo_root: String, default_path: String) -> Elemen
                         size: ButtonSize::Xs,
                         disabled: state.syncing,
                         onclick: move |_| {
-                            let _ = send(&ReviewSyncRequest {
-                                repo_root: sync_repo.clone(),
-                                pr_number: pr_input.read().clone(),
-                            });
+                            callbacks
+                                .on_review_sync
+                                .call((sync_repo.clone(), pr_input.read().clone()));
                         },
                         if state.syncing {
                             {translate("git-review-syncing")}
@@ -203,7 +202,7 @@ pub(super) fn GitReviewDrawer(repo_root: String, default_path: String) -> Elemen
                         variant: ButtonVariant::Ghost,
                         size: ButtonSize::Xs,
                         onclick: move |_| {
-                            let _ = send(&ReviewToggleRequest);
+                            callbacks.on_review_toggle.call(());
                         },
                         "×"
                     }
@@ -256,12 +255,12 @@ pub(super) fn GitReviewDrawer(repo_root: String, default_path: String) -> Elemen
                         size: ButtonSize::Sm,
                         disabled: !can_add,
                         onclick: move |_| {
-                            let _ = send(&ReviewDraftAddRequest {
-                                path: effective_path.trim().to_string(),
-                                line: parsed_line,
-                                side: side_input.read().clone(),
-                                body: body_input.read().trim().to_string(),
-                            });
+                            callbacks.on_review_draft_add.call((
+                                effective_path.trim().to_string(),
+                                parsed_line,
+                                side_input.read().clone(),
+                                body_input.read().trim().to_string(),
+                            ));
                             body_input.set(String::new());
                         },
                         {translate("git-review-add-comment")}
@@ -271,7 +270,7 @@ pub(super) fn GitReviewDrawer(repo_root: String, default_path: String) -> Elemen
                             variant: ButtonVariant::Ghost,
                             size: ButtonSize::Xs,
                             onclick: move |_| {
-                                let _ = send(&ReviewDraftClearRequest);
+                                callbacks.on_review_draft_clear.call(());
                             },
                             {translate("git-review-clear")}
                         }
@@ -315,7 +314,9 @@ pub(super) fn GitReviewDrawer(repo_root: String, default_path: String) -> Elemen
                                                 variant: ButtonVariant::Ghost,
                                                 size: ButtonSize::Xs,
                                                 onclick: move |_| {
-                                                    let _ = send(&ReviewDraftRemoveRequest { id: comment_id });
+                                                    callbacks
+                                                        .on_review_draft_remove
+                                                        .call(comment_id);
                                                 },
                                                 "×"
                                             }
@@ -407,13 +408,13 @@ pub(super) fn GitReviewDrawer(repo_root: String, default_path: String) -> Elemen
                         size: ButtonSize::Sm,
                         disabled: !can_submit,
                         onclick: move |_| {
-                            let _ = send(&ReviewSubmitRequest {
-                                repo_root: submit_repo.clone(),
-                                pr_number: effective_pr.clone(),
-                                event: event_input.read().clone(),
-                                summary: summary_input.read().clone(),
-                                extra_comments: diff_draft_comments.clone(),
-                            });
+                            callbacks.on_review_submit.call((
+                                submit_repo.clone(),
+                                effective_pr.clone(),
+                                event_input.read().clone(),
+                                summary_input.read().clone(),
+                                diff_draft_comments.clone(),
+                            ));
                         },
                         {translate("git-review-submit")}
                     }

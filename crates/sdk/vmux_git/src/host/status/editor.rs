@@ -2,7 +2,6 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{
     CommitDraftRequest, CommitRequest, CommitSubmitRequest, FileGitBranch, FileGitBranchesRequest,
@@ -16,8 +15,7 @@ pub(super) struct FileEditorPlugin;
 
 impl Plugin for FileEditorPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiPlugin::events::<FileGitBranchesRequest>())
-            .add_observer(load_branches)
+        app.add_observer(load_branches)
             .add_observer(edit_commit)
             .add_observer(submit_commit)
             .add_systems(
@@ -42,7 +40,7 @@ struct FileBranchesTask {
 struct PendingFileBranches;
 
 fn load_branches(
-    trigger: On<UiEvent<FileGitBranchesRequest>>,
+    trigger: On<FileGitBranchesRequest>,
     files: Query<&FileGit>,
     mut commands: Commands,
 ) {
@@ -118,17 +116,17 @@ fn poll_branch_tasks(
     }
 }
 
-fn edit_commit(trigger: On<UiEvent<CommitDraftRequest>>, mut files: Query<&mut FileGit>) {
+fn edit_commit(trigger: On<CommitDraftRequest>, mut files: Query<&mut FileGit>) {
     let Ok(mut file) = files.get_mut(trigger.event().page) else {
         return;
     };
     file.state
         .commit_message
-        .clone_from(&trigger.event().payload.message);
+        .clone_from(&trigger.event().message);
 }
 
 fn submit_commit(
-    trigger: On<UiEvent<CommitSubmitRequest>>,
+    trigger: On<CommitSubmitRequest>,
     mut files: Query<&mut FileGit>,
     mut commands: Commands,
 ) {
@@ -145,8 +143,9 @@ fn submit_commit(
         return;
     }
     file.state.commit_pending.clone_from(&message);
-    commands.trigger(UiEvent {
+    commands.trigger(CommitRequest {
         page: webview,
-        payload: CommitRequest { path, message },
+        path,
+        message,
     });
 }

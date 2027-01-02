@@ -16,7 +16,6 @@ use crate::host::job_runner::JobPlugin;
 use crate::host::repository::{RepositorySnapshot as SnapshotLoader, RepositorySummary, test_repo};
 use crate::host::state::{GitState, StatePlugin};
 use crate::state::RepositoryUiState;
-use vmux_ecs::UiEvent;
 
 struct ReadPages(App);
 
@@ -52,12 +51,9 @@ impl ReadPages {
             .snapshot
             .repository_request_id
             + 1;
-        self.0.world_mut().trigger(UiEvent {
-            page,
-            payload: RepositoryRequest {
-                request_id,
-                ..RepositoryRequest::from(path.to_string_lossy().into_owned())
-            },
+        self.0.world_mut().trigger(RepositoryRequest {
+            request_id,
+            ..RepositoryRequest::from((page, path.to_string_lossy().into_owned()))
         });
     }
 

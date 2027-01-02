@@ -2,7 +2,6 @@ use std::path::Path;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{
     BranchCollectionSelectRequest, BranchDiffSelectRequest, BranchDraftRequest,
@@ -19,37 +18,24 @@ pub(super) struct SelectionPlugin;
 
 impl Plugin for SelectionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiPlugin::events::<(
-            FileSelectRequest,
-            BranchFileSelectRequest,
-            BranchCollectionSelectRequest,
-            BranchSelectRequest,
-            BranchDiffSelectRequest,
-            CommitSelectRequest,
-            StashSelectRequest,
-            DiscardFileRequest,
-        )>())
-        .add_observer(file_select_request)
-        .add_observer(branch_file_select_request)
-        .add_observer(select_branch_collection)
-        .add_observer(branch_select_request)
-        .add_observer(branch_diff_select_request)
-        .add_observer(commit_select_request)
-        .add_observer(stash_select_request)
-        .add_observer(discard_file_request)
-        .add_observer(open_branch_prompt)
-        .add_observer(close_branch_prompt)
-        .add_observer(edit_branch_draft)
-        .add_observer(submit_branch)
-        .add_observer(edit_commit_draft)
-        .add_observer(submit_commit);
+        app.add_observer(file_select_request)
+            .add_observer(branch_file_select_request)
+            .add_observer(select_branch_collection)
+            .add_observer(branch_select_request)
+            .add_observer(branch_diff_select_request)
+            .add_observer(commit_select_request)
+            .add_observer(stash_select_request)
+            .add_observer(discard_file_request)
+            .add_observer(open_branch_prompt)
+            .add_observer(close_branch_prompt)
+            .add_observer(edit_branch_draft)
+            .add_observer(submit_branch)
+            .add_observer(edit_commit_draft)
+            .add_observer(submit_commit);
     }
 }
 
-fn file_select_request(
-    trigger: On<UiEvent<FileSelectRequest>>,
-    mut pages: Query<GitPageController>,
-) {
+fn file_select_request(trigger: On<FileSelectRequest>, mut pages: Query<GitPageController>) {
     let Ok(mut page) = pages.get_mut(trigger.event().page) else {
         return;
     };
@@ -59,7 +45,7 @@ fn file_select_request(
     let Some(entry) = repository
         .files
         .iter()
-        .find(|entry| entry.path_bytes == trigger.event().payload.path_bytes)
+        .find(|entry| entry.path_bytes == trigger.event().path_bytes)
     else {
         return;
     };
@@ -76,7 +62,7 @@ fn file_select_request(
 }
 
 fn branch_file_select_request(
-    trigger: On<UiEvent<BranchFileSelectRequest>>,
+    trigger: On<BranchFileSelectRequest>,
     mut pages: Query<GitPageController>,
 ) {
     let Ok(mut page) = pages.get_mut(trigger.event().page) else {
@@ -84,33 +70,30 @@ fn branch_file_select_request(
     };
     let _ = SelectedBranchFile::from((
         &mut *page.controller,
-        trigger.event().payload.path_bytes.as_slice(),
+        trigger.event().path_bytes.as_slice(),
         page.state.snapshot.branch_files.as_slice(),
         page.state.snapshot.branch_diff_paths.as_slice(),
     ));
 }
 
 fn select_branch_collection(
-    trigger: On<UiEvent<BranchCollectionSelectRequest>>,
+    trigger: On<BranchCollectionSelectRequest>,
     mut pages: Query<&mut PageControllerState>,
 ) {
     let Ok(mut controller) = pages.get_mut(trigger.event().page) else {
         return;
     };
-    controller.branch_collection = trigger.event().payload.collection;
+    controller.branch_collection = trigger.event().collection;
 }
 
-fn branch_select_request(
-    trigger: On<UiEvent<BranchSelectRequest>>,
-    mut pages: Query<GitPageController>,
-) {
+fn branch_select_request(trigger: On<BranchSelectRequest>, mut pages: Query<GitPageController>) {
     let Ok(mut page) = pages.get_mut(trigger.event().page) else {
         return;
     };
     let Some(repository) = page.state.snapshot.repository.as_ref() else {
         return;
     };
-    let reference = &trigger.event().payload.reference;
+    let reference = &trigger.event().reference;
     let contains = match page.controller.branch_collection {
         BranchCollection::Local => repository
             .branches
@@ -134,7 +117,7 @@ fn branch_select_request(
 }
 
 fn branch_diff_select_request(
-    trigger: On<UiEvent<BranchDiffSelectRequest>>,
+    trigger: On<BranchDiffSelectRequest>,
     mut pages: Query<GitPageController>,
 ) {
     let Ok(mut page) = pages.get_mut(trigger.event().page) else {
@@ -154,17 +137,14 @@ fn branch_diff_select_request(
     page.controller.selected_commit.clear();
 }
 
-fn commit_select_request(
-    trigger: On<UiEvent<CommitSelectRequest>>,
-    mut pages: Query<GitPageController>,
-) {
+fn commit_select_request(trigger: On<CommitSelectRequest>, mut pages: Query<GitPageController>) {
     let Ok(mut page) = pages.get_mut(trigger.event().page) else {
         return;
     };
     let Some(repository) = page.state.snapshot.repository.as_ref() else {
         return;
     };
-    let commit = &trigger.event().payload.commit;
+    let commit = &trigger.event().commit;
     if !repository.commits.iter().any(|entry| entry.sha == *commit) {
         return;
     }
@@ -172,17 +152,14 @@ fn commit_select_request(
     page.controller.selected_commit.clone_from(commit);
 }
 
-fn stash_select_request(
-    trigger: On<UiEvent<StashSelectRequest>>,
-    mut pages: Query<GitPageController>,
-) {
+fn stash_select_request(trigger: On<StashSelectRequest>, mut pages: Query<GitPageController>) {
     let Ok(mut page) = pages.get_mut(trigger.event().page) else {
         return;
     };
     let Some(repository) = page.state.snapshot.repository.as_ref() else {
         return;
     };
-    let reference = &trigger.event().payload.reference;
+    let reference = &trigger.event().reference;
     if !repository
         .stashes
         .iter()
@@ -196,7 +173,7 @@ fn stash_select_request(
 }
 
 fn discard_file_request(
-    trigger: On<UiEvent<DiscardFileRequest>>,
+    trigger: On<DiscardFileRequest>,
     mut pages: Query<GitPageController>,
     mut commands: Commands,
 ) {
@@ -208,7 +185,7 @@ fn discard_file_request(
         return;
     };
     let Some(entry) = repository.files.iter().find(|entry| {
-        entry.path_bytes == trigger.event().payload.path_bytes
+        entry.path_bytes == trigger.event().path_bytes
             && entry.unstaged
             && entry.status != FileStatus::Untracked
     }) else {
@@ -217,16 +194,14 @@ fn discard_file_request(
     page.controller.focused_panel = Panel::Files;
     if page.controller.confirm_discard == entry.path_bytes {
         page.controller.confirm_discard.clear();
-        commands.trigger(UiEvent {
+        commands.trigger(DiscardRequest {
             page: webview,
-            payload: DiscardRequest {
-                repo_root: repository.repo_root.clone(),
-                path: Path::new(&repository.repo_root)
-                    .join(&entry.path)
-                    .to_string_lossy()
-                    .into_owned(),
-                path_bytes: entry.path_bytes.clone(),
-            },
+            repo_root: repository.repo_root.clone(),
+            path: Path::new(&repository.repo_root)
+                .join(&entry.path)
+                .to_string_lossy()
+                .into_owned(),
+            path_bytes: entry.path_bytes.clone(),
         });
     } else {
         page.controller
@@ -236,18 +211,18 @@ fn discard_file_request(
 }
 
 fn open_branch_prompt(
-    trigger: On<UiEvent<BranchPromptOpenRequest>>,
+    trigger: On<BranchPromptOpenRequest>,
     mut pages: Query<&mut PageControllerState>,
 ) {
     let Ok(mut controller) = pages.get_mut(trigger.event().page) else {
         return;
     };
-    controller.branch_prompt = Some(trigger.event().payload.prompt.clone());
+    controller.branch_prompt = Some(trigger.event().prompt.clone());
     controller.branch_draft.clear();
 }
 
 fn close_branch_prompt(
-    trigger: On<UiEvent<BranchPromptCloseRequest>>,
+    trigger: On<BranchPromptCloseRequest>,
     mut pages: Query<&mut PageControllerState>,
 ) {
     let Ok(mut controller) = pages.get_mut(trigger.event().page) else {
@@ -257,20 +232,15 @@ fn close_branch_prompt(
     controller.branch_draft.clear();
 }
 
-fn edit_branch_draft(
-    trigger: On<UiEvent<BranchDraftRequest>>,
-    mut pages: Query<&mut PageControllerState>,
-) {
+fn edit_branch_draft(trigger: On<BranchDraftRequest>, mut pages: Query<&mut PageControllerState>) {
     let Ok(mut controller) = pages.get_mut(trigger.event().page) else {
         return;
     };
-    controller
-        .branch_draft
-        .clone_from(&trigger.event().payload.draft);
+    controller.branch_draft.clone_from(&trigger.event().draft);
 }
 
 fn submit_branch(
-    trigger: On<UiEvent<BranchSubmitRequest>>,
+    trigger: On<BranchSubmitRequest>,
     mut pages: Query<GitPageController>,
     mut commands: Commands,
 ) {
@@ -288,19 +258,18 @@ fn submit_branch(
             if branch.is_empty() {
                 return;
             }
-            commands.trigger(UiEvent {
+            commands.trigger(CreateBranchRequest {
                 page: webview,
-                payload: CreateBranchRequest {
-                    repo_root,
-                    branch,
-                    start_point: base,
-                },
+                repo_root,
+                branch,
+                start_point: base,
             });
         }
         BranchPrompt::Delete { branch } => {
-            commands.trigger(UiEvent {
+            commands.trigger(DeleteBranchRequest {
                 page: webview,
-                payload: DeleteBranchRequest { repo_root, branch },
+                repo_root,
+                branch,
             });
         }
     }
@@ -308,20 +277,17 @@ fn submit_branch(
     page.controller.branch_draft.clear();
 }
 
-fn edit_commit_draft(
-    trigger: On<UiEvent<CommitDraftRequest>>,
-    mut pages: Query<&mut PageControllerState>,
-) {
+fn edit_commit_draft(trigger: On<CommitDraftRequest>, mut pages: Query<&mut PageControllerState>) {
     let Ok(mut controller) = pages.get_mut(trigger.event().page) else {
         return;
     };
     controller
         .commit_message
-        .clone_from(&trigger.event().payload.message);
+        .clone_from(&trigger.event().message);
 }
 
 fn submit_commit(
-    trigger: On<UiEvent<CommitSubmitRequest>>,
+    trigger: On<CommitSubmitRequest>,
     mut pages: Query<GitPageController>,
     mut commands: Commands,
 ) {
@@ -337,11 +303,9 @@ fn submit_commit(
         return;
     }
     page.controller.commit_pending.clone_from(&message);
-    commands.trigger(UiEvent {
+    commands.trigger(CommitRequest {
         page: webview,
-        payload: CommitRequest {
-            path: page.state.snapshot.workspace.clone(),
-            message,
-        },
+        path: page.state.snapshot.workspace.clone(),
+        message,
     });
 }

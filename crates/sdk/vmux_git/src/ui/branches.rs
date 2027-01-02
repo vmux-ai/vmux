@@ -7,14 +7,11 @@ use vmux_ui::components::empty_state::EmptyState;
 use vmux_ui::components::error_state::ErrorState;
 use vmux_ui::components::manager::ManagerSearch;
 use vmux_ui::components::tree_row::FileTree;
-use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::LineIcon;
 
-use crate::event::{
-    BranchDraftRequest, BranchFileEntry, BranchFilesNextRequest, BranchFilesRetryRequest,
-    BranchPromptCloseRequest, BranchSubmitRequest,
-};
+use super::callbacks::Callbacks;
+use crate::event::BranchFileEntry;
 use crate::state::BranchPrompt;
 
 use tree::{BranchFileTree, BranchFileTreeView};
@@ -24,6 +21,7 @@ mod tree;
 
 #[component]
 pub(super) fn BranchPromptDialog() -> Element {
+    let callbacks = try_use_context::<Callbacks>().unwrap_or_default();
     let state = use_context::<super::state::PageState>();
     let controller = (state.controller)();
     let draft = controller.branch_draft;
@@ -41,13 +39,13 @@ pub(super) fn BranchPromptDialog() -> Element {
                     placeholder: translate("git-new-branch"),
                     submit_disabled,
                     on_input: move |draft| {
-                        let _ = send(&BranchDraftRequest { draft });
+                        callbacks.on_branch_draft.call(draft);
                     },
                     on_submit: move |_| {
-                        let _ = send(&BranchSubmitRequest);
+                        callbacks.on_branch_submit.call(());
                     },
                     on_dismiss: move |_| {
-                        let _ = send(&BranchPromptCloseRequest);
+                        callbacks.on_branch_prompt_close.call(());
                     },
                 }
             }
@@ -57,10 +55,10 @@ pub(super) fn BranchPromptDialog() -> Element {
                 open: true,
                 title: translate("git-delete-branch"),
                 on_confirm: move |_| {
-                    let _ = send(&BranchSubmitRequest);
+                    callbacks.on_branch_submit.call(());
                 },
                 on_cancel: move |_| {
-                    let _ = send(&BranchPromptCloseRequest);
+                    callbacks.on_branch_prompt_close.call(());
                 },
                 code { class: "rounded-md bg-foreground/[0.05] px-2 py-1 text-sm text-foreground", "{branch}" }
             }
@@ -82,6 +80,7 @@ pub(super) fn BranchesCard(
     onfileselect: EventHandler<String>,
 ) -> Element {
     let _ = files_total;
+    let callbacks = try_use_context::<Callbacks>().unwrap_or_default();
     let mut file_query = file_query;
     let query = file_query().trim().to_lowercase();
     let visible_files = files
@@ -96,7 +95,7 @@ pub(super) fn BranchesCard(
                 class: "min-h-40".to_string(),
                 message: files_error.clone(),
                 on_retry: move |_| {
-                    let _ = send(&BranchFilesRetryRequest);
+                    callbacks.on_branch_files_retry.call(());
                 },
             }
         })
@@ -108,7 +107,7 @@ pub(super) fn BranchesCard(
                 action_label: files_has_more.then(|| translate("common-expand")),
                 on_action: files_has_more.then(|| {
                     EventHandler::new(move |_| {
-                        let _ = send(&BranchFilesNextRequest);
+                        callbacks.on_branch_files_next.call(());
                     })
                 }),
                 class: "min-h-24 py-6".to_string(),
@@ -123,7 +122,7 @@ pub(super) fn BranchesCard(
                 class: "min-h-24".to_string(),
                 message: files_error,
                 on_retry: move |_| {
-                    let _ = send(&BranchFilesRetryRequest);
+                    callbacks.on_branch_files_retry.call(());
                 },
             }
         }

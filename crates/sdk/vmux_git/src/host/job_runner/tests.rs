@@ -401,7 +401,10 @@ fn failed_diff_job_clears_loading_with_visible_error() {
     let mut app = app();
     let webview = owner(&mut app);
     let repo = test_repo::init();
-    let request = crate::event::RepositoryRequest::from(repo.path().to_string_lossy().into_owned());
+    let request = crate::event::RepositoryRequest::from((
+        Entity::PLACEHOLDER,
+        repo.path().to_string_lossy().into_owned(),
+    ));
     let mut repository = RepositorySnapshot::from(&request);
     repository.repo_root = repo.path().to_string_lossy().into_owned();
     repository.path.clone_from(&repository.repo_root);
@@ -462,8 +465,10 @@ fn stale_operation_output_does_not_mutate_a_different_repository() {
     let second = test_repo::init();
     let mut app = App::new();
     app.add_plugins((vmux_job::JobsPlugin, JobPlugin));
-    let request =
-        crate::event::RepositoryRequest::from(second.path().to_string_lossy().into_owned());
+    let request = crate::event::RepositoryRequest::from((
+        Entity::PLACEHOLDER,
+        second.path().to_string_lossy().into_owned(),
+    ));
     let mut repository = RepositorySnapshot::from(&request);
     repository.path = second.path().to_string_lossy().into_owned();
     repository.repo_root = repository.path.clone();
@@ -514,8 +519,10 @@ fn stale_operation_failure_does_not_mutate_a_different_repository() {
     let second = test_repo::init();
     let mut app = App::new();
     app.add_plugins((vmux_job::JobsPlugin, JobPlugin));
-    let request =
-        crate::event::RepositoryRequest::from(second.path().to_string_lossy().into_owned());
+    let request = crate::event::RepositoryRequest::from((
+        Entity::PLACEHOLDER,
+        second.path().to_string_lossy().into_owned(),
+    ));
     let mut repository = RepositorySnapshot::from(&request);
     repository.path = second.path().to_string_lossy().into_owned();
     repository.repo_root = repository.path.clone();

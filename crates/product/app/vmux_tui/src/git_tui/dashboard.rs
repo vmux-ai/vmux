@@ -6,7 +6,7 @@ use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::tui::Rgb;
 use vmux_ui::tui::prelude::*;
 
-use vmux_git::event::PanelSelectRequest;
+use vmux_contract::git_ui::PanelSelectRequest;
 use vmux_git::state::Panel;
 use vmux_git::ui::state::PageState;
 

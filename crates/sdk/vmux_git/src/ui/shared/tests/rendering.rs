@@ -11,12 +11,12 @@ use dioxus::html::{
     set_event_converter,
 };
 use dioxus::prelude::*;
-use vmux_api::BinEvent;
 use vmux_ui::i18n::translate;
 use vmux_ui::scroll::Target;
-use vmux_ui::transport::{HostBinding, HostEffect, HostPayload, PageHost};
+use vmux_ui::transport::{HostBinding, HostEffect, PageHost};
 
-use crate::event::{DiffKind, DiffLine, DiffSeekRequest, GitDiffRow, GitDiffViewport, StyledSpan};
+use crate::event::{DiffKind, DiffLine, GitDiffRow, GitDiffViewport, StyledSpan};
+use crate::ui::DiffCallbacks;
 
 use super::super::DiffView;
 
@@ -30,21 +30,8 @@ struct ScrollRequests(
 #[derive(Clone, Default)]
 struct RevealProbe(Rc<RefCell<Option<Signal<Target>>>>);
 
-#[derive(Default)]
-struct ReadRequests(RefCell<Vec<(String, Vec<u8>)>>);
-
-impl ReadRequests {
-    fn binding(self: &Rc<Self>) -> HostBinding {
-        let host = Rc::clone(self);
-        HostBinding::from(PageHost {
-            send: Box::new(move |id, bytes| {
-                host.0.borrow_mut().push((id.to_string(), bytes.to_vec()));
-                Ok(())
-            }),
-            ..PageHost::default()
-        })
-    }
-}
+#[derive(Clone, Default)]
+struct SeekRequests(Rc<RefCell<Vec<(u64, u64, String)>>>);
 
 impl ScrollRequests {
     fn binding(self: &Rc<Self>) -> HostBinding {
@@ -185,10 +172,19 @@ fn InitialDiffFiles(probe: Rc<RefCell<Option<Signal<Option<GitDiffViewport>>>>>)
     });
     let rows_from = use_signal(|| None);
     let loading = viewport.read().is_none();
+    let callbacks = use_hook(|| {
+        try_consume_context::<SeekRequests>().map(|seeks| DiffCallbacks {
+            on_seek: EventHandler::new(move |request| {
+                seeks.0.borrow_mut().push(request);
+            }),
+            ..Default::default()
+        })
+    });
     rsx! { DiffView {
         repo_root, path, viewport, display_rows, rows_from, loading,
         expected_paths: vec!["first.rs".to_string(), "second.rs".to_string()],
         visible: true,
+        callbacks,
     } }
 }
 
@@ -549,7 +545,7 @@ fn template_node_contains_text(node: &TemplateNode, target: &str) -> bool {
 #[test]
 fn scrolling_to_a_pending_file_requests_that_file_without_navigation() {
     set_event_converter(Box::new(SerializedHtmlEventConverter));
-    let requests = Rc::new(ReadRequests::default());
+    let requests = SeekRequests::default();
     let probe = Rc::new(RefCell::new(None));
     let mut dom = VirtualDom::new_with_props(
         InitialDiffFiles,
@@ -557,7 +553,7 @@ fn scrolling_to_a_pending_file_requests_that_file_without_navigation() {
             probe: probe.clone(),
         },
     );
-    dom.provide_root_context(requests.binding());
+    dom.provide_root_context(requests.clone());
     let initial = dom.rebuild_to_vec();
     let scroll_node = initial
         .edits
@@ -590,10 +586,5 @@ fn scrolling_to_a_pending_file_requests_that_file_without_navigation() {
     dom.render_immediate_to_vec();
 
     let sent = requests.0.borrow();
-    assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].0, DiffSeekRequest::id());
-    let HostPayload(request) =
-        HostPayload::<DiffSeekRequest>::try_from(sent[0].1.as_slice()).unwrap();
-    assert_eq!(request.path, "second.rs");
-    assert_eq!((request.generation, request.revision), (1, 1));
+    assert_eq!(sent.as_slice(), [(1, 1, "second.rs".to_string())]);
 }

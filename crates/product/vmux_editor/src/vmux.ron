@@ -217,6 +217,7 @@
                 "FilePanelPick",
                 "CommitRequest",
                 "PushRequest",
+                "DiffRevealRequest",
                 "HunkRequest",
                 "AnnotationDraftOpenRequest",
                 "FileGitBranchesRequest",

@@ -1,4 +1,5 @@
 use bevy_app::{App, Plugin};
+use vmux_contract::git_ui::GitUiBridgePlugin;
 use vmux_contract::git_url::{GIT_PAGE_URL, GitFeature, LEGACY_GIT_PAGE_URL, PROJECTS_PAGE_URL};
 use vmux_git::{GitReviewPlugin, RouteCodec};
 use vmux_manifest::manifest::ManifestPlugin;
@@ -25,6 +26,7 @@ impl Plugin for GitTuiPlugin {
                     attached_prefixes: &[PROJECTS_PAGE_URL],
                 },
             },
+            GitUiBridgePlugin,
         ));
         app.world_mut().spawn((
             TuiPageRegistration {

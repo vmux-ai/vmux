@@ -442,10 +442,7 @@ fn forward(
             });
         }
         AddressIntent::Branches => {
-            commands.trigger(vmux_ecs::UiEvent {
-                page: webview,
-                payload: FileGitBranchesRequest,
-            });
+            commands.trigger(FileGitBranchesRequest { page: webview });
         }
         AddressIntent::Siblings { path } => {
             commands.trigger(vmux_ecs::UiEvent {

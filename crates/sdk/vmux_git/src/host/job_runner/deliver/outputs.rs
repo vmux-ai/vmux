@@ -228,13 +228,10 @@ fn diff(
                     budget.batches > 0 && budget.rows > 0
                 })
             {
-                let payload = DiffNextRequest {
+                commands.trigger(DiffNextRequest {
+                    page: webview,
                     generation: query.generation,
                     revision: query.revision,
-                };
-                commands.trigger(vmux_ecs::UiEvent {
-                    page: webview,
-                    payload,
                 });
             }
             commands.entity(entity).despawn();
