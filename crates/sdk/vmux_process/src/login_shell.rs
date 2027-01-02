@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+#[cfg(test)]
 use std::env;
 use std::mem;
 use std::path::{Path, PathBuf};
@@ -11,11 +12,29 @@ use portable_pty::CommandBuilder;
 #[cfg(test)]
 use portable_pty::{NativePtySystem, PtySize, PtySystem};
 use vmux_job::CancelToken;
+use vmux_path::EnvText;
 
 use crate::platform::{CapturedPtyOutput, NuConfigPaths};
 
 const ENV_BEGIN: &str = "__VMUX_LOGIN_ENV_BEGIN_7Qz9__";
 const ENV_END: &str = "__VMUX_LOGIN_ENV_END_7Qz9__";
+const ISOLATED_ENV_VARS: &[&str] = &[
+    "VMUX_TEST_ENV_KEYS",
+    "HOME",
+    "RUSTUP_HOME",
+    "PATH",
+    "TMPDIR",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "SHELL",
+    "VMUX_DATA_DIR",
+    "VMUX_PROFILE",
+    "VMUX_TEST",
+    "ANTHROPIC_API_KEY",
+    "OPENAI_API_KEY",
+    "MISTRAL_API_KEY",
+];
 
 #[derive(bevy_ecs::prelude::Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ProcessEnvConfig {
@@ -31,27 +50,20 @@ pub(crate) struct CurrentProcessEnv;
 
 impl From<CurrentProcessEnv> for ProcessEnvConfig {
     fn from(_: CurrentProcessEnv) -> Self {
-        let mut config = Self::default();
-        for (key, value) in env::vars_os() {
-            if let Some(name) = key.to_str() {
-                match name {
-                    "SHELL" => config.shell = value.to_str().map(str::to_string),
-                    "HOME" if !value.is_empty() => config.home = Some(PathBuf::from(&value)),
-                    "ZDOTDIR" => config.zdotdir = value.to_str().map(str::to_string),
-                    "NU_CONFIG_DIR" if !value.is_empty() => {
-                        config.nu_config_dir = Some(PathBuf::from(&value));
-                    }
-                    "XDG_CONFIG_HOME" if !value.is_empty() => {
-                        config.xdg_config_home = Some(PathBuf::from(&value));
-                    }
-                    _ => {}
-                }
-            }
-            if let (Ok(k), Ok(v)) = (key.into_string(), value.into_string()) {
-                config.vars.push((k, v));
+        let mut vars = Vec::new();
+        for &name in ISOLATED_ENV_VARS {
+            if let Some(value) = EnvText::from(name).0 {
+                vars.push((name.to_string(), value));
             }
         }
-        config
+        Self {
+            vars,
+            shell: EnvText::from("SHELL").0,
+            home: EnvText::from("HOME").0.map(PathBuf::from),
+            zdotdir: EnvText::from("ZDOTDIR").0,
+            nu_config_dir: EnvText::from("NU_CONFIG_DIR").0.map(PathBuf::from),
+            xdg_config_home: EnvText::from("XDG_CONFIG_HOME").0.map(PathBuf::from),
+        }
     }
 }
 

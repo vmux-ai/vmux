@@ -1,5 +1,3 @@
-#[cfg(not(unix))]
-use std::env;
 use std::fs;
 #[cfg(not(unix))]
 use std::fs::Metadata;
@@ -7,6 +5,8 @@ use std::fs::Metadata;
 use std::path::Path;
 use std::path::PathBuf;
 
+#[cfg(not(unix))]
+use vmux_path::EnvText;
 use vmux_path::UserHome;
 
 use super::{
@@ -46,8 +46,8 @@ impl TryFrom<(&Path, &[u8])> for CreatedSymlink {
 impl From<()> for HostDeviceName {
     fn from((): ()) -> Self {
         Self(["COMPUTERNAME", "HOSTNAME"].into_iter().find_map(|key| {
-            env::var(key)
-                .ok()
+            EnvText::from(key)
+                .0
                 .map(|device| device.trim().to_string())
                 .filter(|device| !device.is_empty())
         }))

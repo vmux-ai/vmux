@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::env;
 use std::io::Read;
 use std::sync::Mutex;
 
@@ -8,6 +7,7 @@ use serde_json::Value;
 use url::Url;
 use vmux_http::client::{Client, ClientRequest, ClientResponse as Response};
 use vmux_http::{Method, StatusCode};
+use vmux_path::EnvText;
 
 use crate::mcp_config::AuthSpec;
 use crate::mcp_oauth::OauthFlow;
@@ -16,6 +16,7 @@ use crate::proxy::{MAX_EVENT_BYTES, SseFramePump};
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct McpEnvConfig {
     pub(crate) vars: BTreeMap<String, String>,
+    pub(crate) inherit_process: bool,
 }
 
 pub(crate) struct ProcessMcpEnv;
@@ -23,8 +24,22 @@ pub(crate) struct ProcessMcpEnv;
 impl From<ProcessMcpEnv> for McpEnvConfig {
     fn from(_: ProcessMcpEnv) -> Self {
         Self {
-            vars: env::vars().collect(),
+            vars: BTreeMap::new(),
+            inherit_process: true,
         }
+    }
+}
+
+pub(crate) struct EnvValue(pub(crate) Option<String>);
+
+impl From<(&McpEnvConfig, &str)> for EnvValue {
+    fn from((config, key): (&McpEnvConfig, &str)) -> Self {
+        Self(config.vars.get(key).cloned().or_else(|| {
+            config
+                .inherit_process
+                .then(|| EnvText::from(key).0)
+                .flatten()
+        }))
     }
 }
 
@@ -62,13 +77,13 @@ impl TryFrom<&HeaderBuildRequest<'_>> for BuiltProxyHeaders {
     fn try_from(req: &HeaderBuildRequest<'_>) -> Result<Self, Self::Error> {
         let mut resolved = req.headers.clone();
         for (name, variable) in req.header_env {
-            if let Some(value) = req.builder.env.vars.get(variable) {
+            if let Some(value) = EnvValue::from((&req.builder.env, variable.as_str())).0 {
                 resolved.retain(|existing, _| !existing.eq_ignore_ascii_case(name));
-                resolved.insert(name.clone(), value.clone());
+                resolved.insert(name.clone(), value);
             }
         }
         if let Some(variable) = req.bearer_env
-            && let Some(value) = req.builder.env.vars.get(variable)
+            && let Some(value) = EnvValue::from((&req.builder.env, variable)).0
         {
             resolved.retain(|name, _| !name.eq_ignore_ascii_case("authorization"));
             resolved.insert("Authorization".to_string(), format!("Bearer {value}"));

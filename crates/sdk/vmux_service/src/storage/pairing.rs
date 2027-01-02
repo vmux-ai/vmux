@@ -1,8 +1,9 @@
-use std::env;
 use std::ffi::OsString;
 use std::io;
 use std::path::PathBuf;
 use std::time::Duration;
+
+use vmux_path::EnvText;
 
 use super::credential::WaitedAccountRelayCredential;
 use super::file::{PrivateFileWritten, RemoteFileText};
@@ -39,24 +40,14 @@ pub(crate) struct ProcessServiceEnv;
 
 impl From<ProcessServiceEnv> for EnvConfig {
     fn from(_: ProcessServiceEnv) -> Self {
-        let mut config = Self::default();
-        for (key, value) in env::vars_os() {
-            if key == "VMUX_REMOTE_RELAY_URL" {
-                if let Ok(raw) = value.into_string() {
-                    config.remote_relay_url = Some(raw);
-                }
-            } else if key == "SHELL" {
-                if let Ok(raw) = value.into_string() {
-                    let trimmed = raw.trim();
-                    if !trimmed.is_empty() {
-                        config.shell = Some(trimmed.to_string());
-                    }
-                }
-            } else if key == "XDG_CONFIG_HOME" {
-                config.xdg_config_home = Some(value);
-            }
+        Self {
+            remote_relay_url: EnvText::from("VMUX_REMOTE_RELAY_URL").0,
+            shell: EnvText::from("SHELL").0.and_then(|raw| {
+                let trimmed = raw.trim();
+                (!trimmed.is_empty()).then(|| trimmed.to_string())
+            }),
+            xdg_config_home: EnvText::from("XDG_CONFIG_HOME").0.map(OsString::from),
         }
-        config
     }
 }
 

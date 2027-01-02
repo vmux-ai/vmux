@@ -136,9 +136,6 @@ impl From<(&str, &[String], &CancelToken)> for CapturedPtyOutput {
         let mut cmd = CommandBuilder::new(shell);
         cmd.args(args);
         let env = ProcessEnvConfig::from(CurrentProcessEnv);
-        for (key, value) in env.vars {
-            cmd.env(key, value);
-        }
         cmd.env("TERM", "xterm-256color");
         if let Some(home) = env.home {
             cmd.cwd(home);

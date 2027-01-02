@@ -9,6 +9,7 @@ use vmux_ecs::{Operation, OperationState};
 use vmux_job::{
     JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning, WorkerTaskSpawned,
 };
+use vmux_path::EnvText;
 
 use super::hydration::{AttachmentMedia, AttachmentThumbnail};
 use super::search::ComposerFileQuery;
@@ -25,9 +26,7 @@ struct ProcessSessionEnv;
 impl From<ProcessSessionEnv> for SessionEnvConfig {
     fn from(_: ProcessSessionEnv) -> Self {
         Self {
-            xdg_cache_home: env::var_os("XDG_CACHE_HOME")
-                .filter(|value| !value.is_empty())
-                .map(PathBuf::from),
+            xdg_cache_home: EnvText::from("XDG_CACHE_HOME").0.map(PathBuf::from),
             home_dir: vmux_path::UserHome::current().map(PathBuf::from),
         }
     }

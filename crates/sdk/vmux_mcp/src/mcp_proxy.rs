@@ -13,8 +13,8 @@ use crate::proxy::StdioRelay;
 
 use relay::ProxyHeaderBuilder;
 pub(crate) use relay::{
-    BuiltProxyHeaders, HeaderBuildRequest, HttpRelay, HttpRelayPost, McpEnvConfig, ProcessMcpEnv,
-    RelayResponseFrames,
+    BuiltProxyHeaders, EnvValue, HeaderBuildRequest, HttpRelay, HttpRelayPost, McpEnvConfig,
+    ProcessMcpEnv, RelayResponseFrames,
 };
 
 mod relay;

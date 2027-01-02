@@ -18,7 +18,7 @@ use vmux_ecs::cli::{CliArgValue, CliFlag, CliInvocation, CliOutcome, CliSet, Cli
 use vmux_manifest::manifest::ManifestPlugin;
 
 use crate::disclosure::ToolDisclosureMode;
-use crate::mcp_proxy::McpEnvConfig;
+use crate::mcp_proxy::{EnvValue, McpEnvConfig};
 use crate::protocol::{McpConfig, McpInput, McpOutput, McpPlugin, McpRuntime, McpSet, Server};
 
 pub struct McpCliPlugin;
@@ -135,11 +135,10 @@ fn start_stdio(
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_string);
+        let full_tools_env = EnvValue::from((&*env, ToolDisclosureMode::FULL_TOOLS_ENV)).0;
         let disclosure_mode = ToolDisclosureMode::from((
             CliFlag::from((invocation, "full_tools")).0,
-            env.vars
-                .get(ToolDisclosureMode::FULL_TOOLS_ENV)
-                .map(String::as_str),
+            full_tools_env.as_deref(),
         ));
         let config = match McpConfig::try_from((invocation, profile.as_deref(), runtime.clone())) {
             Ok(parsed) => parsed,
