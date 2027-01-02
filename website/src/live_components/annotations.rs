@@ -234,13 +234,13 @@ mod tests {
     use dioxus_html::{
         EventData, SerializedFormData, SerializedHtmlEventConverter, SerializedMouseData,
     };
-    use vmux_ui::i18n::{Locale, translate};
+    use vmux_ui::i18n::{CurrentLocale, Locale, translate};
 
     use super::*;
 
     #[test]
     fn annotations_preview_roundtrips_real_tray_actions_and_toggles_popover() {
-        Locale::from("en-US").make_current();
+        let _ = CurrentLocale::from(&Locale::from("en-US"));
         dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
         let mut dom = VirtualDom::new_with_props(
             AnnotationsPreview,

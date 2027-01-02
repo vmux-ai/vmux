@@ -8,7 +8,7 @@ use vmux_ui::components::input::{Input, InputSize};
 use vmux_ui::components::select::{SelectField, SelectOptionItem, SelectSize};
 use vmux_ui::components::switch::Switch;
 use vmux_ui::components::theme_picker::ThemePresetPicker;
-use vmux_ui::i18n::Locale as VmuxLocale;
+use vmux_ui::i18n::{Autonym, AvailableLocales, Locale as VmuxLocale, LocalizedText};
 use vmux_ui::theme::ThemePreset;
 
 #[component]
@@ -145,7 +145,8 @@ fn preset_options(locale: &VmuxLocale) -> Vec<SelectOptionItem> {
         .iter()
         .map(|preset| {
             let id = preset.as_ref();
-            let label = locale.translate(&format!("schema-preset-{id}"));
+            let key = format!("schema-preset-{id}");
+            let label = String::from(LocalizedText(locale, &key));
             SelectOptionItem::from((id, label))
         })
         .collect()
@@ -157,10 +158,14 @@ pub(super) fn ThemesPreview() -> Element {
     let mut preset = use_signal(|| "studio-dusk".to_string());
     let locale = VmuxLocale::from(crate::i18n::current_locale().code());
     let mode_options = vec![
-        SelectOptionItem::from(("light", locale.translate("schema-light"))),
-        SelectOptionItem::from(("dark", locale.translate("schema-dark"))),
+        SelectOptionItem::from((
+            "light",
+            String::from(LocalizedText(&locale, "schema-light")),
+        )),
+        SelectOptionItem::from(("dark", String::from(LocalizedText(&locale, "schema-dark")))),
     ];
     let preset_items = preset_options(&locale);
+    let appearance_label = String::from(LocalizedText(&locale, "schema-appearance"));
 
     rsx! {
         div { class: "overflow-hidden rounded-2xl border border-border bg-surface/60",
@@ -170,12 +175,12 @@ pub(super) fn ThemesPreview() -> Element {
                 "data-preset": "{preset()}",
                 div { class: "mx-auto max-w-2xl rounded-xl border border-border/70 bg-card/60 px-5 py-4 shadow-xs",
                     p { class: "mb-3 text-xs font-semibold text-foreground",
-                        "{locale.translate(\"schema-appearance\")}"
+                        "{appearance_label}"
                     }
                     div { class: "divide-y divide-border/60",
                         FormField {
-                            label: locale.translate("schema-mode"),
-                            description: Some(locale.translate("schema-mode-detail")),
+                            label: String::from(LocalizedText(&locale, "schema-mode")),
+                            description: Some(String::from(LocalizedText(&locale, "schema-mode-detail"))),
                             layout: FieldLayout::Inline,
                             dirty: mode() != "light",
                             on_reset: move |()| mode.set("light".to_string()),
@@ -188,8 +193,8 @@ pub(super) fn ThemesPreview() -> Element {
                             }
                         }
                         FormField {
-                            label: locale.translate("schema-theme-preset"),
-                            description: Some(locale.translate("schema-theme-preset-detail")),
+                            label: String::from(LocalizedText(&locale, "schema-theme-preset")),
+                            description: Some(String::from(LocalizedText(&locale, "schema-theme-preset-detail"))),
                             layout: FieldLayout::Stacked,
                             dirty: preset() != "default",
                             on_reset: move |()| preset.set("default".to_string()),
@@ -224,35 +229,36 @@ pub(super) fn LocalizationPreview() -> Element {
     let current_tag = active_tag();
     let locale = VmuxLocale::from(current_tag.as_str());
     let is_rtl =
-        crate::i18n::Locale::from_tag(locale.as_str()).is_some_and(crate::i18n::Locale::is_rtl);
+        crate::i18n::Locale::from_tag(locale.as_ref()).is_some_and(crate::i18n::Locale::is_rtl);
     let dir = if is_rtl { "rtl" } else { "ltr" };
-    let locales: Vec<VmuxLocale> = VmuxLocale::available().collect();
+    let locales: Vec<VmuxLocale> = AvailableLocales.into_iter().collect();
     let select_items: Vec<SelectOptionItem> = locales
         .iter()
-        .map(|item| SelectOptionItem::from((item.as_str(), item.name())))
+        .map(|item| SelectOptionItem::from((item.as_ref(), Autonym::from(item).0)))
         .collect();
     let surface_labels = [
-        locale.translate("start-title"),
-        locale.translate("spaces-title"),
-        locale.translate("layout-bookmark"),
-        locale.translate("command-terminal"),
-        locale.translate("shortcuts-title"),
-        locale.translate("settings-title"),
+        String::from(LocalizedText(&locale, "start-title")),
+        String::from(LocalizedText(&locale, "spaces-title")),
+        String::from(LocalizedText(&locale, "layout-bookmark")),
+        String::from(LocalizedText(&locale, "command-terminal")),
+        String::from(LocalizedText(&locale, "shortcuts-title")),
+        String::from(LocalizedText(&locale, "settings-title")),
     ];
+    let tagline = String::from(LocalizedText(&locale, "start-tagline"));
 
     rsx! {
         div { class: "overflow-hidden rounded-2xl border border-border bg-surface/60",
             div { class: "bg-bg/70 px-6 py-8",
                 div {
                     dir: "{dir}",
-                    lang: "{locale.as_str()}",
+                    lang: "{locale.as_ref()}",
                     class: "mx-auto max-w-2xl rounded-xl border border-border/70 bg-card/60 px-5 py-4 shadow-xs",
                     FormField {
-                        label: locale.translate("schema-language"),
-                        description: Some(locale.translate("schema-language-detail")),
+                        label: String::from(LocalizedText(&locale, "schema-language")),
+                        description: Some(String::from(LocalizedText(&locale, "schema-language-detail"))),
                         layout: FieldLayout::Inline,
                         dirty: current_tag != crate::i18n::current_locale().code(),
-                        reset_label: locale.translate("common-reset"),
+                        reset_label: String::from(LocalizedText(&locale, "common-reset")),
                         on_reset: move |()| {
                             active_tag.set(crate::i18n::current_locale().code().to_string());
                         },
@@ -268,10 +274,10 @@ pub(super) fn LocalizationPreview() -> Element {
                     div { class: "mt-4 border-t border-border/60 pt-3.5",
                         div { class: "flex flex-wrap items-center justify-between gap-2",
                             p { class: "text-xs font-medium text-muted-foreground",
-                                "{locale.translate(\"start-tagline\")}"
+                                "{tagline}"
                             }
                             div { class: "flex items-center gap-1.5",
-                                Badge { tone: BadgeTone::Info, "{locale.as_str()}" }
+                                Badge { tone: BadgeTone::Info, "{locale.as_ref()}" }
                                 Badge {
                                     tone: if is_rtl { BadgeTone::Primary } else { BadgeTone::Neutral },
                                     if is_rtl { "RTL" } else { "LTR" }
@@ -296,9 +302,9 @@ pub(super) fn LocalizationPreview() -> Element {
                 span { class: "mr-1 font-mono text-[11px] text-text-faint", "locale" }
                 for item in locales {
                     {
-                        let tag = item.as_str().to_string();
+                        let tag = item.as_ref().to_string();
                         let selected = tag == current_tag;
-                        let name = item.name().to_string();
+                        let name = Autonym::from(&item).0.to_string();
                         let click_tag = tag.clone();
                         rsx! {
                             Button {
@@ -321,12 +327,13 @@ pub(super) fn LocalizationPreview() -> Element {
 mod tests {
     use dioxus::core::{AttributeValue, Event, Mutation};
     use dioxus_html::{EventData, SerializedHtmlEventConverter, SerializedMouseData};
+    use vmux_ui::i18n::CurrentLocale;
 
     use super::*;
 
     #[test]
     fn themes_preview_clicks_preset_swatch_and_resets() {
-        VmuxLocale::from("en-US").make_current();
+        let _ = CurrentLocale::from(&VmuxLocale::from("en-US"));
         dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
         let mut dom = VirtualDom::new(ThemesPreview);
         let initial = dom.rebuild_to_vec();
@@ -365,7 +372,7 @@ mod tests {
 
     #[test]
     fn localization_preview_switches_arabic_rtl_and_japanese() {
-        VmuxLocale::from("en-US").make_current();
+        let _ = CurrentLocale::from(&VmuxLocale::from("en-US"));
         dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
         let mut dom = VirtualDom::new(LocalizationPreview);
         let initial = dom.rebuild_to_vec();
