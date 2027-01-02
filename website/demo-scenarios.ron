@@ -63,7 +63,7 @@
             boot_vm: false,
             watch_paths: [
                 "crates/product/vmux_browser/src",
-                "crates/product/vmux_knowledge/src",
+                "crates/sdk/vmux_knowledge/src",
             ],
             seed_note: Some((
                 filename: "kyoto-guide.md",
@@ -389,7 +389,7 @@
             boot_vm: false,
             watch_paths: [
                 "crates/product/vmux_browser/src",
-                "crates/product/vmux_knowledge/src",
+                "crates/sdk/vmux_knowledge/src",
             ],
             seed_note: Some((
                 filename: "macbook-ai-shortlist.md",
@@ -413,7 +413,7 @@
             boot_vm: false,
             watch_paths: [
                 "crates/product/vmux_browser/src",
-                "crates/product/vmux_knowledge/src",
+                "crates/sdk/vmux_knowledge/src",
             ],
             seed_note: Some((
                 filename: "lisbon-weekend.md",
@@ -437,7 +437,7 @@
             boot_vm: false,
             watch_paths: [
                 "crates/product/vmux_browser/src",
-                "crates/product/vmux_knowledge/src",
+                "crates/sdk/vmux_knowledge/src",
             ],
             seed_note: Some((
                 filename: "chickpea-spinach-rice.md",
@@ -461,7 +461,7 @@
             boot_vm: false,
             watch_paths: [
                 "crates/product/vmux_browser/src",
-                "crates/product/vmux_knowledge/src",
+                "crates/sdk/vmux_knowledge/src",
             ],
             seed_note: Some((
                 filename: "custom-bike-build.md",
@@ -485,7 +485,7 @@
             boot_vm: false,
             watch_paths: [
                 "crates/product/vmux_browser/src",
-                "crates/product/vmux_knowledge/src",
+                "crates/sdk/vmux_knowledge/src",
             ],
             seed_note: Some((
                 filename: "weekend-snow-report.md",

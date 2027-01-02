@@ -1,0 +1,52 @@
+[package]
+name = "vmux_knowledge"
+description = "Headless Markdown knowledge graph, frontmatter, outline, rename, and vault indexing for Vmux"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["notes", "knowledge", "markdown", "bevy", "vmux"]
+categories = ["text-processing", "data-structures"]
+
+[features]
+default = ["host"]
+host = [
+    "dep:bevy_app",
+    "dep:bevy_ecs",
+    "dep:bevy_tasks",
+    "dep:serde_json",
+    "dep:toml",
+    "dep:tracing",
+    "dep:vmux_ecs",
+    "vmux_ecs/watch",
+    "dep:vmux_git",
+    "dep:vmux_path",
+    "dep:vmux_profile",
+]
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+bevy_app = { workspace = true, optional = true }
+bevy_ecs = { workspace = true, optional = true }
+bevy_tasks = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+toml = { workspace = true, optional = true }
+tracing = { workspace = true, optional = true }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", default-features = false, optional = true }
+vmux_git = { version = "=0.0.35", path = "../vmux_git", optional = true }
+vmux_markdown = { version = "=0.0.35", path = "../vmux_markdown" }
+vmux_path = { version = "=0.0.35", path = "../vmux_path", optional = true }
+vmux_profile = { version = "=0.0.35", path = "../vmux_profile", optional = true }
+
+[target.'cfg(unix)'.dev-dependencies]
+libc = { workspace = true }
+
+[dev-dependencies]
+vmux_test = { version = "=0.0.35", path = "../vmux_test" }
+
+[lints]
+workspace = true

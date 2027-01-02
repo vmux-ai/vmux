@@ -32,6 +32,8 @@ pub use vmux_command as command;
 pub use vmux_container as container;
 #[cfg(feature = "ecs")]
 pub use vmux_contract as contract;
+#[cfg(feature = "desktop")]
+pub use vmux_contract::knowledge::ExpandedKnowledgeDirs;
 #[cfg(feature = "ecs")]
 pub use vmux_ecs as ecs;
 #[cfg(feature = "runner")]

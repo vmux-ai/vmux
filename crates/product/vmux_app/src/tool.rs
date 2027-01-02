@@ -1,4 +1,5 @@
 use bevy_app::{App, Plugin};
+use vmux_contract::knowledge::KnowledgeToolPlugin;
 use vmux_manifest::manifest::ManifestPlugin;
 use vmux_session::host::ChatToolPlugin;
 use vmux_shell::tool::LayoutToolPlugin;
@@ -30,7 +31,7 @@ impl Plugin for VmuxToolPlugin {
             vmux_extension::ExtensionToolPlugin,
             ChatToolPlugin,
             vmux_editor::FileToolPlugin,
-            vmux_knowledge::KnowledgeToolPlugin,
+            KnowledgeToolPlugin,
             vmux_vault::VaultToolPlugin,
             LayoutToolPlugin,
             vmux_bookmark::BookmarkToolPlugin,

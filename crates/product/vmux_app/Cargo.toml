@@ -177,7 +177,7 @@ acp = [
     "vmux_agent/host",
 ]
 knowledge-core = ["ecs", "dep:vmux_knowledge"]
-knowledge = ["knowledge-core", "runtime", "vmux_knowledge/host"]
+knowledge = ["knowledge-core", "runtime", "vmux_knowledge/host", "vmux_contract/knowledge"]
 history-core = ["ecs", "dep:vmux_history"]
 history = ["history-core", "runtime", "vmux_history/host"]
 simulator = ["layout-runtime", "dep:vmux_simulator"]
@@ -235,7 +235,7 @@ vmux_input = { version = "=0.0.35", path = "../../sdk/vmux_input", optional = tr
 vmux_inspect = { version = "=0.0.35", path = "../../sdk/vmux_inspect", optional = true }
 vmux_inspector = { version = "=0.0.35", path = "../../sdk/vmux_inspector", default-features = false, optional = true }
 vmux_job = { version = "=0.0.35", path = "../../sdk/vmux_job", optional = true }
-vmux_knowledge = { version = "=0.0.35", path = "../vmux_knowledge", default-features = false, optional = true }
+vmux_knowledge = { version = "=0.0.35", path = "../../sdk/vmux_knowledge", default-features = false, optional = true }
 vmux_layout = { version = "=0.0.35", path = "../../sdk/vmux_layout", optional = true }
 vmux_lsp = { version = "=0.0.35", path = "../../sdk/vmux_lsp", optional = true }
 vmux_mcp = { version = "=0.0.35", path = "../../sdk/vmux_mcp", default-features = false, optional = true }
