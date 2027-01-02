@@ -4,6 +4,7 @@ use std::sync::atomic::Ordering;
 use attachment::{AttachmentFailed, AttachmentSet, Attempt, NativePaths, Phase};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_tasks::{IoTaskPool, TaskPoolBuilder};
 pub use core_simulator::CoreSimulatorKeyboard;
 pub use device::{Axe, Device};
 pub(crate) use input::{HidPrimitive, HidRequest};
@@ -62,6 +63,12 @@ impl Plugin for SimulatorPlugin {
         if !self.runtime {
             return;
         }
+        IoTaskPool::get_or_init(|| {
+            TaskPoolBuilder::new()
+                .num_threads(2)
+                .thread_name("Simulator I/O".into())
+                .build()
+        });
         let world = app.world_mut();
         if let Some(mut existing) = world.query::<&mut StreamOrigin>().iter_mut(world).next() {
             existing.0 = self.stream_origin.clone();
