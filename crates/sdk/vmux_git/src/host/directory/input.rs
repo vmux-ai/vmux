@@ -2,7 +2,6 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{
     DirectoryActivateRequest, DirectoryAscendRequest, DirectoryDescendRequest,
@@ -17,26 +16,15 @@ pub(super) struct DirectoryInputPlugin;
 
 impl Plugin for DirectoryInputPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiPlugin::events::<(
-            DirectoryOpenRequest,
-            DirectorySelectRequest,
-            DirectoryNextRequest,
-            DirectoryPreviousRequest,
-            DirectoryAscendRequest,
-            DirectoryDescendRequest,
-            DirectoryActivateRequest,
-            DirectoryParentRequest,
-            DirectoryToggleHiddenRequest,
-        )>())
-        .add_observer(open_request)
-        .add_observer(select_request)
-        .add_observer(next_request)
-        .add_observer(previous_request)
-        .add_observer(ascend_request)
-        .add_observer(descend_request)
-        .add_observer(activate_request)
-        .add_observer(parent_request)
-        .add_observer(toggle_hidden);
+        app.add_observer(open_request)
+            .add_observer(select_request)
+            .add_observer(next_request)
+            .add_observer(previous_request)
+            .add_observer(ascend_request)
+            .add_observer(descend_request)
+            .add_observer(activate_request)
+            .add_observer(parent_request)
+            .add_observer(toggle_hidden);
     }
 }
 
@@ -84,16 +72,16 @@ impl Command for SelectDirectoryIndex {
     }
 }
 
-fn open_request(trigger: On<UiEvent<DirectoryOpenRequest>>, mut commands: Commands) {
+fn open_request(trigger: On<DirectoryOpenRequest>, mut commands: Commands) {
     commands.trigger(DirectoryLoad {
         webview: trigger.event().page,
-        path: trigger.event().payload.path.clone(),
+        path: trigger.event().path.clone(),
         came_from: String::new(),
     });
 }
 
-fn select_request(trigger: On<UiEvent<DirectorySelectRequest>>, mut commands: Commands) {
-    let Ok(index) = usize::try_from(trigger.event().payload.index) else {
+fn select_request(trigger: On<DirectorySelectRequest>, mut commands: Commands) {
+    let Ok(index) = usize::try_from(trigger.event().index) else {
         return;
     };
     commands.queue(SelectDirectoryIndex {
@@ -103,7 +91,7 @@ fn select_request(trigger: On<UiEvent<DirectorySelectRequest>>, mut commands: Co
 }
 
 fn next_request(
-    trigger: On<UiEvent<DirectoryNextRequest>>,
+    trigger: On<DirectoryNextRequest>,
     navigation: Query<&GitDirectoryNavigation>,
     mut commands: Commands,
 ) {
@@ -118,7 +106,7 @@ fn next_request(
 }
 
 fn previous_request(
-    trigger: On<UiEvent<DirectoryPreviousRequest>>,
+    trigger: On<DirectoryPreviousRequest>,
     navigation: Query<&GitDirectoryNavigation>,
     mut commands: Commands,
 ) {
@@ -133,7 +121,7 @@ fn previous_request(
 }
 
 fn ascend_request(
-    trigger: On<UiEvent<DirectoryAscendRequest>>,
+    trigger: On<DirectoryAscendRequest>,
     navigation: Query<&GitDirectoryNavigation>,
     mut commands: Commands,
 ) {
@@ -150,12 +138,12 @@ fn ascend_request(
     commands.trigger(DirectoryLoad {
         webview: trigger.event().page,
         path: path.to_string_lossy().into_owned(),
-        came_from: trigger.event().payload.target.clone(),
+        came_from: trigger.event().target.clone(),
     });
 }
 
 fn descend_request(
-    trigger: On<UiEvent<DirectoryDescendRequest>>,
+    trigger: On<DirectoryDescendRequest>,
     navigation: Query<&GitDirectoryNavigation>,
     mut commands: Commands,
 ) {
@@ -181,12 +169,12 @@ fn descend_request(
     commands.trigger(DirectoryLoad {
         webview: page,
         path,
-        came_from: trigger.event().payload.target.clone(),
+        came_from: trigger.event().target.clone(),
     });
 }
 
 fn activate_request(
-    trigger: On<UiEvent<DirectoryActivateRequest>>,
+    trigger: On<DirectoryActivateRequest>,
     navigation: Query<&GitDirectoryNavigation>,
     mut commands: Commands,
 ) {
@@ -217,7 +205,7 @@ fn activate_request(
 }
 
 fn parent_request(
-    trigger: On<UiEvent<DirectoryParentRequest>>,
+    trigger: On<DirectoryParentRequest>,
     navigation: Query<&GitDirectoryNavigation>,
     mut commands: Commands,
 ) {
@@ -238,7 +226,7 @@ fn parent_request(
 }
 
 fn toggle_hidden(
-    trigger: On<UiEvent<DirectoryToggleHiddenRequest>>,
+    trigger: On<DirectoryToggleHiddenRequest>,
     mut navigation: Query<&mut GitDirectoryNavigation>,
     mut commands: Commands,
 ) {

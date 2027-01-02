@@ -10,14 +10,11 @@ use vmux_ui::components::error_state::ErrorState;
 use vmux_ui::components::virtual_list::{
     VirtualList, VirtualListRow, VirtualRange, VirtualScrollAlign, VirtualScrollOffset,
 };
-use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::scroll::{ScrollIntoView, ScrollPreload, ScrolledIntoView, Target};
 
-use crate::event::{
-    DiffNextRequest as DiffNextEvent, DiffRetryRequest, DiffSeekRequest, GitDiffRow,
-    GitDiffViewport,
-};
+use super::callbacks::{Callbacks, DiffCallbacks};
+use crate::event::{GitDiffRow, GitDiffViewport};
 
 use geometry::{
     DIFF_LINE_HEIGHT, DIFF_OVERSCAN, DiffFlatItem, DiffVirtualModel, DiffVirtualModelCache,
@@ -85,7 +82,12 @@ pub fn DiffView(
     rows_from: ReadSignal<Option<u32>>,
     loading: bool,
     visible: bool,
+    #[props(default)] callbacks: Option<DiffCallbacks>,
 ) -> Element {
+    let diff_callbacks = callbacks
+        .or_else(|| try_use_context::<Callbacks>().map(|cb| cb.diff))
+        .unwrap_or_default();
+    use_context_provider(move || diff_callbacks);
     let state = DiffViewState {
         collapsed_files: use_signal(HashSet::<String>::new),
         viewed_files: use_signal(ViewedFiles::default),
@@ -304,7 +306,7 @@ pub fn DiffView(
                 class: "min-h-64 font-sans".to_string(),
                 message: error.to_string(),
                 on_retry: move |_| {
-                    let _ = send(&DiffRetryRequest);
+                    diff_callbacks.on_retry.call(());
                 },
             }
         })
@@ -348,13 +350,8 @@ pub fn DiffView(
                 if !ctx.has_placeholders
                     && let Some(key) = ctx.next_request_key
                     && load_more_state.next_request.next.replace(Some(key)) != Some(key)
-                    && send(&DiffNextEvent {
-                        generation: key.generation,
-                        revision: key.revision,
-                    })
-                    .is_err()
                 {
-                    load_more_state.next_request.next.set(None);
+                    diff_callbacks.on_next.call((key.generation, key.revision));
                 }
             },
             on_range_change: move |range| {
@@ -445,15 +442,9 @@ pub fn DiffView(
                         let current = (key, path.clone());
                         if range_state.next_request.seek.borrow().as_ref() != Some(&current) {
                             range_state.next_request.seek.borrow_mut().replace(current);
-                            if send(&DiffSeekRequest {
-                                generation: key.generation,
-                                revision: key.revision,
-                                path,
-                            })
-                            .is_err()
-                            {
-                                range_state.next_request.seek.borrow_mut().take();
-                            }
+                            diff_callbacks
+                                .on_seek
+                                .call((key.generation, key.revision, path));
                         }
                     }
                 } else if ctx.has_more
@@ -462,13 +453,8 @@ pub fn DiffView(
                     && count > 0
                     && let Some(key) = ctx.next_request_key
                     && range_state.next_request.next.replace(Some(key)) != Some(key)
-                    && send(&DiffNextEvent {
-                        generation: key.generation,
-                        revision: key.revision,
-                    })
-                    .is_err()
                 {
-                    range_state.next_request.next.set(None);
+                    diff_callbacks.on_next.call((key.generation, key.revision));
                 }
             },
             empty,

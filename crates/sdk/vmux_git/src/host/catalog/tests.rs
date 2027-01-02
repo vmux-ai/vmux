@@ -5,7 +5,6 @@ use std::time::{Duration, Instant};
 
 use bevy_app::App;
 use bevy_ecs::prelude::DetectChangesMut;
-use vmux_ecs::UiEvent;
 use vmux_ecs::time::TimePlugin;
 
 use crate::event::{
@@ -425,17 +424,13 @@ fn inline_retry_recovers_failed_page_without_dropping_loaded_commits() {
     );
     assert!(state.snapshot.commits.has_more);
 
-    app.world_mut().trigger(UiEvent {
+    app.world_mut().trigger(CatalogNextRequest {
         page,
-        payload: CatalogNextRequest {
-            catalog: GitCatalog::Commits,
-        },
+        catalog: GitCatalog::Commits,
     });
-    app.world_mut().trigger(UiEvent {
+    app.world_mut().trigger(CatalogNextRequest {
         page,
-        payload: CatalogNextRequest {
-            catalog: GitCatalog::Commits,
-        },
+        catalog: GitCatalog::Commits,
     });
     drive_until(&mut app, |app| {
         app.world()
@@ -460,11 +455,9 @@ fn inline_retry_recovers_failed_page_without_dropping_loaded_commits() {
     assert_eq!(state.snapshot.message, "simulated page 2 failure");
     assert_eq!(FLAKY_CALLS.load(Ordering::SeqCst), 2);
 
-    app.world_mut().trigger(UiEvent {
+    app.world_mut().trigger(CatalogRetryRequest {
         page,
-        payload: CatalogRetryRequest {
-            catalog: GitCatalog::Commits,
-        },
+        catalog: GitCatalog::Commits,
     });
     drive_until(&mut app, |app| {
         let state = app.world().get::<GitState>(page).expect("state");
@@ -620,11 +613,9 @@ fn real_git_repository_paginates_commits_via_catalog_tasks() {
     );
     assert!(state.snapshot.commits.has_more);
 
-    app.world_mut().trigger(UiEvent {
+    app.world_mut().trigger(CatalogNextRequest {
         page,
-        payload: CatalogNextRequest {
-            catalog: GitCatalog::Commits,
-        },
+        catalog: GitCatalog::Commits,
     });
     drive_until(&mut app, |app| {
         let state = app.world().get::<GitState>(page).expect("state");

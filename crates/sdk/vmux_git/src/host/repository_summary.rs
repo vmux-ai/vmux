@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
+use vmux_ecs::JobWake;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
-use vmux_ecs::{JobWake, UiEvent, UiPlugin};
 
 use super::repository::{RepositorySnapshot, RepositorySummary as LoadedRepositorySummary};
 use super::runtime::{GitTask, Runtime};
@@ -25,7 +25,6 @@ impl Plugin for SummaryPlugin {
         app.init_resource::<Runtime>()
             .add_plugins(DeadlinePlugin::<SummaryRefreshDeadline>::default())
             .add_plugins(vmux_ecs::UiStatePlugin::<RepositorySummaryUiState>::default())
-            .add_plugins(UiPlugin::events::<RepositorySummaryRequest>())
             .add_observer(subscribe)
             .add_systems(Update, (start, ApplyDeferred, finish, publish).chain());
     }
@@ -74,9 +73,9 @@ impl TryFrom<SummaryRoot> for RepositorySummary {
     }
 }
 
-fn subscribe(event: On<UiEvent<RepositorySummaryRequest>>, mut commands: Commands) {
+fn subscribe(event: On<RepositorySummaryRequest>, mut commands: Commands) {
     let mut roots = Vec::new();
-    for root in &event.payload.roots {
+    for root in &event.roots {
         if root.is_empty() || roots.contains(root) {
             continue;
         }
@@ -291,11 +290,9 @@ mod tests {
                     vmux_ecs::PagePresented,
                 ))
                 .id();
-            self.0.world_mut().trigger(UiEvent {
+            self.0.world_mut().trigger(RepositorySummaryRequest {
                 page: owner,
-                payload: RepositorySummaryRequest {
-                    roots: vec![root.to_string_lossy().into_owned()],
-                },
+                roots: vec![root.to_string_lossy().into_owned()],
             });
             self.0.world_mut().flush();
             owner

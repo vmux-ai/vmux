@@ -4,7 +4,8 @@ use dioxus::prelude::*;
 use vmux_ui::hooks::send;
 use vmux_ui::tui::prelude::*;
 
-use vmux_git::event::{DiffKind, DiffLine, DiffNextRequest, HunkRequest};
+use vmux_contract::git_ui::{DiffNextRequest, HunkRequest};
+use vmux_git::event::{DiffKind, DiffLine};
 use vmux_git::state::Panel;
 use vmux_git::ui::state::PageState;
 

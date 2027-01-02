@@ -2,7 +2,6 @@ use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{
     CommitRequest, DiscardRequest, FetchRequest, FileStatus, HunkRequest, PullRequest, PushRequest,
@@ -24,26 +23,15 @@ pub(super) struct WorkingTreeChangesPlugin;
 
 impl Plugin for WorkingTreeChangesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiPlugin::events::<(
-            StageRequest,
-            UnstageRequest,
-            DiscardRequest,
-            CommitRequest,
-            FetchRequest,
-            PullRequest,
-            PushRequest,
-            StageAllRequest,
-            HunkRequest,
-        )>())
-        .add_observer(stage_request)
-        .add_observer(unstage_request)
-        .add_observer(discard_request)
-        .add_observer(commit_request)
-        .add_observer(fetch_request)
-        .add_observer(pull_request)
-        .add_observer(push_request)
-        .add_observer(stage_all_request)
-        .add_observer(hunk_request);
+        app.add_observer(stage_request)
+            .add_observer(unstage_request)
+            .add_observer(discard_request)
+            .add_observer(commit_request)
+            .add_observer(fetch_request)
+            .add_observer(pull_request)
+            .add_observer(push_request)
+            .add_observer(stage_all_request)
+            .add_observer(hunk_request);
     }
 }
 
@@ -177,10 +165,10 @@ where
     }
 }
 
-fn stage_request(trigger: On<UiEvent<StageRequest>>, mut commands: Commands) {
-    let request = &trigger.event().payload;
+fn stage_request(trigger: On<StageRequest>, mut commands: Commands) {
+    let request = trigger.event();
     commands.queue(SpawnWorkingTreeFileJob {
-        entity: trigger.event().page,
+        entity: request.page,
         display: request.path.clone(),
         bytes: request.path_bytes.clone(),
         discard: false,
@@ -188,10 +176,10 @@ fn stage_request(trigger: On<UiEvent<StageRequest>>, mut commands: Commands) {
     });
 }
 
-fn unstage_request(trigger: On<UiEvent<UnstageRequest>>, mut commands: Commands) {
-    let request = &trigger.event().payload;
+fn unstage_request(trigger: On<UnstageRequest>, mut commands: Commands) {
+    let request = trigger.event();
     commands.queue(SpawnWorkingTreeFileJob {
-        entity: trigger.event().page,
+        entity: request.page,
         display: request.path.clone(),
         bytes: request.path_bytes.clone(),
         discard: false,
@@ -199,10 +187,10 @@ fn unstage_request(trigger: On<UiEvent<UnstageRequest>>, mut commands: Commands)
     });
 }
 
-fn discard_request(trigger: On<UiEvent<DiscardRequest>>, mut commands: Commands) {
-    let request = &trigger.event().payload;
+fn discard_request(trigger: On<DiscardRequest>, mut commands: Commands) {
+    let request = trigger.event();
     commands.queue(SpawnWorkingTreeFileJob {
-        entity: trigger.event().page,
+        entity: request.page,
         display: request.path.clone(),
         bytes: request.path_bytes.clone(),
         discard: true,
@@ -211,13 +199,13 @@ fn discard_request(trigger: On<UiEvent<DiscardRequest>>, mut commands: Commands)
 }
 
 fn commit_request(
-    trigger: On<UiEvent<CommitRequest>>,
+    trigger: On<CommitRequest>,
     mut pages: Query<GitPageController>,
     mut files: Query<&mut FileGit>,
     mut commands: Commands,
 ) {
-    let request = &trigger.event().payload;
-    let entity = trigger.event().page;
+    let request = trigger.event();
+    let entity = request.page;
     let path = if let Ok(mut page) = pages.get_mut(entity) {
         let root = (!page.state.snapshot.loading)
             .then(|| {
@@ -257,7 +245,7 @@ fn commit_request(
 }
 
 fn fetch_request(
-    trigger: On<UiEvent<FetchRequest>>,
+    trigger: On<FetchRequest>,
     mut pages: Query<&mut GitState>,
     files: Query<&FileGit>,
     mut commands: Commands,
@@ -286,7 +274,7 @@ fn fetch_request(
 }
 
 fn pull_request(
-    trigger: On<UiEvent<PullRequest>>,
+    trigger: On<PullRequest>,
     pages: Query<(&GitState, &PageControllerState)>,
     files: Query<&FileGit>,
     mut commands: Commands,
@@ -300,7 +288,7 @@ fn pull_request(
 }
 
 fn push_request(
-    trigger: On<UiEvent<PushRequest>>,
+    trigger: On<PushRequest>,
     pages: Query<(&GitState, &PageControllerState)>,
     files: Query<&FileGit>,
     mut commands: Commands,
@@ -320,7 +308,7 @@ fn push_request(
 }
 
 fn stage_all_request(
-    trigger: On<UiEvent<StageAllRequest>>,
+    trigger: On<StageAllRequest>,
     pages: Query<(&GitState, &PageControllerState)>,
     files: Query<&FileGit>,
     mut commands: Commands,
@@ -338,12 +326,12 @@ fn stage_all_request(
     commands.spawn((GitJob { webview: entity }, repository, StageAllJob { path }));
 }
 
-fn hunk_request(trigger: On<UiEvent<HunkRequest>>, mut commands: Commands) {
-    let request = &trigger.event().payload;
+fn hunk_request(trigger: On<HunkRequest>, mut commands: Commands) {
+    let request = trigger.event();
     let hunk = request.hunk;
     let accept = request.accept;
     commands.queue(SpawnWorkingTreeFileJob {
-        entity: trigger.event().page,
+        entity: request.page,
         display: request.path.clone(),
         bytes: request.path_bytes.clone(),
         discard: !accept,

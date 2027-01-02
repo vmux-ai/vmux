@@ -9,7 +9,8 @@ use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
 
-use crate::event::{DiffKind, DiffLine, DiffRevealRequest, HunkRequest};
+use super::super::callbacks::DiffCallbacks;
+use crate::event::{DiffKind, DiffLine, DiffRevealRequest};
 
 #[component]
 pub(super) fn DiffLineRow(
@@ -170,6 +171,7 @@ fn DiffHunkActions(
     path: ReadSignal<String>,
     path_bytes: Vec<u8>,
 ) -> Element {
+    let callbacks = try_use_context::<DiffCallbacks>().unwrap_or_default();
     let accept_path_bytes = path_bytes.clone();
     let reject_path_bytes = path_bytes;
     rsx! {
@@ -179,13 +181,13 @@ fn DiffHunkActions(
                 variant: ButtonVariant::Ghost,
                 class: "h-6 gap-1 rounded-md bg-success/15 px-2 text-[11px] text-success hover:bg-success/25 hover:text-success",
                 onclick: move |_| {
-                    let _ = send(&HunkRequest {
-                        repo_root: repo_root(),
-                        path: path(),
-                        path_bytes: accept_path_bytes.clone(),
+                    callbacks.on_hunk.call((
+                        repo_root(),
+                        path(),
+                        accept_path_bytes.clone(),
                         hunk,
-                        accept: true,
-                    });
+                        true,
+                    ));
                 },
                 LineIconView { icon: LineIcon::Plus, class: "h-3 w-3" }
                 {translate("git-stage")}
@@ -194,13 +196,13 @@ fn DiffHunkActions(
                 variant: ButtonVariant::Ghost,
                 class: "h-6 gap-1 rounded-md border border-foreground/[0.16] bg-transparent px-2 text-[11px] text-muted-foreground hover:border-destructive/35 hover:bg-transparent hover:text-destructive",
                 onclick: move |_| {
-                    let _ = send(&HunkRequest {
-                        repo_root: repo_root(),
-                        path: path(),
-                        path_bytes: reject_path_bytes.clone(),
+                    callbacks.on_hunk.call((
+                        repo_root(),
+                        path(),
+                        reject_path_bytes.clone(),
                         hunk,
-                        accept: false,
-                    });
+                        false,
+                    ));
                 },
                 LineIconView { icon: LineIcon::RotateCcw, class: "h-3 w-3" }
                 {translate("git-revert")}
@@ -246,6 +248,7 @@ pub(super) fn DiffGap(
     total: u32,
     gutter_width: usize,
 ) -> Element {
+    let callbacks = try_use_context::<DiffCallbacks>().unwrap_or_default();
     let range = DiffGapRange { start, end, total };
     let hidden = end.saturating_sub(start);
     let chunk = hidden.min(DiffRevealRequest::CHUNK);
@@ -289,7 +292,7 @@ pub(super) fn DiffGap(
                 aria_label: show_all.clone(),
                 title: show_all.clone(),
                 onclick: move |_| {
-                    let _ = send(&DiffRevealRequest { generation, revision, start, end });
+                    callbacks.on_reveal.call((generation, revision, start, end));
                 },
                 span { class: "shrink-0 opacity-70", "⋯" }
                 span { "{show_all}" }
@@ -307,6 +310,7 @@ fn DiffGapButton(
     icon: LineIcon,
     label: String,
 ) -> Element {
+    let callbacks = try_use_context::<DiffCallbacks>().unwrap_or_default();
     rsx! {
         button {
             r#type: "button",
@@ -314,7 +318,7 @@ fn DiffGapButton(
             aria_label: label.clone(),
             title: label,
             onclick: move |_| {
-                let _ = send(&DiffRevealRequest { generation, revision, start, end });
+                callbacks.on_reveal.call((generation, revision, start, end));
             },
             if icon == LineIcon::ArrowDown {
                 span { class: "h-1 text-[8px] leading-none", "⋯" }

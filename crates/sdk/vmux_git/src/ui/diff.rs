@@ -4,11 +4,11 @@ use dioxus::prelude::*;
 use vmux_ui::components::empty_state::EmptyState;
 use vmux_ui::components::error_state::ErrorState;
 use vmux_ui::file_icon::TypeIcon;
-use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
 use vmux_ui::scroll::Target;
 
+use super::callbacks::Callbacks;
 use crate::event::GitDiffRow;
 use crate::event::{BranchFileEntry, GitDiffViewport, RepositorySnapshot};
 use crate::ui::DiffView;
@@ -167,6 +167,7 @@ fn RevisionDiffCard(
     #[props(default)] onviewedchange: Option<EventHandler<usize>>,
     #[props(default)] expected_paths: Vec<String>,
 ) -> Element {
+    let callbacks = try_use_context::<Callbacks>().unwrap_or_default();
     let empty_path = use_signal(String::new);
     let identity = title.clone();
     rsx! {
@@ -194,7 +195,7 @@ fn RevisionDiffCard(
                     class: "flex-1".to_string(),
                     message: error,
                     on_retry: move |_| {
-                        let _ = send(&crate::event::BranchFilesRetryRequest);
+                        callbacks.on_branch_files_retry.call(());
                     },
                 }
             } else if available {

@@ -5,10 +5,10 @@ use dioxus::prelude::*;
 use vmux_api::git::GitDiffAppend;
 #[cfg(feature = "ui")]
 use vmux_api::page_location::PageLocationUiState;
-use vmux_ui::hooks::{StateBinding, send, use_ui_selector, use_versioned_effect};
+use vmux_ui::hooks::{StateBinding, use_ui_selector, use_versioned_effect};
 use vmux_ui::transport::HostEffect;
 
-use crate::event::{GitDiffRow, GitDiffViewport, RepositoryRequest};
+use crate::event::{GitDiffRow, GitDiffViewport};
 use crate::state::{DiffAppend, PageControllerState, PageSnapshot, Projects, RepositoryUiState};
 
 #[derive(Clone, Copy)]
@@ -109,19 +109,18 @@ impl From<()> for PageState {
     }
 }
 
-pub struct RepositoryRequested;
+#[derive(Clone, Copy)]
+pub struct NextRepositoryRequestId(pub u64);
 
-impl From<(PageState, RepositoryRequest)> for RepositoryRequested {
-    fn from((mut state, mut request): (PageState, RepositoryRequest)) -> Self {
+impl From<PageState> for NextRepositoryRequestId {
+    fn from(mut state: PageState) -> Self {
         let retained = state.root.peek().snapshot.repository_request_id;
         let request_id = (*state.repository_request_sequence.peek())
             .max(retained)
             .wrapping_add(1)
             .max(1);
-        request.request_id = request_id;
         state.repository_request_sequence.set(request_id);
-        let _ = send(&request);
-        Self
+        Self(request_id)
     }
 }
 

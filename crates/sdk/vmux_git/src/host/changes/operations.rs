@@ -1,11 +1,10 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{
     AmendRequest, CheckoutCommitRequest, CherryPickRequest, CreateBranchRequest,
-    DeleteBranchRequest, FastForwardRequest, MergeRequest, OperationRequests, RebaseRequest,
-    RevertRequest, StashDropRequest, StashPopRequest, StashPushRequest,
+    DeleteBranchRequest, FastForwardRequest, MergeRequest, RebaseRequest, RevertRequest,
+    StashDropRequest, StashPopRequest, StashPushRequest,
 };
 
 use super::super::controller::PendingBranchCheckout;
@@ -22,8 +21,7 @@ pub(super) struct OperationChangesPlugin;
 
 impl Plugin for OperationChangesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiPlugin::events::<OperationRequests>())
-            .add_observer(amend_request)
+        app.add_observer(amend_request)
             .add_observer(checkout_commit_request)
             .add_observer(cherry_pick_request)
             .add_observer(create_branch_request)
@@ -39,7 +37,7 @@ impl Plugin for OperationChangesPlugin {
 }
 
 fn amend_request(
-    trigger: On<UiEvent<AmendRequest>>,
+    trigger: On<AmendRequest>,
     pages: Query<(&GitState, &PageControllerState)>,
     mut commands: Commands,
 ) {
@@ -66,12 +64,12 @@ fn amend_request(
 }
 
 fn checkout_commit_request(
-    trigger: On<UiEvent<CheckoutCommitRequest>>,
+    trigger: On<CheckoutCommitRequest>,
     pages: Query<(&GitState, &PageControllerState)>,
     mut commands: Commands,
 ) {
-    let request = &trigger.event().payload;
-    let entity = trigger.event().page;
+    let request = trigger.event();
+    let entity = request.page;
     let Ok((state, controller)) = pages.get(entity) else {
         return;
     };
@@ -94,12 +92,12 @@ fn checkout_commit_request(
 }
 
 fn cherry_pick_request(
-    trigger: On<UiEvent<CherryPickRequest>>,
+    trigger: On<CherryPickRequest>,
     pages: Query<(&GitState, &PageControllerState)>,
     mut commands: Commands,
 ) {
-    let request = &trigger.event().payload;
-    let entity = trigger.event().page;
+    let request = trigger.event();
+    let entity = request.page;
     let Ok((state, controller)) = pages.get(entity) else {
         return;
     };
@@ -122,13 +120,13 @@ fn cherry_pick_request(
 }
 
 fn create_branch_request(
-    trigger: On<UiEvent<CreateBranchRequest>>,
+    trigger: On<CreateBranchRequest>,
     pages: Query<(&GitState, &PageControllerState)>,
     mut pending: Query<&mut PendingBranchCheckout>,
     mut commands: Commands,
 ) {
-    let request = &trigger.event().payload;
-    let entity = trigger.event().page;
+    let request = trigger.event();
+    let entity = request.page;
     let Ok((state, controller)) = pages.get(entity) else {
         return;
     };
@@ -170,12 +168,12 @@ fn create_branch_request(
 }
 
 fn delete_branch_request(
-    trigger: On<UiEvent<DeleteBranchRequest>>,
+    trigger: On<DeleteBranchRequest>,
     pages: Query<(&GitState, &PageControllerState)>,
     mut commands: Commands,
 ) {
-    let request = &trigger.event().payload;
-    let entity = trigger.event().page;
+    let request = trigger.event();
+    let entity = request.page;
     let Ok((state, controller)) = pages.get(entity) else {
         return;
     };
@@ -198,12 +196,12 @@ fn delete_branch_request(
 }
 
 fn fast_forward_request(
-    trigger: On<UiEvent<FastForwardRequest>>,
+    trigger: On<FastForwardRequest>,
     pages: Query<(&GitState, &PageControllerState)>,
     mut commands: Commands,
 ) {
-    let request = &trigger.event().payload;
-    let entity = trigger.event().page;
+    let request = trigger.event();
+    let entity = request.page;
     let Ok((state, controller)) = pages.get(entity) else {
         return;
     };
@@ -226,12 +224,12 @@ fn fast_forward_request(
 }
 
 fn merge_request(
-    trigger: On<UiEvent<MergeRequest>>,
+    trigger: On<MergeRequest>,
     pages: Query<(&GitState, &PageControllerState)>,
     mut commands: Commands,
 ) {
-    let request = &trigger.event().payload;
-    let entity = trigger.event().page;
+    let request = trigger.event();
+    let entity = request.page;
     let Ok((state, controller)) = pages.get(entity) else {
         return;
     };
@@ -254,12 +252,12 @@ fn merge_request(
 }
 
 fn rebase_request(
-    trigger: On<UiEvent<RebaseRequest>>,
+    trigger: On<RebaseRequest>,
     pages: Query<(&GitState, &PageControllerState)>,
     mut commands: Commands,
 ) {
-    let request = &trigger.event().payload;
-    let entity = trigger.event().page;
+    let request = trigger.event();
+    let entity = request.page;
     let Ok((state, controller)) = pages.get(entity) else {
         return;
     };
@@ -282,12 +280,12 @@ fn rebase_request(
 }
 
 fn revert_request(
-    trigger: On<UiEvent<RevertRequest>>,
+    trigger: On<RevertRequest>,
     pages: Query<(&GitState, &PageControllerState)>,
     mut commands: Commands,
 ) {
-    let request = &trigger.event().payload;
-    let entity = trigger.event().page;
+    let request = trigger.event();
+    let entity = request.page;
     let Ok((state, controller)) = pages.get(entity) else {
         return;
     };
@@ -310,12 +308,12 @@ fn revert_request(
 }
 
 fn stash_drop_request(
-    trigger: On<UiEvent<StashDropRequest>>,
+    trigger: On<StashDropRequest>,
     pages: Query<(&GitState, &PageControllerState)>,
     mut commands: Commands,
 ) {
-    let request = &trigger.event().payload;
-    let entity = trigger.event().page;
+    let request = trigger.event();
+    let entity = request.page;
     let Ok((state, controller)) = pages.get(entity) else {
         return;
     };
@@ -338,12 +336,12 @@ fn stash_drop_request(
 }
 
 fn stash_pop_request(
-    trigger: On<UiEvent<StashPopRequest>>,
+    trigger: On<StashPopRequest>,
     pages: Query<(&GitState, &PageControllerState)>,
     mut commands: Commands,
 ) {
-    let request = &trigger.event().payload;
-    let entity = trigger.event().page;
+    let request = trigger.event();
+    let entity = request.page;
     let Ok((state, controller)) = pages.get(entity) else {
         return;
     };
@@ -366,7 +364,7 @@ fn stash_pop_request(
 }
 
 fn stash_push_request(
-    trigger: On<UiEvent<StashPushRequest>>,
+    trigger: On<StashPushRequest>,
     pages: Query<(&GitState, &PageControllerState)>,
     mut commands: Commands,
 ) {
@@ -488,10 +486,7 @@ mod tests {
             .id();
         app.update();
 
-        app.world_mut().trigger(UiEvent {
-            page,
-            payload: BranchSubmitRequest,
-        });
+        app.world_mut().trigger(BranchSubmitRequest { page });
         app.update();
 
         let created: Vec<(String, String)> = app
@@ -521,13 +516,11 @@ mod tests {
         controller.selected_branch = "origin/topic".to_string();
         app.update();
 
-        app.world_mut().trigger(UiEvent {
+        app.world_mut().trigger(CreateBranchRequest {
             page,
-            payload: CreateBranchRequest {
-                repo_root: "/tmp/repo".to_string(),
-                branch: "topic".to_string(),
-                start_point: "origin/topic".to_string(),
-            },
+            repo_root: "/tmp/repo".to_string(),
+            branch: "topic".to_string(),
+            start_point: "origin/topic".to_string(),
         });
         app.update();
 

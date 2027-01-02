@@ -4,7 +4,8 @@ use vmux_contract::git_url::BuiltGitPageUrl;
 
 use dioxus::prelude::*;
 use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
-use vmux_git::event::{RepositorySummary, RepositorySummaryRequest, RepositorySummaryUiState};
+use vmux_contract::git_ui::RepositorySummaryRequest;
+use vmux_git::event::{RepositorySummary, RepositorySummaryUiState};
 use vmux_project::contract::{DetailView, Entry, FormOpenRequest, FormUiState};
 use vmux_ui::components::manager::{ManagerPage, WorkspaceLayout};
 use vmux_ui::components::page::PageContent;

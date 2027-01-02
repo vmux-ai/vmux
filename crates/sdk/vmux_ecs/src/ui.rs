@@ -18,11 +18,13 @@ pub use surface::{
     UiIpcGeneration, UiIpcNavigationRevision, UiIpcReady, UiPageActivated, UiPageReady,
     UiReceiveRaw, UiSurface, UiWireFormat,
 };
+pub use trigger::UiEventTriggerPlugin;
 
 mod event;
 mod forward;
 mod registry;
 mod surface;
+mod trigger;
 
 #[crate::system_set]
 pub enum UiIpcSet {

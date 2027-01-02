@@ -6,6 +6,7 @@ use vmux_api::annotation::{AnnotationAnchor, AnnotationDraftOpenRequest, VisualR
 use vmux_api::editor::KeymapKind;
 use vmux_api::media::MediaKind;
 use vmux_contract::event::*;
+use vmux_contract::git_ui::PushRequest;
 use vmux_git::ui::GitFooter;
 use vmux_ui::components::page::PageToolbarRow;
 use vmux_ui::directory::DirectoryNavigator;
@@ -429,6 +430,9 @@ pub(super) fn WorkspaceFooter() -> Element {
         GitFooter {
             git_state: ws.lg.git_state,
             always_visible: shows_anything,
+            on_push: Some(EventHandler::new(move |path| {
+                let _ = send(&PushRequest { path });
+            })),
             leading: rsx! {
                 if (ws.doc.mode)() == Mode::Text && (ws.cn.keymap)() == KeymapKind::Vim {
                     VimStatus { label: (ws.cn.ed_label)() }

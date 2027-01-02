@@ -2,7 +2,6 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{BranchFilesNextRequest, BranchFilesRetryRequest};
 use crate::state::{
@@ -19,14 +18,10 @@ pub(super) struct BranchFilesPlugin;
 
 impl Plugin for BranchFilesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiPlugin::events::<(
-            BranchFilesNextRequest,
-            BranchFilesRetryRequest,
-        )>())
-        .add_observer(cleanup_continuations)
-        .add_observer(load_next)
-        .add_observer(retry)
-        .add_systems(Update, sync.in_set(DiffPhaseSet::BranchFiles));
+        app.add_observer(cleanup_continuations)
+            .add_observer(load_next)
+            .add_observer(retry)
+            .add_systems(Update, sync.in_set(DiffPhaseSet::BranchFiles));
     }
 }
 
@@ -134,7 +129,7 @@ fn sync(
 }
 
 fn load_next(
-    trigger: On<UiEvent<BranchFilesNextRequest>>,
+    trigger: On<BranchFilesNextRequest>,
     mut pages: Query<(
         &mut GitState,
         &PageControllerState,
@@ -170,7 +165,7 @@ fn load_next(
 }
 
 fn retry(
-    trigger: On<UiEvent<BranchFilesRetryRequest>>,
+    trigger: On<BranchFilesRetryRequest>,
     mut states: Query<&mut GitState>,
     mut commands: Commands,
 ) {

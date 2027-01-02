@@ -2,7 +2,6 @@ use std::path::PathBuf;
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
-use vmux_ecs::UiEvent;
 
 use crate::event::{DiffKind, DiffNextRequest, GitDiffViewport};
 use crate::host::job::{BranchFilesJob, DiffJob, DiffScope, DiffScopeKind, GitForegroundRead};
@@ -99,7 +98,10 @@ fn a_new_diff_request_replaces_the_queued_request() {
 fn branch_change_clears_and_cancels_the_previous_diff_before_files_are_ready() {
     let repo = test_repo::init();
     let repo_root = repo.path().to_path_buf();
-    let request = crate::event::RepositoryRequest::from(repo.path().to_string_lossy().into_owned());
+    let request = crate::event::RepositoryRequest::from((
+        Entity::PLACEHOLDER,
+        repo.path().to_string_lossy().into_owned(),
+    ));
     let mut repository = crate::event::RepositorySnapshot::from(&request);
     repository.repo_root = repo.path().to_string_lossy().into_owned();
     repository.path.clone_from(&repository.repo_root);
@@ -202,7 +204,10 @@ fn branch_change_clears_and_cancels_the_previous_diff_before_files_are_ready() {
 fn repository_refresh_keeps_the_same_target_visible_until_replacement_starts() {
     let repo = test_repo::init();
     let file = test_repo::write(repo.path(), "file.rs", "fn main() {}\n");
-    let request = crate::event::RepositoryRequest::from(repo.path().to_string_lossy().into_owned());
+    let request = crate::event::RepositoryRequest::from((
+        Entity::PLACEHOLDER,
+        repo.path().to_string_lossy().into_owned(),
+    ));
     let mut repository = crate::event::RepositorySnapshot::from(&request);
     repository.repo_root = repo.path().to_string_lossy().into_owned();
     repository.path.clone_from(&repository.repo_root);
@@ -500,12 +505,10 @@ fn stale_next_request_cannot_prefetch_a_replaced_diff() {
         ))
         .id();
 
-    app.world_mut().trigger(UiEvent {
+    app.world_mut().trigger(DiffNextRequest {
         page,
-        payload: DiffNextRequest {
-            generation: 1,
-            revision: 4,
-        },
+        generation: 1,
+        revision: 4,
     });
     app.update();
     assert_eq!(
@@ -516,12 +519,10 @@ fn stale_next_request_cannot_prefetch_a_replaced_diff() {
         0
     );
 
-    app.world_mut().trigger(UiEvent {
+    app.world_mut().trigger(DiffNextRequest {
         page,
-        payload: DiffNextRequest {
-            generation: 2,
-            revision: 4,
-        },
+        generation: 2,
+        revision: 4,
     });
     app.update();
     assert_eq!(

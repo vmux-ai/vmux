@@ -55,10 +55,10 @@ mod tests {
     use crate::host::job_runner::GitJob;
     use crate::host::repository::{Repository, test_repo};
     use crate::state::PageControllerState;
-    use vmux_ecs::UiEvent;
 
     fn page(app: &mut App, root: &Path, file: &Path) -> Entity {
-        let request = RepositoryRequest::from(root.to_string_lossy().into_owned());
+        let request =
+            RepositoryRequest::from((Entity::PLACEHOLDER, root.to_string_lossy().into_owned()));
         let mut repository = RepositorySnapshot::from(&request);
         repository.repo_root = root.to_string_lossy().into_owned();
         repository.path.clone_from(&repository.repo_root);
@@ -103,13 +103,11 @@ mod tests {
         app.add_plugins((vmux_ecs::UiIpcPlugin, ChangesPlugin));
         let webview = page(&mut app, repository.path(), &file);
 
-        app.world_mut().trigger(UiEvent {
+        app.world_mut().trigger(StageRequest {
             page: webview,
-            payload: StageRequest {
-                repo_root: "/tmp/untrusted".to_string(),
-                path: file.to_string_lossy().into_owned(),
-                path_bytes: Vec::new(),
-            },
+            repo_root: "/tmp/untrusted".to_string(),
+            path: file.to_string_lossy().into_owned(),
+            path_bytes: Vec::new(),
         });
         app.update();
 
@@ -136,13 +134,11 @@ mod tests {
         app.add_plugins((vmux_ecs::UiIpcPlugin, ChangesPlugin));
         let webview = page(&mut app, repository.path(), &file);
 
-        app.world_mut().trigger(UiEvent {
+        app.world_mut().trigger(StageRequest {
             page: webview,
-            payload: StageRequest {
-                repo_root: repository.path().to_string_lossy().into_owned(),
-                path: outside.path().to_string_lossy().into_owned(),
-                path_bytes: Vec::new(),
-            },
+            repo_root: repository.path().to_string_lossy().into_owned(),
+            path: outside.path().to_string_lossy().into_owned(),
+            path_bytes: Vec::new(),
         });
         app.update();
 
@@ -163,13 +159,11 @@ mod tests {
             .snapshot
             .loading = true;
 
-        app.world_mut().trigger(UiEvent {
+        app.world_mut().trigger(StageRequest {
             page: webview,
-            payload: StageRequest {
-                repo_root: repository.path().to_string_lossy().into_owned(),
-                path: file.to_string_lossy().into_owned(),
-                path_bytes: Vec::new(),
-            },
+            repo_root: repository.path().to_string_lossy().into_owned(),
+            path: file.to_string_lossy().into_owned(),
+            path_bytes: Vec::new(),
         });
         app.update();
 

@@ -12,7 +12,8 @@ use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::LineIcon;
 
-use crate::event::*;
+use super::callbacks::Callbacks;
+use crate::event::{GitCatalog, RepositorySnapshot};
 use crate::state::{BranchCheckout, BranchCollection, CatalogProgress, Panel};
 use crate::{BuiltRoute, UiRoutes};
 
@@ -28,6 +29,7 @@ pub(super) fn RepositoryHeader(
     viewed_count: usize,
     viewed_total: u32,
 ) -> Element {
+    let callbacks = try_use_context::<Callbacks>().unwrap_or_default();
     let routes = try_use_context::<UiRoutes>().unwrap_or_default();
     let address = PageAddress::from(&HeaderAddress {
         repository: &repository,
@@ -60,11 +62,11 @@ pub(super) fn RepositoryHeader(
                         pane_id: None,
                     });
                 } else {
-                    let _ = send(&CreateBranchRequest {
-                        repo_root: toolbar_root.clone(),
-                        branch: checkout.branch.clone(),
-                        start_point: checkout.start_point.clone(),
-                    });
+                    callbacks.on_create_branch.call((
+                        toolbar_root.clone(),
+                        checkout.branch.clone(),
+                        checkout.start_point.clone(),
+                    ));
                 }
             }))
         });
@@ -74,9 +76,7 @@ pub(super) fn RepositoryHeader(
             primary: true,
             disabled: !can_push,
             ..ToolbarControl::from((translate("git-push-label"), move |_| {
-                let _ = send(&PushRequest {
-                    path: toolbar_root.clone(),
-                });
+                callbacks.on_push.call(toolbar_root.clone());
             }))
         });
     }
@@ -91,42 +91,32 @@ pub(super) fn RepositoryHeader(
             state: address,
             onintent: move |intent| match intent {
                 AddressIntent::GitBranch { reference } => {
-                    let _ = send(&BranchSelectRequest { reference });
+                    callbacks.on_branch_select.call(reference);
                 }
                 AddressIntent::GitCommit { commit } => {
-                    let _ = send(&CommitSelectRequest { commit });
+                    callbacks.on_commit_select.call(commit);
                 }
                 AddressIntent::GitCatalogNext { catalog } => {
-                    let _ = send(&CatalogNextRequest { catalog });
+                    callbacks.on_catalog_next.call(catalog);
                 }
                 AddressIntent::Section { id } => match id.as_str() {
                     "changes" => {
-                        let _ = send(&PanelSelectRequest {
-                            panel: Panel::Files,
-                        });
+                        callbacks.on_panel_select.call(Panel::Files);
                     }
                     "branches" => {
-                        let _ = send(&BranchDiffSelectRequest);
+                        callbacks.on_branch_diff_select.call(());
                     }
                     "commits" if !first_commit.is_empty() => {
-                        let _ = send(&CommitSelectRequest {
-                            commit: first_commit.clone(),
-                        });
+                        callbacks.on_commit_select.call(first_commit.clone());
                     }
                     "commits" => {
-                        let _ = send(&PanelSelectRequest {
-                            panel: Panel::Commits,
-                        });
+                        callbacks.on_panel_select.call(Panel::Commits);
                     }
                     "stash" => {
-                        let _ = send(&PanelSelectRequest {
-                            panel: Panel::Stash,
-                        });
+                        callbacks.on_panel_select.call(Panel::Stash);
                     }
                     "browse-project" => {
-                        let _ = send(&RepositoryPickerRequest {
-                            path: picker_root.clone(),
-                        });
+                        callbacks.on_repository_picker.call(picker_root.clone());
                     }
                     "local" | "remote" | "tags" => {
                         let collection = match id.as_str() {
@@ -134,7 +124,7 @@ pub(super) fn RepositoryHeader(
                             "tags" => BranchCollection::Tags,
                             _ => BranchCollection::Local,
                         };
-                        let _ = send(&BranchCollectionSelectRequest { collection });
+                        callbacks.on_branch_collection_select.call(collection);
                     }
                     _ => {}
                 },

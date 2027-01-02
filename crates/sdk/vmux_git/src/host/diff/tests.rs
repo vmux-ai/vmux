@@ -4,7 +4,6 @@ use std::sync::Arc;
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemState;
-use vmux_ecs::UiEvent;
 
 use crate::event::{
     DiffKind, DiffLine, DiffNextRequest, DiffSeekRequest, GitDiffViewport, StyledSpan,
@@ -64,10 +63,12 @@ impl BranchReads {
         query.page_revision = Some(1);
         query.revision = 4;
         let request = crate::event::RepositoryRequest {
+            page: Entity::PLACEHOLDER,
             path: "/repo".to_string(),
             label: "repo".to_string(),
             branch: "feature".to_string(),
-            ..Default::default()
+            commit: String::new(),
+            request_id: 0,
         };
         let mut app = App::new();
         app.add_plugins((
@@ -240,24 +241,20 @@ impl BranchReads {
     }
 
     fn seek(&mut self, generation: u64, revision: u64, path: &str) {
-        self.app.world_mut().trigger(UiEvent {
+        self.app.world_mut().trigger(DiffSeekRequest {
             page: self.page,
-            payload: DiffSeekRequest {
-                generation,
-                revision,
-                path: path.to_string(),
-            },
+            generation,
+            revision,
+            path: path.to_string(),
         });
         self.app.world_mut().flush();
     }
 
     fn next(&mut self) {
-        self.app.world_mut().trigger(UiEvent {
+        self.app.world_mut().trigger(DiffNextRequest {
             page: self.page,
-            payload: DiffNextRequest {
-                generation: 1,
-                revision: 4,
-            },
+            generation: 1,
+            revision: 4,
         });
         self.app.world_mut().flush();
     }

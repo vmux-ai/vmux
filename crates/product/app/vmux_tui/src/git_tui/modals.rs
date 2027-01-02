@@ -7,14 +7,14 @@ use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::tui::prelude::*;
 
-use vmux_git::event::{
+use vmux_contract::git_ui::{
     BranchDraftRequest, BranchPromptCloseRequest, BranchSubmitRequest, CommitDraftRequest,
     CommitSubmitRequest, DirectoryActivateRequest, DirectoryParentRequest,
     DirectoryToggleHiddenRequest, DiscardRequest, KeyRequest, RepositoryRequest,
     ShortcutHelpRequest,
 };
 use vmux_git::state::BranchPrompt;
-use vmux_git::ui::state::{PageState, RepositoryRequested};
+use vmux_git::ui::state::{NextRepositoryRequestId, PageState};
 
 #[component]
 pub(super) fn CommitComposerModal(on_close: EventHandler<()>) -> Element {
@@ -308,13 +308,14 @@ pub(super) fn EmptyRepository() -> Element {
                         View {
                             on_mouse: move |mouse: TuiMouseEvent| {
                                 if matches!(mouse.kind, TuiMouseKind::Down(TuiMouseButton::Left)) {
-                                    let request = RepositoryRequest {
+                                    let request_id = NextRepositoryRequestId::from(state).0;
+                                    let _ = send(&RepositoryRequest {
                                         path: path.clone(),
                                         label: label.clone(),
                                         branch: branch.clone(),
+                                        request_id,
                                         ..Default::default()
-                                    };
-                                    let _ = RepositoryRequested::from((state, request));
+                                    });
                                 }
                             },
                             Text { text }

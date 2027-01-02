@@ -3,11 +3,11 @@
 use dioxus::prelude::*;
 use vmux_ui::components::avatar::IdentityOrb;
 use vmux_ui::components::segmented_control::{SegmentedControl, SegmentedControlItem};
-use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
 
-use crate::event::{BranchEntry, BranchSelectRequest, TagEntry};
+use super::super::callbacks::Callbacks;
+use crate::event::{BranchEntry, TagEntry};
 use crate::state::BranchCollection;
 
 #[component]
@@ -62,6 +62,7 @@ pub(super) fn BranchRow(
     #[props(default)] checked_out: bool,
     onselected: EventHandler<()>,
 ) -> Element {
+    let callbacks = try_use_context::<Callbacks>().unwrap_or_default();
     let name = branch.name.clone();
     let title = if !branch.checkout.is_empty() {
         branch.checkout.clone()
@@ -83,9 +84,7 @@ pub(super) fn BranchRow(
                 "flex h-9 w-full items-center justify-start gap-2 rounded-md px-2.5 text-left text-foreground hover:bg-foreground/[0.045]"
             },
             onclick: move |_| {
-                let _ = send(&BranchSelectRequest {
-                    reference: name.clone(),
-                });
+                callbacks.on_branch_select.call(name.clone());
                 onselected.call(());
             },
             IdentityOrb {
@@ -133,6 +132,7 @@ pub(super) fn TagRow(
     selected_branch: String,
     onselected: EventHandler<()>,
 ) -> Element {
+    let callbacks = try_use_context::<Callbacks>().unwrap_or_default();
     let name = tag.name.clone();
     rsx! {
         button {
@@ -145,9 +145,7 @@ pub(super) fn TagRow(
                 "flex h-9 w-full items-center justify-start gap-2 rounded-md px-2.5 text-left text-foreground hover:bg-foreground/[0.045]"
             },
             onclick: move |_| {
-                let _ = send(&BranchSelectRequest {
-                    reference: name.clone(),
-                });
+                callbacks.on_branch_select.call(name.clone());
                 onselected.call(());
             },
             LineIconView { icon: LineIcon::Tag, class: "size-3 shrink-0 text-git-tag/75" }

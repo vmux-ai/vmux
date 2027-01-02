@@ -1,3 +1,5 @@
+use bevy_ecs::prelude::{Entity, EntityEvent};
+
 #[vmux_api::contract(Default, Eq)]
 pub struct ReviewDraftComment {
     pub id: u64,
@@ -36,33 +38,47 @@ pub struct ReviewUiState {
     pub error: String,
 }
 
-#[vmux_api::ui_event]
-pub struct ReviewToggleRequest;
+#[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReviewToggleRequest {
+    #[event_target]
+    pub page: Entity,
+}
 
-#[vmux_api::ui_event(Default, Eq)]
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct ReviewSyncRequest {
+    #[event_target]
+    pub page: Entity,
     pub repo_root: String,
     pub pr_number: String,
 }
 
-#[vmux_api::ui_event(Default, Eq)]
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct ReviewDraftAddRequest {
+    #[event_target]
+    pub page: Entity,
     pub path: String,
     pub line: u32,
     pub side: String,
     pub body: String,
 }
 
-#[vmux_api::ui_event(Copy, Eq)]
+#[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReviewDraftRemoveRequest {
+    #[event_target]
+    pub page: Entity,
     pub id: u64,
 }
 
-#[vmux_api::ui_event]
-pub struct ReviewDraftClearRequest;
+#[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReviewDraftClearRequest {
+    #[event_target]
+    pub page: Entity,
+}
 
-#[vmux_api::ui_event(Default, Eq)]
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct ReviewSubmitRequest {
+    #[event_target]
+    pub page: Entity,
     pub repo_root: String,
     pub pr_number: String,
     pub event: String,

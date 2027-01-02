@@ -2,7 +2,6 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{CatalogNextRequest, CatalogRetryRequest, GitCatalog};
 use crate::host::state::GitState;
@@ -14,19 +13,17 @@ pub(super) struct CatalogRequestsPlugin;
 
 impl Plugin for CatalogRequestsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiPlugin::events::<(CatalogNextRequest, CatalogRetryRequest)>())
-            .add_observer(load_next)
-            .add_observer(retry);
+        app.add_observer(load_next).add_observer(retry);
     }
 }
 
 fn load_next(
-    trigger: On<UiEvent<CatalogNextRequest>>,
+    trigger: On<CatalogNextRequest>,
     mut pages: Query<(&mut GitState, &mut CatalogSyncState)>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().page;
-    let catalog = trigger.event().payload.catalog;
+    let catalog = trigger.event().catalog;
     let Ok((mut state, mut sync_state)) = pages.get_mut(webview) else {
         return;
     };
@@ -83,12 +80,12 @@ fn load_next(
 }
 
 fn retry(
-    trigger: On<UiEvent<CatalogRetryRequest>>,
+    trigger: On<CatalogRetryRequest>,
     mut pages: Query<(&mut GitState, &mut CatalogSyncState)>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().page;
-    let catalog = trigger.event().payload.catalog;
+    let catalog = trigger.event().catalog;
     let Ok((mut state, mut sync_state)) = pages.get_mut(webview) else {
         return;
     };

@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{JobWake, UiEvent, UiPlugin, UiState, UiStatePlugin, UiStateWrite};
+use vmux_ecs::{JobWake, UiState, UiStatePlugin, UiStateWrite};
 
 use crate::host::runtime::{GitTask, Runtime};
 use crate::host::state::GitState;
@@ -26,14 +26,6 @@ pub(super) struct ReviewPlugin;
 impl Plugin for ReviewPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(UiStatePlugin::<ReviewUiState>::default())
-            .add_plugins(UiPlugin::events::<(
-                ReviewToggleRequest,
-                ReviewSyncRequest,
-                ReviewDraftAddRequest,
-                ReviewDraftRemoveRequest,
-                ReviewDraftClearRequest,
-                ReviewSubmitRequest,
-            )>())
             .add_observer(on_toggle)
             .add_observer(on_sync)
             .add_observer(on_add_draft)
@@ -123,7 +115,7 @@ impl From<Option<&GitState>> for CanonicalRepoRoot {
 }
 
 fn on_toggle(
-    trigger: On<UiEvent<ReviewToggleRequest>>,
+    trigger: On<ReviewToggleRequest>,
     mut states: Query<&mut GitReviewState>,
     git_states: Query<&GitState>,
     runtime: Res<Runtime>,
@@ -174,15 +166,15 @@ fn on_toggle(
 }
 
 fn on_sync(
-    trigger: On<UiEvent<ReviewSyncRequest>>,
+    trigger: On<ReviewSyncRequest>,
     mut states: Query<&mut GitReviewState>,
     git_states: Query<&GitState>,
     runtime: Res<Runtime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let page = trigger.event().page;
-    let payload = &trigger.event().payload;
+    let payload = trigger.event();
+    let page = payload.page;
     let pr_override = payload
         .pr_number
         .trim()
@@ -229,12 +221,12 @@ fn on_sync(
 }
 
 fn on_add_draft(
-    trigger: On<UiEvent<ReviewDraftAddRequest>>,
+    trigger: On<ReviewDraftAddRequest>,
     mut states: Query<&mut GitReviewState>,
     mut commands: Commands,
 ) {
-    let page = trigger.event().page;
-    let payload = &trigger.event().payload;
+    let payload = trigger.event();
+    let page = payload.page;
     let path = payload.path.trim();
     let body = payload.body.trim();
     if path.is_empty() || body.is_empty() || payload.line == 0 {
@@ -273,20 +265,14 @@ fn on_add_draft(
     }
 }
 
-fn on_remove_draft(
-    trigger: On<UiEvent<ReviewDraftRemoveRequest>>,
-    mut states: Query<&mut GitReviewState>,
-) {
+fn on_remove_draft(trigger: On<ReviewDraftRemoveRequest>, mut states: Query<&mut GitReviewState>) {
     if let Ok(mut state) = states.get_mut(trigger.event().page) {
-        let target_id = trigger.event().payload.id;
+        let target_id = trigger.event().id;
         state.comments.retain(|comment| comment.id != target_id);
     }
 }
 
-fn on_clear_drafts(
-    trigger: On<UiEvent<ReviewDraftClearRequest>>,
-    mut states: Query<&mut GitReviewState>,
-) {
+fn on_clear_drafts(trigger: On<ReviewDraftClearRequest>, mut states: Query<&mut GitReviewState>) {
     if let Ok(mut state) = states.get_mut(trigger.event().page) {
         state.comments.clear();
         state.status.clear();
@@ -295,15 +281,15 @@ fn on_clear_drafts(
 }
 
 fn on_submit(
-    trigger: On<UiEvent<ReviewSubmitRequest>>,
+    trigger: On<ReviewSubmitRequest>,
     mut states: Query<&mut GitReviewState>,
     git_states: Query<&GitState>,
     runtime: Res<Runtime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let page = trigger.event().page;
-    let payload = &trigger.event().payload;
+    let payload = trigger.event();
+    let page = payload.page;
     let Ok(mut state) = states.get_mut(page) else {
         return;
     };
@@ -558,14 +544,12 @@ mod tests {
         app.init_resource::<Runtime>()
             .add_plugins((vmux_ecs::UiIpcPlugin, ReviewPlugin));
         let page = app.world_mut().spawn_empty().id();
-        app.world_mut().trigger(UiEvent {
+        app.world_mut().trigger(ReviewDraftAddRequest {
             page,
-            payload: ReviewDraftAddRequest {
-                path: "crates/sdk/vmux_git/src/lib.rs".to_string(),
-                line: 18,
-                side: "RIGHT".to_string(),
-                body: "Consider simplifying this branch.".to_string(),
-            },
+            path: "crates/sdk/vmux_git/src/lib.rs".to_string(),
+            line: 18,
+            side: "RIGHT".to_string(),
+            body: "Consider simplifying this branch.".to_string(),
         });
         app.update();
         let state = app.world().get::<GitReviewState>(page).unwrap();
@@ -573,10 +557,8 @@ mod tests {
         assert_eq!(state.comments.len(), 1);
         assert_eq!(state.comments[0].id, 1);
 
-        app.world_mut().trigger(UiEvent {
-            page,
-            payload: ReviewDraftRemoveRequest { id: 1 },
-        });
+        app.world_mut()
+            .trigger(ReviewDraftRemoveRequest { page, id: 1 });
         app.update();
         assert!(
             app.world()
@@ -601,15 +583,13 @@ mod tests {
                 ..Default::default()
             })
             .id();
-        app.world_mut().trigger(UiEvent {
+        app.world_mut().trigger(ReviewSubmitRequest {
             page,
-            payload: ReviewSubmitRequest {
-                repo_root: "/tmp".to_string(),
-                pr_number: "99".to_string(),
-                event: "APPROVE".to_string(),
-                summary: "duplicate".to_string(),
-                extra_comments: Vec::new(),
-            },
+            repo_root: "/tmp".to_string(),
+            pr_number: "99".to_string(),
+            event: "APPROVE".to_string(),
+            summary: "duplicate".to_string(),
+            extra_comments: Vec::new(),
         });
         app.update();
         let state = app.world().get::<GitReviewState>(page).unwrap();

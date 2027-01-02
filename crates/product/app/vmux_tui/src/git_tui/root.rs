@@ -7,12 +7,12 @@ use vmux_ui::tui::prelude::*;
 use vmux_api::address::PageAddressUiState;
 use vmux_api::input::KeyModifiers;
 use vmux_api::page_location::PageLocationUiState;
-use vmux_git::event::{
+use vmux_contract::git_ui::{
     BranchFilesRetryRequest, DiffRetryRequest, FetchRequest, KeyRequest, PullRequest, PushRequest,
     RepositoryRequest, ShortcutHelpRequest,
 };
 use vmux_git::state::{Panel, RepositoryUiState};
-use vmux_git::ui::state::{PageState, RepositoryRequested};
+use vmux_git::ui::state::{NextRepositoryRequestId, PageState};
 
 use super::dashboard::GitDashboard;
 use super::modals::{
@@ -90,10 +90,11 @@ pub fn Page() -> Element {
                             {
                                 let _ = send(&DiffRetryRequest);
                             } else if !repo_root.is_empty() {
-                                let _ = RepositoryRequested::from((
-                                    state,
-                                    RepositoryRequest::from(repo_root),
-                                ));
+                                let request_id = NextRepositoryRequestId::from(state).0;
+                                let _ = send(&RepositoryRequest {
+                                    request_id,
+                                    ..RepositoryRequest::from(repo_root)
+                                });
                             }
                             true
                         }

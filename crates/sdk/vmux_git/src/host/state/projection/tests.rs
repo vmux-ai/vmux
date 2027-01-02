@@ -38,6 +38,7 @@ fn diff_reveal_rejects_stale_or_non_gap_ranges() {
             Some(&viewport),
             rows.as_slice(),
             &DiffRevealRequest {
+                page: Entity::PLACEHOLDER,
                 generation: 2,
                 revision: 5,
                 start: 2,
@@ -52,6 +53,7 @@ fn diff_reveal_rejects_stale_or_non_gap_ranges() {
             Some(&viewport),
             rows.as_slice(),
             &DiffRevealRequest {
+                page: Entity::PLACEHOLDER,
                 generation: 3,
                 revision: 5,
                 start: 0,
@@ -83,6 +85,7 @@ fn diff_reveal_merges_adjacent_ranges() {
     }];
     let mut revealed = GitDiffRevealRanges::default();
     let request = |start, end| DiffRevealRequest {
+        page: Entity::PLACEHOLDER,
         generation: 3,
         revision: 5,
         start,
@@ -120,12 +123,9 @@ fn repository_load_revision_is_not_reused_after_state_recreation() {
     let mut app = App::new();
     app.add_observer(repository_request);
     let page = app.world_mut().spawn(GitState::default()).id();
-    let request = RepositoryRequest::from("/tmp/repository");
+    let request = RepositoryRequest::from((page, "/tmp/repository"));
 
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: request.clone(),
-    });
+    app.world_mut().trigger(request.clone());
     app.update();
     let first = app
         .world_mut()
@@ -137,10 +137,7 @@ fn repository_load_revision_is_not_reused_after_state_recreation() {
 
     app.world_mut().entity_mut(page).remove::<GitState>();
     app.world_mut().entity_mut(page).insert(GitState::default());
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: request,
-    });
+    app.world_mut().trigger(request);
     app.update();
 
     let revisions = app
@@ -270,13 +267,9 @@ fn repository_switch_keeps_invalidated_diff_epochs() {
         ))
         .id();
 
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: RepositoryRequest {
-            path: "/tmp/repository".into(),
-            commit: commit.clone(),
-            ..Default::default()
-        },
+    app.world_mut().trigger(RepositoryRequest {
+        commit: commit.clone(),
+        ..RepositoryRequest::from((page, "/tmp/repository"))
     });
     app.update();
 
@@ -309,10 +302,8 @@ fn repository_switch_cancels_read_and_mutation_jobs() {
         },
     ));
 
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: RepositoryRequest::from("/tmp/repository"),
-    });
+    app.world_mut()
+        .trigger(RepositoryRequest::from((page, "/tmp/repository")));
     app.update();
 
     let mut mutations = app
@@ -330,17 +321,11 @@ fn duplicate_repository_request_queues_one_load() {
     let page = app.world_mut().spawn(GitState::default()).id();
     let request = RepositoryRequest {
         request_id: 7,
-        ..RepositoryRequest::from("/tmp/repository")
+        ..RepositoryRequest::from((page, "/tmp/repository"))
     };
 
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: request.clone(),
-    });
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: request,
-    });
+    app.world_mut().trigger(request.clone());
+    app.world_mut().trigger(request);
     app.update();
 
     let mut jobs = app.world_mut().query::<&RepositoryJob>();
@@ -356,12 +341,9 @@ fn stale_repository_request_is_rejected() {
     state.snapshot.workspace = "/tmp/current".to_string();
     let page = app.world_mut().spawn(state).id();
 
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: RepositoryRequest {
-            request_id: 6,
-            ..RepositoryRequest::from("/tmp/stale")
-        },
+    app.world_mut().trigger(RepositoryRequest {
+        request_id: 6,
+        ..RepositoryRequest::from((page, "/tmp/stale"))
     });
     app.update();
 
@@ -414,10 +396,10 @@ fn inactive_git_page_queues_repository_work_until_activation() {
         .spawn((vmux_ecs::PageMetadata::default(), GitState::default()))
         .id();
 
-    app.world_mut().trigger(UiEvent {
+    app.world_mut().trigger(RepositoryRequest::from((
         page,
-        payload: RepositoryRequest::from(repo.path().to_string_lossy().into_owned()),
-    });
+        repo.path().to_string_lossy().into_owned(),
+    )));
     app.update();
 
     let state = app.world().get::<GitState>(page).unwrap();

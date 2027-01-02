@@ -6,7 +6,8 @@ use vmux_api::input::KeyClaimsUiState;
 use vmux_api::media::MediaKind;
 use vmux_api::page_location::PageLocationUiState;
 use vmux_contract::event::*;
-use vmux_git::ui::DiffView;
+use vmux_contract::git_ui::{DiffRevealRequest, HunkRequest};
+use vmux_git::ui::{DiffCallbacks, DiffView};
 use vmux_ui::directory::DirectoryKeys;
 use vmux_ui::file_icon::{FileIcon, FilePath};
 use vmux_ui::focus::FocusClaim;
@@ -83,6 +84,26 @@ fn EditorWorkspace() -> Element {
             let _ = send(&FileDirectoryToggleHiddenRequest);
         }),
     };
+    let git_diff_callbacks = use_hook(|| DiffCallbacks {
+        on_reveal: EventHandler::new(move |(generation, revision, start, end)| {
+            let _ = send(&DiffRevealRequest {
+                generation,
+                revision,
+                start,
+                end,
+            });
+        }),
+        on_hunk: EventHandler::new(move |(repo_root, path, path_bytes, hunk, accept)| {
+            let _ = send(&HunkRequest {
+                repo_root,
+                path,
+                path_bytes,
+                hunk,
+                accept,
+            });
+        }),
+        ..Default::default()
+    });
     let gw = usize::from(GutterWidth((ws.vp.total_lines)()));
     let editor_tabs = ws
         .open_editors
@@ -350,6 +371,7 @@ fn EditorWorkspace() -> Element {
                                         display_rows: ws.lg.git_diff_rows,
                                         loading: (ws.lg.git_state)().diff_loading,
                                         visible: (ws.doc.file_view_mode)() == FileViewMode::Diff,
+                                        callbacks: Some(git_diff_callbacks),
                                     }
                                 }
                                 if (ws.doc.file_view_mode)() == FileViewMode::Note && (ws.doc.is_markdown)() {

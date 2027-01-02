@@ -3,8 +3,7 @@ use std::path::Path;
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use vmux_api::space::ProjectActivateRequest;
-use vmux_ecs::UiStateWrite;
-use vmux_ecs::{UiEvent, UiPlugin};
+use vmux_ecs::{UiEvent, UiStateWrite};
 
 use crate::event::{
     AmendRequest, CheckoutCommitRequest, CherryPickRequest, CreateBranchRequest, DiscardRequest,
@@ -21,17 +20,12 @@ pub(super) struct KeyboardPlugin;
 
 impl Plugin for KeyboardPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiPlugin::events::<(
-            KeyRequest,
-            PanelSelectRequest,
-            ShortcutHelpRequest,
-        )>())
-        .add_observer(key_request)
-        .add_observer(apply_file_key)
-        .add_observer(apply_branch_key)
-        .add_observer(apply_history_key)
-        .add_observer(panel_select_request)
-        .add_observer(shortcut_help_request);
+        app.add_observer(key_request)
+            .add_observer(apply_file_key)
+            .add_observer(apply_branch_key)
+            .add_observer(apply_history_key)
+            .add_observer(panel_select_request)
+            .add_observer(shortcut_help_request);
     }
 }
 
@@ -179,23 +173,17 @@ fn apply_file_key(
     let previous = page.controller.clone();
     let current = page.controller.bypass_change_detection();
     match trigger.event().key.as_str() {
-        "a" if current.operations.stage_all => commands.trigger(UiEvent {
+        "a" if current.operations.stage_all => commands.trigger(StageAllRequest {
             page: webview,
-            payload: StageAllRequest {
-                path: repository.repo_root.clone(),
-            },
+            path: repository.repo_root.clone(),
         }),
-        "s" if current.operations.stash => commands.trigger(UiEvent {
+        "s" if current.operations.stash => commands.trigger(StashPushRequest {
             page: webview,
-            payload: StashPushRequest {
-                repo_root: repository.repo_root.clone(),
-            },
+            repo_root: repository.repo_root.clone(),
         }),
-        "A" if current.operations.amend => commands.trigger(UiEvent {
+        "A" if current.operations.amend => commands.trigger(AmendRequest {
             page: webview,
-            payload: AmendRequest {
-                repo_root: repository.repo_root.clone(),
-            },
+            repo_root: repository.repo_root.clone(),
         }),
         " " | "Space" if current.operations.toggle_stage => {
             let Some(entry) = repository
@@ -210,22 +198,18 @@ fn apply_file_key(
                 .to_string_lossy()
                 .into_owned();
             if entry.unstaged {
-                commands.trigger(UiEvent {
+                commands.trigger(StageRequest {
                     page: webview,
-                    payload: StageRequest {
-                        repo_root: repository.repo_root.clone(),
-                        path,
-                        path_bytes: entry.path_bytes.clone(),
-                    },
+                    repo_root: repository.repo_root.clone(),
+                    path,
+                    path_bytes: entry.path_bytes.clone(),
                 });
             } else if entry.staged {
-                commands.trigger(UiEvent {
+                commands.trigger(UnstageRequest {
                     page: webview,
-                    payload: UnstageRequest {
-                        repo_root: repository.repo_root.clone(),
-                        path,
-                        path_bytes: entry.path_bytes.clone(),
-                    },
+                    repo_root: repository.repo_root.clone(),
+                    path,
+                    path_bytes: entry.path_bytes.clone(),
                 });
             }
         }
@@ -240,16 +224,14 @@ fn apply_file_key(
             current.focused_panel = Panel::Files;
             if current.confirm_discard == entry.path_bytes {
                 current.confirm_discard.clear();
-                commands.trigger(UiEvent {
+                commands.trigger(DiscardRequest {
                     page: webview,
-                    payload: DiscardRequest {
-                        repo_root: repository.repo_root.clone(),
-                        path: Path::new(&repository.repo_root)
-                            .join(&entry.path)
-                            .to_string_lossy()
-                            .into_owned(),
-                        path_bytes: entry.path_bytes.clone(),
-                    },
+                    repo_root: repository.repo_root.clone(),
+                    path: Path::new(&repository.repo_root)
+                        .join(&entry.path)
+                        .to_string_lossy()
+                        .into_owned(),
+                    path_bytes: entry.path_bytes.clone(),
                 });
             } else {
                 current.confirm_discard.clone_from(&entry.path_bytes);
@@ -292,36 +274,28 @@ fn apply_branch_key(
                     },
                 });
             } else {
-                commands.trigger(UiEvent {
+                commands.trigger(CreateBranchRequest {
                     page: webview,
-                    payload: CreateBranchRequest {
-                        repo_root: repository.repo_root.clone(),
-                        branch: checkout.branch,
-                        start_point: checkout.start_point,
-                    },
+                    repo_root: repository.repo_root.clone(),
+                    branch: checkout.branch,
+                    start_point: checkout.start_point,
                 });
             }
         }
-        "r" if current.operations.rebase => commands.trigger(UiEvent {
+        "r" if current.operations.rebase => commands.trigger(RebaseRequest {
             page: webview,
-            payload: RebaseRequest {
-                repo_root: repository.repo_root.clone(),
-                branch: current.selected_branch.clone(),
-            },
+            repo_root: repository.repo_root.clone(),
+            branch: current.selected_branch.clone(),
         }),
-        "M" if current.operations.merge => commands.trigger(UiEvent {
+        "M" if current.operations.merge => commands.trigger(MergeRequest {
             page: webview,
-            payload: MergeRequest {
-                repo_root: repository.repo_root.clone(),
-                branch: current.selected_branch.clone(),
-            },
+            repo_root: repository.repo_root.clone(),
+            branch: current.selected_branch.clone(),
         }),
-        "f" if current.operations.fast_forward => commands.trigger(UiEvent {
+        "f" if current.operations.fast_forward => commands.trigger(FastForwardRequest {
             page: webview,
-            payload: FastForwardRequest {
-                repo_root: repository.repo_root.clone(),
-                branch: current.selected_branch.clone(),
-            },
+            repo_root: repository.repo_root.clone(),
+            branch: current.selected_branch.clone(),
         }),
         "n" if current.operations.create_branch => {
             let base = current.selected_branch.clone();
@@ -354,48 +328,38 @@ fn apply_history_key(
     };
     match (page.controller.focused_panel, trigger.event().key.as_str()) {
         (Panel::Commits, " " | "Space") if page.controller.operations.checkout_commit => {
-            commands.trigger(UiEvent {
+            commands.trigger(CheckoutCommitRequest {
                 page: webview,
-                payload: CheckoutCommitRequest {
-                    repo_root: repository.repo_root.clone(),
-                    commit: page.controller.selected_commit.clone(),
-                },
+                repo_root: repository.repo_root.clone(),
+                commit: page.controller.selected_commit.clone(),
             });
         }
         (Panel::Commits, "C" | "V") if page.controller.operations.cherry_pick => {
-            commands.trigger(UiEvent {
+            commands.trigger(CherryPickRequest {
                 page: webview,
-                payload: CherryPickRequest {
-                    repo_root: repository.repo_root.clone(),
-                    commit: page.controller.selected_commit.clone(),
-                },
+                repo_root: repository.repo_root.clone(),
+                commit: page.controller.selected_commit.clone(),
             });
         }
         (Panel::Commits, "t") if page.controller.operations.revert_commit => {
-            commands.trigger(UiEvent {
+            commands.trigger(RevertRequest {
                 page: webview,
-                payload: RevertRequest {
-                    repo_root: repository.repo_root.clone(),
-                    commit: page.controller.selected_commit.clone(),
-                },
+                repo_root: repository.repo_root.clone(),
+                commit: page.controller.selected_commit.clone(),
             });
         }
         (Panel::Stash, "g") if page.controller.operations.stash_pop => {
-            commands.trigger(UiEvent {
+            commands.trigger(StashPopRequest {
                 page: webview,
-                payload: StashPopRequest {
-                    repo_root: repository.repo_root.clone(),
-                    reference: page.controller.selected_stash.clone(),
-                },
+                repo_root: repository.repo_root.clone(),
+                reference: page.controller.selected_stash.clone(),
             });
         }
         (Panel::Stash, "d") if page.controller.operations.stash_drop => {
-            commands.trigger(UiEvent {
+            commands.trigger(StashDropRequest {
                 page: webview,
-                payload: StashDropRequest {
-                    repo_root: repository.repo_root.clone(),
-                    reference: page.controller.selected_stash.clone(),
-                },
+                repo_root: repository.repo_root.clone(),
+                reference: page.controller.selected_stash.clone(),
             });
         }
         _ => {}
@@ -403,7 +367,7 @@ fn apply_history_key(
 }
 
 fn key_request(
-    trigger: On<UiEvent<KeyRequest>>,
+    trigger: On<KeyRequest>,
     mut pages: Query<(
         &GitState,
         &mut PageControllerState,
@@ -411,8 +375,8 @@ fn key_request(
     )>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().page;
-    let request = &trigger.event().payload;
+    let request = trigger.event();
+    let webview = request.page;
     let Ok((state, mut controller, mut revision)) = pages.get_mut(webview) else {
         return;
     };
@@ -468,13 +432,13 @@ fn key_request(
 }
 
 fn panel_select_request(
-    trigger: On<UiEvent<PanelSelectRequest>>,
+    trigger: On<PanelSelectRequest>,
     mut pages: Query<&mut PageControllerState>,
 ) {
     let Ok(mut controller) = pages.get_mut(trigger.event().page) else {
         return;
     };
-    let panel = trigger.event().payload.panel;
+    let panel = trigger.event().panel;
     controller.focused_panel = panel;
     if panel != Panel::Commits {
         controller.selected_commit.clear();
@@ -482,11 +446,11 @@ fn panel_select_request(
 }
 
 fn shortcut_help_request(
-    trigger: On<UiEvent<ShortcutHelpRequest>>,
+    trigger: On<ShortcutHelpRequest>,
     mut pages: Query<&mut PageControllerState>,
 ) {
     let Ok(mut controller) = pages.get_mut(trigger.event().page) else {
         return;
     };
-    controller.shortcut_help_visible = trigger.event().payload.visible;
+    controller.shortcut_help_visible = trigger.event().visible;
 }

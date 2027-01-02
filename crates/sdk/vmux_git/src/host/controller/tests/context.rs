@@ -6,7 +6,6 @@ use std::time::{Duration, Instant};
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
-use vmux_ecs::UiEvent;
 use vmux_ecs::UiStateWrite;
 
 use crate::event::{DirectoryOpenRequest, RepositoryRequest, RepositorySnapshot};
@@ -42,14 +41,12 @@ impl InitialRequests {
         }
     }
 
-    fn repository(trigger: On<UiEvent<RepositoryRequest>>, mut requests: ResMut<Self>) {
-        requests.repositories.push(trigger.event().payload.clone());
+    fn repository(trigger: On<RepositoryRequest>, mut requests: ResMut<Self>) {
+        requests.repositories.push(trigger.event().clone());
     }
 
-    fn directory(trigger: On<UiEvent<DirectoryOpenRequest>>, mut requests: ResMut<Self>) {
-        requests
-            .directories
-            .push(trigger.event().payload.path.clone());
+    fn directory(trigger: On<DirectoryOpenRequest>, mut requests: ResMut<Self>) {
+        requests.directories.push(trigger.event().path.clone());
     }
 }
 
@@ -195,11 +192,12 @@ fn matching_workspace_update_does_not_supersede_an_explicit_repository_load() {
     let mut app = App::new();
     app.add_plugins((vmux_ecs::UiIpcPlugin, ControllerPlugin));
     let request = RepositoryRequest {
+        page: Entity::PLACEHOLDER,
         path: "/tmp/repository/project".into(),
         label: "project".into(),
         branch: "main".into(),
+        commit: String::new(),
         request_id: 7,
-        ..Default::default()
     };
     let webview = app
         .world_mut()
@@ -230,11 +228,12 @@ fn different_workspace_update_supersedes_an_explicit_repository_load() {
     let mut app = App::new();
     app.add_plugins((vmux_ecs::UiIpcPlugin, ControllerPlugin));
     let request = RepositoryRequest {
+        page: Entity::PLACEHOLDER,
         path: "/tmp/repository/project".into(),
         label: "project".into(),
         branch: "main".into(),
+        commit: String::new(),
         request_id: 7,
-        ..Default::default()
     };
     let webview = app
         .world_mut()
@@ -264,7 +263,7 @@ fn different_workspace_update_supersedes_an_explicit_repository_load() {
 fn cache_restore_does_not_skip_a_workspace_update_in_the_same_patch() {
     let mut app = App::new();
     app.add_plugins((vmux_ecs::UiIpcPlugin, StatePlugin, ControllerPlugin));
-    let request = RepositoryRequest::from("/tmp/cached");
+    let request = RepositoryRequest::from((Entity::PLACEHOLDER, "/tmp/cached"));
     let source = app
         .world_mut()
         .spawn((
@@ -327,7 +326,7 @@ fn cached_repository_keeps_the_checkout_when_a_legacy_url_names_another_branch()
         let mut app = App::new();
         app.add_plugins((vmux_ecs::UiIpcPlugin, StatePlugin, ControllerPlugin));
         let path = "/tmp/cached";
-        let request = RepositoryRequest::from(path);
+        let request = RepositoryRequest::from((Entity::PLACEHOLDER, path));
         let mut controller = PageControllerState {
             selected_branch: "main".into(),
             ..Default::default()
@@ -388,7 +387,7 @@ fn navigation_context_restores_each_git_view_including_back_to_changes() {
     let mut app = App::new();
     app.add_plugins((vmux_ecs::UiIpcPlugin, ControllerPlugin));
     let path = "/tmp/repository";
-    let request = RepositoryRequest::from(path);
+    let request = RepositoryRequest::from((Entity::PLACEHOLDER, path));
     let webview = app
         .world_mut()
         .spawn(GitState {
@@ -465,7 +464,7 @@ fn cache_restore_reuses_the_watch_and_revalidates_in_background() {
     let mut app = App::new();
     app.add_plugins((vmux_ecs::UiIpcPlugin, StatePlugin, ControllerPlugin))
         .insert_non_send(GitWatch::test());
-    let request = RepositoryRequest::from(path.clone());
+    let request = RepositoryRequest::from((Entity::PLACEHOLDER, path.clone()));
     let source = app
         .world_mut()
         .spawn((

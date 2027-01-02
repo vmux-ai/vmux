@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{UiEvent, UiPlugin, UiStateWrite};
+use vmux_ecs::UiStateWrite;
 use vmux_path::UserHome;
 
 use crate::event::RepositoryPickerRequest;
@@ -24,8 +24,7 @@ pub(super) struct RepositoryPickerPlugin;
 
 impl Plugin for RepositoryPickerPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiPlugin::events::<RepositoryPickerRequest>())
-            .add_message::<RepositoryDirectoryPickRequest>()
+        app.add_message::<RepositoryDirectoryPickRequest>()
             .add_message::<RepositoryDirectoryPicked>()
             .add_observer(request)
             .add_systems(Update, publish_picked);
@@ -33,11 +32,11 @@ impl Plugin for RepositoryPickerPlugin {
 }
 
 fn request(
-    trigger: On<UiEvent<RepositoryPickerRequest>>,
+    trigger: On<RepositoryPickerRequest>,
     mut pick_requests: MessageWriter<RepositoryDirectoryPickRequest>,
 ) {
     let webview = trigger.event().page;
-    let mut current = PathBuf::from(&trigger.event().payload.path);
+    let mut current = PathBuf::from(&trigger.event().path);
     while !current.is_dir() && current.pop() {}
     let initial_directory = if current.is_dir() {
         current
@@ -83,11 +82,9 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((TimePlugin, UiIpcPlugin, RepositoryPickerPlugin));
         let webview = app.world_mut().spawn_empty().id();
-        app.world_mut().trigger(UiEvent {
+        app.world_mut().trigger(RepositoryPickerRequest {
             page: webview,
-            payload: RepositoryPickerRequest {
-                path: missing.to_string_lossy().into_owned(),
-            },
+            path: missing.to_string_lossy().into_owned(),
         });
         let requests = app
             .world()

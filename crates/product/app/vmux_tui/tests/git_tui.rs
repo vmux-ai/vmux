@@ -11,10 +11,7 @@ use bevy_ecs::prelude::With;
 use vmux_api::address::PageAddressUiState;
 use vmux_api::page_location::PageLocationUiState;
 use vmux_api::{BinEvent, PageReady};
-use vmux_contract::git_url::{BuiltGitPageUrl, GIT_PAGE_URL};
-use vmux_ecs::time::TimePlugin;
-use vmux_ecs::{PagePresented, UiReceiveRaw, UiSurface};
-use vmux_git::event::{
+use vmux_contract::git_ui::{
     BranchCollectionSelectRequest, BranchDraftRequest, BranchFileSelectRequest,
     BranchPromptCloseRequest, BranchPromptOpenRequest, BranchSelectRequest, BranchSubmitRequest,
     CatalogNextRequest, CatalogRetryRequest, CommitDraftRequest, CommitRequest,
@@ -23,6 +20,9 @@ use vmux_git::event::{
     PanelSelectRequest, RepositoryRequest, ShortcutHelpRequest, StageRequest, StashSelectRequest,
     UnstageRequest,
 };
+use vmux_contract::git_url::{BuiltGitPageUrl, GIT_PAGE_URL};
+use vmux_ecs::time::TimePlugin;
+use vmux_ecs::{PagePresented, UiReceiveRaw, UiSurface};
 use vmux_git::state::RepositoryUiState;
 use vmux_tui::git_tui::{GitTuiPlugin, Page as GitTuiPage};
 use vmux_ui::tui::prelude::*;

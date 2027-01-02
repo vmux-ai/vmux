@@ -5,11 +5,11 @@ use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::tui::prelude::*;
 
-use vmux_git::event::{
+use vmux_contract::git_ui::{
     BranchCollectionSelectRequest, BranchFileSelectRequest, BranchSelectRequest,
-    CatalogNextRequest, CommitSelectRequest, FileSelectRequest, FileStatus, GitCatalog, PathChange,
-    StashSelectRequest,
+    CatalogNextRequest, CommitSelectRequest, FileSelectRequest, StashSelectRequest,
 };
+use vmux_git::event::{FileStatus, GitCatalog, PathChange};
 use vmux_git::state::{BranchCollection, CatalogProgressLookup};
 use vmux_git::ui::state::PageState;
 

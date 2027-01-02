@@ -2,7 +2,6 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{DiffNextRequest, DiffRetryRequest, DiffRevealRequest, DiffSeekRequest};
 use crate::state::{PageControllerState, Panel};
@@ -21,18 +20,12 @@ pub(super) struct DiffRequestsPlugin;
 
 impl Plugin for DiffRequestsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiPlugin::events::<(
-            DiffRevealRequest,
-            DiffNextRequest,
-            DiffSeekRequest,
-            DiffRetryRequest,
-        )>())
-        .add_observer(seed)
-        .add_observer(file_refresh)
-        .add_observer(reveal)
-        .add_observer(load_next)
-        .add_observer(seek)
-        .add_observer(retry);
+        app.add_observer(seed)
+            .add_observer(file_refresh)
+            .add_observer(reveal)
+            .add_observer(load_next)
+            .add_observer(seek)
+            .add_observer(retry);
     }
 }
 
@@ -210,12 +203,12 @@ fn seed(
 }
 
 fn reveal(
-    trigger: On<UiEvent<DiffRevealRequest>>,
+    trigger: On<DiffRevealRequest>,
     mut states: Query<(&mut GitState, &mut GitDiffRevealRanges)>,
     mut files: Query<&mut FileGit>,
 ) {
-    let request = &trigger.event().payload;
-    let entity = trigger.event().page;
+    let request = trigger.event();
+    let entity = request.page;
     if let Ok((state, mut revealed)) = states.get_mut(entity) {
         if let Ok(next) = GitDiffRevealRanges::try_from((
             &*revealed,
@@ -242,7 +235,7 @@ fn reveal(
 }
 
 fn load_next(
-    trigger: On<UiEvent<DiffNextRequest>>,
+    trigger: On<DiffNextRequest>,
     mut pages: Query<(
         &GitState,
         &mut GitDiffQuery,
@@ -255,7 +248,8 @@ fn load_next(
     continuations: Query<(Entity, &BranchDiffContinuationOf, &BranchDiffContinuation)>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().page;
+    let request = trigger.event();
+    let entity = request.page;
     let Ok((state, mut query, budget, pending, mut cursor, mut priority)) = pages.get_mut(entity)
     else {
         return;
@@ -263,7 +257,6 @@ fn load_next(
     let Some(viewport) = state.snapshot.diff_viewport.as_ref() else {
         return;
     };
-    let request = &trigger.event().payload;
     if request.generation != viewport.generation
         || request.revision != viewport.revision
         || request.generation != query.generation
@@ -311,18 +304,18 @@ fn load_next(
 }
 
 fn seek(
-    trigger: On<UiEvent<DiffSeekRequest>>,
+    trigger: On<DiffSeekRequest>,
     pages: Query<(&GitState, &GitDiffQuery, &BranchDiffCursor)>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().page;
+    let request = trigger.event();
+    let entity = request.page;
     let Ok((state, query, cursor)) = pages.get(entity) else {
         return;
     };
     let Some(viewport) = state.snapshot.diff_viewport.as_ref() else {
         return;
     };
-    let request = &trigger.event().payload;
     if request.generation != query.generation
         || request.generation != viewport.generation
         || request.revision > viewport.revision
@@ -349,7 +342,7 @@ fn seek(
 }
 
 fn retry(
-    trigger: On<UiEvent<DiffRetryRequest>>,
+    trigger: On<DiffRetryRequest>,
     mut pages: Query<(&mut GitState, &GitDiffQuery, &mut GitDiffRevealRanges)>,
     mut commands: Commands,
 ) {
