@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::ops::Deref;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -6,25 +5,73 @@ use std::sync::{Arc, Mutex, mpsc};
 use bevy_ecs::prelude::*;
 use lsp_types::ServerCapabilities;
 use serde_json::Value;
+use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
 
-pub type PendingReplies = Arc<Mutex<HashMap<i64, mpsc::Sender<Value>>>>;
+pub struct PendingReplyEntry {
+    pub id: i64,
+    pub sender: mpsc::SyncSender<Value>,
+    pub active: Arc<AtomicBool>,
+}
+
+#[derive(Clone, Debug)]
+pub struct PendingReplies {
+    pub register: ChannelSender<PendingReplyEntry>,
+    pub cancel: ChannelSender<i64>,
+    _keepalive: Option<Arc<PendingReplyInbox>>,
+}
+
+#[derive(Debug)]
+pub struct PendingReplyInbox {
+    pub register: ChannelReceiver<PendingReplyEntry>,
+    pub cancel: ChannelReceiver<i64>,
+}
+
+pub struct PendingReplyChannel {
+    pub sender: PendingReplies,
+    pub inbox: PendingReplyInbox,
+}
+
+impl Default for PendingReplyChannel {
+    fn default() -> Self {
+        let (register, register_rx) = ChannelSender::unbounded();
+        let (cancel, cancel_rx) = ChannelSender::unbounded();
+        Self {
+            sender: PendingReplies {
+                register,
+                cancel,
+                _keepalive: None,
+            },
+            inbox: PendingReplyInbox {
+                register: register_rx.0,
+                cancel: cancel_rx.0,
+            },
+        }
+    }
+}
+
+impl Default for PendingReplies {
+    fn default() -> Self {
+        let channel = PendingReplyChannel::default();
+        Self {
+            register: channel.sender.register,
+            cancel: channel.sender.cancel,
+            _keepalive: Some(Arc::new(channel.inbox)),
+        }
+    }
+}
 
 pub struct WireReply {
     pub(crate) id: i64,
+    pub(crate) active: Arc<AtomicBool>,
     pub(crate) receiver: Mutex<mpsc::Receiver<Value>>,
 }
 
 pub(crate) struct CancelledWireRequest;
 
-impl From<(&TransportHandle, i64)> for CancelledWireRequest {
-    fn from((handle, id): (&TransportHandle, i64)) -> Self {
-        let removed = handle
-            .pending
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(&id)
-            .is_some();
-        if removed {
+impl From<(&TransportHandle, i64, &AtomicBool)> for CancelledWireRequest {
+    fn from((handle, id, active): (&TransportHandle, i64, &AtomicBool)) -> Self {
+        if active.swap(false, Ordering::AcqRel) {
+            let _ = handle.pending.cancel.send(id);
             let _ = handle.outgoing.try_send(serde_json::json!({
                 "jsonrpc": "2.0",
                 "method": "$/cancelRequest",
@@ -85,12 +132,13 @@ impl AsRef<ServerCapabilities> for TransportHandle {
 impl From<(&TransportHandle, &str, Value)> for WireReply {
     fn from((handle, method, params): (&TransportHandle, &str, Value)) -> Self {
         let id = handle.next_id.fetch_add(1, Ordering::Relaxed);
-        let (sender, receiver) = mpsc::channel();
-        handle
-            .pending
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(id, sender);
+        let (sender, receiver) = mpsc::sync_channel(1);
+        let active = Arc::new(AtomicBool::new(true));
+        let _ = handle.pending.register.send(PendingReplyEntry {
+            id,
+            sender,
+            active: Arc::clone(&active),
+        });
         if handle
             .outgoing
             .try_send(serde_json::json!({
@@ -101,14 +149,12 @@ impl From<(&TransportHandle, &str, Value)> for WireReply {
             }))
             .is_err()
         {
-            handle
-                .pending
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .remove(&id);
+            active.store(false, Ordering::Release);
+            let _ = handle.pending.cancel.send(id);
         }
         Self {
             id,
+            active,
             receiver: Mutex::new(receiver),
         }
     }

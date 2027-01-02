@@ -6,16 +6,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use quinn::{AsyncUdpSocket, Connection, ConnectionError, Endpoint as QuinnEndpoint, RecvStream};
-use rkyv::rancor;
-use rkyv::util::AlignedVec;
-use tokio::sync::Mutex;
+use quinn::{AsyncUdpSocket, Connection, ConnectionError, Endpoint as QuinnEndpoint};
+use tokio::runtime::Handle;
+use tokio::sync::{mpsc, oneshot};
 use tokio::time;
-use vmux_api::protocol::{SharedEvent, SharedFailure};
-use vmux_transport::framing::{
-    Frame, FrameBody, FrameStream, FrameStreamAccept, FrameStreamNext, FrameStreamRoundTrip,
-    RoundTripError,
-};
+use vmux_api::protocol::SharedFailure;
+use vmux_transport::framing::{FrameStream, FrameStreamRoundTrip, RoundTripError};
 use vmux_transport::quic::endpoint::{QuicAddress, QuicClientEndpoint, Trust};
 use vmux_transport::quic::tunnel::{RelayedPeerAddr, TunnelSocket};
 use vmux_transport::quic::{
@@ -99,26 +95,6 @@ impl From<(&Connection, RoundTripError)> for QuicError {
     }
 }
 
-#[derive(Debug)]
-pub(super) enum StreamFrame {
-    Event(Box<SharedEvent>),
-    Malformed,
-    Ended,
-    Refused(QuicError),
-}
-
-impl From<&Frame> for StreamFrame {
-    fn from(frame: &Frame) -> Self {
-        let Ok(FrameBody(body)) = FrameBody::try_from((frame, MessageType::SESSION_EVENT)) else {
-            return Self::Malformed;
-        };
-        let mut aligned = AlignedVec::<16>::with_capacity(body.len());
-        aligned.extend_from_slice(body);
-        rkyv::from_bytes::<SharedEvent, rancor::Error>(&aligned)
-            .map_or(Self::Malformed, |event| Self::Event(Box::new(event)))
-    }
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Endpoint {
     pub(crate) address: String,
@@ -138,17 +114,17 @@ pub(super) struct Dialled {
 
 struct Handshake<'a> {
     endpoint: &'a Endpoint,
-    credential: &'a Mutex<ClientCredential>,
+    credential: &'a ClientCredential,
 }
 
 struct InnerHandshake<'a> {
     endpoint: &'a Endpoint,
-    credential: &'a Mutex<ClientCredential>,
+    credential: &'a ClientCredential,
     control: &'a Connection,
 }
 
 impl<'a> IntoFuture for InnerHandshake<'a> {
-    type Output = Result<(Connection, QuinnEndpoint), QuicError>;
+    type Output = Result<(Connection, QuinnEndpoint, Option<String>), QuicError>;
     type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send + 'a>>;
 
     fn into_future(self) -> Self::IntoFuture {
@@ -187,7 +163,7 @@ impl<'a> IntoFuture for InnerHandshake<'a> {
                 .map_err(|error| QuicError::from(&error))?;
             let client_setup = ClientSetup {
                 client_id: self.endpoint.client_id.clone(),
-                credential: self.credential.lock().await.clone(),
+                credential: self.credential.clone(),
             };
             let accepted: SessionAccepted = FrameStreamRoundTrip {
                 stream: FrameStream::SETUP,
@@ -199,15 +175,13 @@ impl<'a> IntoFuture for InnerHandshake<'a> {
             }
             .await
             .map_err(|error| QuicError::from((&connection, error)))?;
-            if let Some(device_token) = accepted.device_token {
-                *self.credential.lock().await = ClientCredential::Device(device_token);
-            }
-            Ok((connection, inner_endpoint))
+            Ok((connection, inner_endpoint, accepted.device_token))
         })
     }
 }
 
-type DialFuture<'a> = Pin<Box<dyn Future<Output = Result<Dialled, QuicError>> + Send + 'a>>;
+type DialFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<(Dialled, Option<String>), QuicError>> + Send + 'a>>;
 
 impl<'a> From<Handshake<'a>> for DialFuture<'a> {
     fn from(handshake: Handshake<'a>) -> Self {
@@ -240,19 +214,22 @@ impl<'a> From<Handshake<'a>> for DialFuture<'a> {
                     control: &control,
                 }
                 .await;
-                let (connection, inner_endpoint) = match inner {
-                    Ok(pair) => pair,
+                let (connection, inner_endpoint, device_token) = match inner {
+                    Ok(triple) => triple,
                     Err(error) => {
                         control.close(u32::from(CloseCode::Normal).into(), b"dial-failed");
                         return Err(error);
                     }
                 };
-                Ok(Dialled {
-                    connection,
-                    control,
-                    _relay: relay_endpoint,
-                    _inner: inner_endpoint,
-                })
+                Ok((
+                    Dialled {
+                        connection,
+                        control,
+                        _relay: relay_endpoint,
+                        _inner: inner_endpoint,
+                    },
+                    device_token,
+                ))
             };
             match time::timeout(DIAL_TIMEOUT, dial).await {
                 Ok(result) => result,
@@ -271,13 +248,145 @@ impl<'a> From<Handshake<'a>> for DialFuture<'a> {
     }
 }
 
+struct ClosedDialled(Dialled, &'static [u8]);
+
+impl From<ClosedDialled> for () {
+    fn from(ClosedDialled(dialled, reason): ClosedDialled) -> Self {
+        dialled
+            .connection
+            .close(u32::from(CloseCode::Normal).into(), reason);
+        dialled
+            .control
+            .close(u32::from(CloseCode::Normal).into(), reason);
+    }
+}
+
+struct SessionConnect<'a> {
+    endpoint: &'a Endpoint,
+    credential: &'a mut ClientCredential,
+    connection: &'a mut Option<Dialled>,
+    sealed: &'a AtomicBool,
+}
+
+impl<'a> IntoFuture for SessionConnect<'a> {
+    type Output = Result<Connection, QuicError>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            if self.sealed.load(Ordering::Acquire) {
+                if let Some(existing) = self.connection.take() {
+                    let () = ClosedDialled(existing, b"replaced").into();
+                }
+                return Err(QuicError::Closed);
+            }
+            if let Some(existing) = self.connection.as_ref()
+                && existing.connection.close_reason().is_none()
+                && existing.control.close_reason().is_none()
+            {
+                return Ok(existing.connection.clone());
+            }
+            if let Some(stale) = self.connection.take() {
+                let () = ClosedDialled(stale, b"reconnect").into();
+            }
+            let (dialled, upgraded_token) = DialFuture::from(Handshake {
+                endpoint: self.endpoint,
+                credential: self.credential,
+            })
+            .await?;
+            if let Some(device_token) = upgraded_token {
+                *self.credential = ClientCredential::Device(device_token);
+            }
+            if self.sealed.load(Ordering::Acquire) {
+                let () = ClosedDialled(dialled, b"replaced").into();
+                return Err(QuicError::Closed);
+            }
+            let conn = dialled.connection.clone();
+            *self.connection = Some(dialled);
+            Ok(conn)
+        })
+    }
+}
+
+struct QuicSessionLoop {
+    endpoint: Endpoint,
+    credential: ClientCredential,
+    credentials: Credentials,
+    sealed: Arc<AtomicBool>,
+    connect_rx: mpsc::UnboundedReceiver<oneshot::Sender<Result<Connection, QuicError>>>,
+    paired_rx: mpsc::UnboundedReceiver<oneshot::Sender<Option<Credentials>>>,
+    close_rx: mpsc::UnboundedReceiver<oneshot::Sender<()>>,
+    reset_rx: mpsc::UnboundedReceiver<oneshot::Sender<()>>,
+}
+
+impl IntoFuture for QuicSessionLoop {
+    type Output = ();
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        let Self {
+            endpoint,
+            mut credential,
+            credentials,
+            sealed,
+            mut connect_rx,
+            mut paired_rx,
+            mut close_rx,
+            mut reset_rx,
+        } = self;
+        Box::pin(async move {
+            let mut connection: Option<Dialled> = None;
+            loop {
+                tokio::select! {
+                    biased;
+                    Some(reply) = close_rx.recv() => {
+                        sealed.store(true, Ordering::Release);
+                        if let Some(dialled) = connection.take() {
+                            let () = ClosedDialled(dialled, b"replaced").into();
+                        }
+                        let _ = reply.send(());
+                    }
+                    Some(reply) = reset_rx.recv() => {
+                        if let Some(dialled) = connection.take() {
+                            let () = ClosedDialled(dialled, b"suspended").into();
+                        }
+                        let _ = reply.send(());
+                    }
+                    Some(reply) = paired_rx.recv() => {
+                        let upgraded = matches!(credential, ClientCredential::Device(_)).then(|| {
+                            let mut next = credentials.clone();
+                            next.credential = Some(credential.clone());
+                            next
+                        });
+                        let _ = reply.send(upgraded);
+                    }
+                    Some(reply) = connect_rx.recv() => {
+                        let outcome = SessionConnect {
+                            endpoint: &endpoint,
+                            credential: &mut credential,
+                            connection: &mut connection,
+                            sealed: &sealed,
+                        }
+                        .await;
+                        let _ = reply.send(outcome);
+                    }
+                    else => break,
+                }
+            }
+            if let Some(dialled) = connection.take() {
+                let () = ClosedDialled(dialled, b"replaced").into();
+            }
+        })
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct QuicSession {
-    endpoint: Endpoint,
-    pub(super) credential: Arc<Mutex<ClientCredential>>,
-    pub(super) connection: Arc<Mutex<Option<Dialled>>>,
+    connect: mpsc::UnboundedSender<oneshot::Sender<Result<Connection, QuicError>>>,
+    paired: mpsc::UnboundedSender<oneshot::Sender<Option<Credentials>>>,
+    close: mpsc::UnboundedSender<oneshot::Sender<()>>,
+    reset: mpsc::UnboundedSender<oneshot::Sender<()>>,
     pub(super) sealed: Arc<AtomicBool>,
-    pub(super) credentials: Credentials,
 }
 
 impl TryFrom<Credentials> for QuicSession {
@@ -290,31 +399,42 @@ impl TryFrom<Credentials> for QuicSession {
             )));
         };
         let credential = endpoint.credential.clone();
+        let sealed = Arc::new(AtomicBool::new(false));
+        let (connect, connect_rx) = mpsc::unbounded_channel();
+        let (paired, paired_rx) = mpsc::unbounded_channel();
+        let (close, close_rx) = mpsc::unbounded_channel();
+        let (reset, reset_rx) = mpsc::unbounded_channel();
+        if let Ok(handle) = Handle::try_current() {
+            handle.spawn(
+                QuicSessionLoop {
+                    endpoint,
+                    credential,
+                    credentials,
+                    sealed: Arc::clone(&sealed),
+                    connect_rx,
+                    paired_rx,
+                    close_rx,
+                    reset_rx,
+                }
+                .into_future(),
+            );
+        }
         Ok(Self {
-            endpoint,
-            credential: Arc::new(Mutex::new(credential)),
-            connection: Arc::new(Mutex::new(None)),
-            sealed: Arc::new(AtomicBool::new(false)),
-            credentials,
+            connect,
+            paired,
+            close,
+            reset,
+            sealed,
         })
     }
 }
 
 impl From<&QuicSession> for bool {
     fn from(session: &QuicSession) -> Self {
-        session.sealed.store(true, Ordering::Release);
-        if let Ok(mut slot) = session.connection.try_lock()
-            && let Some(dialled) = slot.take()
-        {
-            dialled
-                .connection
-                .close(u32::from(CloseCode::Normal).into(), b"replaced");
-            dialled
-                .control
-                .close(u32::from(CloseCode::Normal).into(), b"replaced");
-            return true;
-        }
-        false
+        let was_sealed = session.sealed.swap(true, Ordering::AcqRel);
+        let (tx, _rx) = oneshot::channel();
+        let _ = session.close.send(tx);
+        !was_sealed
     }
 }
 
@@ -324,45 +444,47 @@ pub(super) type ConnectedFuture<'a> =
 impl<'a> From<&'a QuicSession> for ConnectedFuture<'a> {
     fn from(session: &'a QuicSession) -> Self {
         Box::pin(async move {
-            let close_dialled = |dialled: Dialled, reason: &[u8]| {
-                dialled
-                    .connection
-                    .close(u32::from(CloseCode::Normal).into(), reason);
-                dialled
-                    .control
-                    .close(u32::from(CloseCode::Normal).into(), reason);
-            };
             if session.sealed.load(Ordering::Acquire) {
                 return Err(QuicError::Closed);
             }
-            let mut slot = session.connection.lock().await;
-            if session.sealed.load(Ordering::Acquire) {
-                if let Some(existing) = slot.take() {
-                    close_dialled(existing, b"replaced");
-                }
+            let (reply_tx, reply_rx) = oneshot::channel();
+            if session.connect.send(reply_tx).is_err() {
                 return Err(QuicError::Closed);
             }
-            if let Some(existing) = slot.as_ref()
-                && existing.connection.close_reason().is_none()
-                && existing.control.close_reason().is_none()
-            {
-                return Ok(existing.connection.clone());
+            reply_rx.await.unwrap_or(Err(QuicError::Closed))
+        })
+    }
+}
+
+pub(super) struct CloseSession<'a>(pub(super) &'a QuicSession);
+
+impl<'a> IntoFuture for CloseSession<'a> {
+    type Output = ();
+    type IntoFuture = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            self.0.sealed.store(true, Ordering::Release);
+            let (reply_tx, reply_rx) = oneshot::channel();
+            if self.0.close.send(reply_tx).is_ok() {
+                let _ = reply_rx.await;
             }
-            if let Some(stale) = slot.take() {
-                close_dialled(stale, b"reconnect");
+        })
+    }
+}
+
+pub(super) struct ResetSession<'a>(pub(super) &'a QuicSession);
+
+impl<'a> IntoFuture for ResetSession<'a> {
+    type Output = ();
+    type IntoFuture = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let (reply_tx, reply_rx) = oneshot::channel();
+            if self.0.reset.send(reply_tx).is_ok() {
+                let _ = reply_rx.await;
             }
-            let dialled = DialFuture::from(Handshake {
-                endpoint: &session.endpoint,
-                credential: &session.credential,
-            })
-            .await?;
-            if session.sealed.load(Ordering::Acquire) {
-                close_dialled(dialled, b"replaced");
-                return Err(QuicError::Closed);
-            }
-            let connection = dialled.connection.clone();
-            *slot = Some(dialled);
-            Ok(connection)
         })
     }
 }
@@ -373,73 +495,11 @@ pub(super) type PairedCredentialsFuture<'a> =
 impl<'a> From<&'a QuicSession> for PairedCredentialsFuture<'a> {
     fn from(session: &'a QuicSession) -> Self {
         Box::pin(async move {
-            let credential = session.credential.lock().await.clone();
-            if !matches!(credential, ClientCredential::Device(_)) {
+            let (reply_tx, reply_rx) = oneshot::channel();
+            if session.paired.send(reply_tx).is_err() {
                 return None;
             }
-            let mut credentials = session.credentials.clone();
-            credentials.credential = Some(credential);
-            Some(credentials)
-        })
-    }
-}
-
-pub(crate) struct Subscription {
-    pub(super) connection: Connection,
-    pub(super) recv: RecvStream,
-    pub(super) opened: bool,
-}
-
-impl From<&mut Subscription> for bool {
-    fn from(subscription: &mut Subscription) -> Self {
-        subscription
-            .recv
-            .stop(u32::from(CloseCode::Normal).into())
-            .is_ok()
-    }
-}
-
-pub(super) type NextFrameFuture<'a> = Pin<Box<dyn Future<Output = StreamFrame> + Send + 'a>>;
-
-impl<'a> From<&'a mut Subscription> for NextFrameFuture<'a> {
-    fn from(subscription: &'a mut Subscription) -> Self {
-        Box::pin(async move {
-            let frame = if subscription.opened {
-                match (FrameStreamNext {
-                    stream: FrameStream::CONTROL,
-                    reader: &mut subscription.recv,
-                })
-                .await
-                {
-                    Ok(Some(frame)) => frame,
-                    Ok(None) => return StreamFrame::Ended,
-                    Err(_) => {
-                        return if subscription.connection.close_reason().is_some() {
-                            StreamFrame::Refused(QuicError::from(&subscription.connection))
-                        } else {
-                            StreamFrame::Ended
-                        };
-                    }
-                }
-            } else {
-                subscription.opened = true;
-                match (FrameStreamAccept {
-                    stream: FrameStream::CONTROL,
-                    reader: &mut subscription.recv,
-                })
-                .await
-                {
-                    Ok(frame) => frame,
-                    Err(_) => {
-                        return if subscription.connection.close_reason().is_some() {
-                            StreamFrame::Refused(QuicError::from(&subscription.connection))
-                        } else {
-                            StreamFrame::Ended
-                        };
-                    }
-                }
-            };
-            StreamFrame::from(&frame)
+            reply_rx.await.ok().flatten()
         })
     }
 }
@@ -447,7 +507,6 @@ impl<'a> From<&'a mut Subscription> for NextFrameFuture<'a> {
 #[cfg(test)]
 mod tests {
     use tokio::runtime::Builder;
-    use tokio::task;
     use vmux_ui::i18n::{CurrentLocale, Locale};
 
     use super::*;
@@ -479,7 +538,7 @@ mod tests {
     }
 
     #[test]
-    fn sealing_while_connection_mutex_is_held_refuses_new_connections_and_drains() {
+    fn sealing_session_refuses_new_connections_and_drains() {
         let runtime = Builder::new_current_thread().enable_all().build().unwrap();
         runtime.block_on(async {
             let credentials = Credentials {
@@ -491,54 +550,20 @@ mod tests {
                 device: "mac-a".to_string(),
             };
             let session = QuicSession::try_from(credentials).unwrap();
-            let held = session.connection.lock().await;
             let _ = bool::from(&session);
             assert!(session.sealed.load(Ordering::Acquire));
 
             let drain_session = session.clone();
             let drain = tokio::spawn(async move {
-                drain_session.sealed.store(true, Ordering::Release);
-                if let Some(dialled) = drain_session.connection.lock().await.take() {
-                    dialled
-                        .connection
-                        .close(u32::from(CloseCode::Normal).into(), b"replaced");
-                    dialled
-                        .control
-                        .close(u32::from(CloseCode::Normal).into(), b"replaced");
-                }
+                CloseSession(&drain_session).await;
             });
-            task::yield_now().await;
-            assert!(!drain.is_finished());
-
-            drop(held);
             drain.await.unwrap();
 
             assert!(matches!(
                 ConnectedFuture::from(&session).await,
                 Err(QuicError::Closed)
             ));
-            assert!(session.connection.lock().await.is_none());
+            assert!(PairedCredentialsFuture::from(&session).await.is_none());
         });
-    }
-
-    #[test]
-    fn malformed_session_event_frame_is_distinct_from_clean_end() {
-        let wrong_type = Frame {
-            message_type: MessageType::CONTROL_RESPONSE,
-            body: vec![1, 2, 3],
-        };
-        assert!(matches!(
-            StreamFrame::from(&wrong_type),
-            StreamFrame::Malformed
-        ));
-
-        let invalid_payload = Frame {
-            message_type: MessageType::SESSION_EVENT,
-            body: vec![0xff, 0x00, 0x13],
-        };
-        assert!(matches!(
-            StreamFrame::from(&invalid_payload),
-            StreamFrame::Malformed
-        ));
     }
 }

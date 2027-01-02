@@ -1,5 +1,7 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::task::Waker;
 
 use serde_json::Value;
@@ -9,10 +11,11 @@ use crate::server_request::{
 };
 use crate::uri::{FilePath, FileUri};
 use crate::wire::{ErrorCode, Incoming, JsonRpcReply, RequestId};
-use crate::{DiagnosticsSender, DiagnosticsSent, PendingReplies, ReceivedDiagnostics};
+use crate::{DiagnosticsSender, DiagnosticsSent, PendingReplyInbox, ReceivedDiagnostics};
 
 pub struct Reader {
-    pub(crate) pending: PendingReplies,
+    pub(crate) pending: PendingReplyInbox,
+    pub(crate) entries: HashMap<i64, (mpsc::SyncSender<Value>, Arc<AtomicBool>)>,
     diagnostics: DiagnosticsSender,
     outgoing: mpsc::SyncSender<Value>,
     inputs: ServerInputSender,
@@ -24,7 +27,7 @@ pub struct Reader {
 
 impl
     From<(
-        PendingReplies,
+        PendingReplyInbox,
         DiagnosticsSender,
         mpsc::SyncSender<Value>,
         ServerInputSender,
@@ -34,7 +37,7 @@ impl
 {
     fn from(
         (pending, diagnostics, outgoing, inputs, root, wake): (
-            PendingReplies,
+            PendingReplyInbox,
             DiagnosticsSender,
             mpsc::SyncSender<Value>,
             ServerInputSender,
@@ -50,6 +53,7 @@ impl
             .to_string();
         Self {
             pending,
+            entries: HashMap::new(),
             diagnostics,
             outgoing,
             inputs,
@@ -62,7 +66,7 @@ impl
 }
 
 pub(crate) struct ServerResponder<'a> {
-    pub(crate) reader: &'a Reader,
+    pub(crate) reader: &'a mut Reader,
     pub(crate) message: Value,
 }
 
@@ -147,19 +151,24 @@ impl From<ServerResponder<'_>> for () {
         let reader = responder.reader;
         match Incoming::from(responder.message) {
             Incoming::Response { id, body } => {
+                for entry in reader.pending.register.drain() {
+                    reader
+                        .entries
+                        .insert(entry.id, (entry.sender, entry.active));
+                }
+                for canceled in reader.pending.cancel.drain() {
+                    reader.entries.remove(&canceled);
+                }
                 if let Ok(key) = i64::try_from(&id)
-                    && let Some(tx) = reader
-                        .pending
-                        .lock()
-                        .unwrap_or_else(|p| p.into_inner())
-                        .remove(&key)
+                    && let Some((tx, active)) = reader.entries.remove(&key)
+                    && active.swap(false, Ordering::AcqRel)
                 {
                     let _ = tx.send(body);
                 }
             }
             Incoming::Request { id, method, params } => {
                 let () = ServerRequestReply {
-                    reader,
+                    reader: &*reader,
                     id,
                     method,
                     params,
@@ -217,6 +226,7 @@ mod tests {
     use super::*;
 
     struct Harness {
+        pending: crate::PendingReplies,
         reader: Reader,
         diagnostics: crate::DiagnosticsInbox,
         sent: mpsc::Receiver<Value>,
@@ -233,8 +243,12 @@ mod tests {
                 sender: diagnostics,
                 inbox,
             } = crate::DiagnosticsChannel::default();
+            let crate::PendingReplyChannel {
+                sender: pending,
+                inbox: pending_inbox,
+            } = crate::PendingReplyChannel::default();
             let reader = Reader::from((
-                PendingReplies::default(),
+                pending_inbox,
                 diagnostics,
                 outgoing,
                 ServerInputSender {
@@ -247,6 +261,7 @@ mod tests {
                 None,
             ));
             Self {
+                pending,
                 reader,
                 diagnostics: inbox,
                 sent,
@@ -255,15 +270,15 @@ mod tests {
             }
         }
 
-        fn dispatch(&self, message: Value) {
+        fn dispatch(&mut self, message: Value) {
             let () = ServerResponder {
-                reader: &self.reader,
+                reader: &mut self.reader,
                 message,
             }
             .into();
         }
 
-        fn reply_to(&self, msg: Value) -> Value {
+        fn reply_to(&mut self, msg: Value) -> Value {
             self.dispatch(msg);
             self.sent.try_recv().expect("a request must be answered")
         }
@@ -303,18 +318,26 @@ mod tests {
     #[test]
     fn response_is_published_before_the_runner_is_woken() {
         let harness = Harness::start();
-        let (sender, response) = mpsc::channel();
-        harness.reader.pending.lock().unwrap().insert(5, sender);
+        let (sender, response) = mpsc::sync_channel(1);
+        harness
+            .pending
+            .register
+            .send(crate::PendingReplyEntry {
+                id: 5,
+                sender,
+                active: Arc::new(AtomicBool::new(true)),
+            })
+            .unwrap();
         let (delivered, received) = mpsc::channel();
-        let harness = harness.with_response_wake(response, delivered);
+        let mut harness = harness.with_response_wake(response, delivered);
         harness.dispatch(json!({ "jsonrpc": "2.0", "id": 5, "result": "ready" }));
         assert_eq!(received.try_recv().unwrap()["result"], "ready");
-        assert!(harness.reader.pending.lock().unwrap().is_empty());
+        assert!(harness.reader.entries.is_empty());
     }
 
     #[test]
     fn publish_diagnostics_lands_in_outbox() {
-        let h = Harness::start();
+        let mut h = Harness::start();
         h.dispatch(json!({
             "jsonrpc": "2.0",
             "method": "textDocument/publishDiagnostics",
@@ -348,21 +371,25 @@ mod tests {
 
     #[test]
     fn response_routes_to_pending_sender() {
-        let h = Harness::start();
-        let (tx, rx) = mpsc::channel();
-        h.reader.pending.lock().unwrap().insert(7, tx);
+        let mut h = Harness::start();
+        let (tx, rx) = mpsc::sync_channel(1);
+        h.pending
+            .register
+            .send(crate::PendingReplyEntry {
+                id: 7,
+                sender: tx,
+                active: Arc::new(AtomicBool::new(true)),
+            })
+            .unwrap();
         h.dispatch(json!({"jsonrpc": "2.0", "id": 7, "result": {}}));
         let got = rx.recv_timeout(Duration::from_secs(1)).unwrap();
         assert_eq!(got["id"], 7);
-        assert!(
-            h.reader.pending.lock().unwrap().is_empty(),
-            "pending entry consumed"
-        );
+        assert!(h.reader.entries.is_empty(), "pending entry consumed");
     }
 
     #[test]
     fn unknown_notification_is_ignored() {
-        let h = Harness::start();
+        let mut h = Harness::start();
         h.dispatch(json!({"method": "telemetry/event", "params": {}}));
         assert!(h.diagnostics.0.drain().is_empty());
         assert!(
@@ -373,7 +400,7 @@ mod tests {
 
     #[test]
     fn unknown_request_gets_method_not_found() {
-        let h = Harness::start();
+        let mut h = Harness::start();
         let reply = h.reply_to(json!({"id": 4, "method": "window/showDocument", "params": {}}));
         assert_eq!(reply["id"], 4);
         assert_eq!(reply["error"]["code"], -32601);
@@ -381,7 +408,7 @@ mod tests {
 
     #[test]
     fn register_capability_is_acknowledged() {
-        let h = Harness::start();
+        let mut h = Harness::start();
         let reply = h.reply_to(json!({
             "id": 1, "method": "client/registerCapability", "params": {"registrations": []},
         }));
@@ -391,7 +418,7 @@ mod tests {
 
     #[test]
     fn workspace_folders_names_the_root() {
-        let h = Harness::start();
+        let mut h = Harness::start();
         let reply = h.reply_to(json!({"id": 2, "method": "workspace/workspaceFolders"}));
         assert_eq!(reply["result"][0]["name"], "proj");
         assert_eq!(reply["result"][0]["uri"], "file:///tmp/proj");
@@ -399,7 +426,7 @@ mod tests {
 
     #[test]
     fn configuration_answers_one_entry_per_requested_section() {
-        let h = Harness::start();
+        let mut h = Harness::start();
         let reply = h.reply_to(json!({
             "id": 3,
             "method": "workspace/configuration",
@@ -410,7 +437,7 @@ mod tests {
 
     #[test]
     fn apply_edit_reaches_the_world_unanswered() {
-        let h = Harness::start();
+        let mut h = Harness::start();
         h.dispatch(json!({
             "id": 9,
             "method": "workspace/applyEdit",
@@ -425,7 +452,7 @@ mod tests {
 
     #[test]
     fn malformed_apply_edit_is_refused_rather_than_forwarded() {
-        let h = Harness::start();
+        let mut h = Harness::start();
         let reply = h.reply_to(json!({"id": 9, "method": "workspace/applyEdit", "params": 7}));
         assert_eq!(reply["error"]["code"], -32602);
         assert!(
@@ -436,7 +463,7 @@ mod tests {
 
     #[test]
     fn log_messages_reach_the_world() {
-        let h = Harness::start();
+        let mut h = Harness::start();
         h.dispatch(json!({
             "method": "window/logMessage",
             "params": {"type": 1, "message": "boom"},

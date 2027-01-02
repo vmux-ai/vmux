@@ -96,12 +96,7 @@ fn register(
             receivers,
         );
         let (outbound, _) = broadcast::channel(128);
-        let broker = AgentBroker::from((
-            outbound.clone(),
-            Default::default(),
-            Default::default(),
-            Default::default(),
-        ));
+        let broker = AgentBroker::from((&executor.0, outbound.clone()));
         let agent = AcpService {
             sessions,
             broker,

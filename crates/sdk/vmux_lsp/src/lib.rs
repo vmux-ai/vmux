@@ -24,8 +24,8 @@ pub use server::{
     LaunchServer, RestartServer, ServerCompleted, ServerFailure, StartServer, StopServer, Stopped,
 };
 pub use transport::{
-    Capabilities, MethodProvided, PendingReplies, Transport, TransportHandle, WireNotificationSent,
-    WireReply,
+    Capabilities, MethodProvided, PendingReplies, PendingReplyChannel, PendingReplyEntry,
+    PendingReplyInbox, Transport, TransportHandle, WireNotificationSent, WireReply,
 };
 #[cfg(feature = "runtime")]
 pub use vmux_os::installer::{

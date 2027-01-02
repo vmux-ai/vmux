@@ -6,7 +6,7 @@ use vmux_path::ReadOnlyFile;
 
 use crate::host::external::state::{NativeReaders, SourceKind};
 use crate::host::external::{ConversationSource, SourcePaths, codex, conversation};
-use crate::storage::{OpenedFileMetadata, PipedChild};
+use crate::storage::OpenedFileMetadata;
 
 #[derive(Clone)]
 pub(in crate::host::external) struct ConversationBeforeJob {
@@ -123,14 +123,7 @@ impl TryFrom<ConversationReadJob> for conversation::ReadResult {
                     .vibe_session_root
                     .unwrap_or_else(|| job.paths.vibe.join("logs/session"));
                 if root.join("unified").join(&job.source.sid).is_dir() {
-                    return Self::try_from((
-                        root.as_path(),
-                        job.source.sid.as_str(),
-                        &job.native,
-                        |program: &Path, args: &[&str]| {
-                            PipedChild::try_from((program, args)).map(|child| child.0)
-                        },
-                    ));
+                    return Self::try_from((root.as_path(), job.source.sid.as_str(), &job.native));
                 }
                 let Some(path) =
                     job.hint

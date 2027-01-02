@@ -2,7 +2,7 @@ use std::env::{self, consts::EXE_SUFFIX};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicI64};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -126,7 +126,8 @@ struct RequestFixture {
     document: Entity,
     view: Entity,
     key: ServerKey,
-    replies: vmux_lsp::PendingReplies,
+    replies_tx: vmux_lsp::PendingReplies,
+    replies: vmux_lsp::PendingReplyInbox,
 }
 
 struct ProbeTransport;
@@ -448,7 +449,10 @@ impl RequestFixture {
             command: "test-server".into(),
             ..Default::default()
         };
-        let replies: vmux_lsp::PendingReplies = Default::default();
+        let vmux_lsp::PendingReplyChannel {
+            sender: replies_tx,
+            inbox: replies,
+        } = vmux_lsp::PendingReplyChannel::default();
         let server = app
             .world_mut()
             .spawn((
@@ -456,7 +460,7 @@ impl RequestFixture {
                 key.clone(),
                 ChildOf(root),
                 ProbeTransport::transport(
-                    replies.clone(),
+                    replies_tx.clone(),
                     lsp_types::ServerCapabilities {
                         definition_provider: Some(lsp_types::OneOf::Left(true)),
                         ..Default::default()
@@ -499,11 +503,12 @@ impl RequestFixture {
             document,
             view,
             key,
+            replies_tx,
             replies,
         }
     }
 
-    fn pending(&mut self) -> (Entity, mpsc::Sender<serde_json::Value>) {
+    fn pending(&mut self) -> (Entity, mpsc::SyncSender<serde_json::Value>) {
         let buffer = Edit::read(self.app.world(), self.view)
             .unwrap()
             .core
@@ -527,9 +532,15 @@ impl RequestFixture {
             )
         };
         let sender = {
-            let mut pending = self.replies.lock().unwrap();
-            let id = *pending.keys().max().unwrap();
-            pending.remove(&id).unwrap()
+            let entry = self
+                .replies
+                .register
+                .drain()
+                .into_iter()
+                .max_by_key(|entry| entry.id)
+                .unwrap();
+            entry.active.store(false, Ordering::Release);
+            entry.sender
         };
         let mut lookup = SystemState::<Lookup>::new(self.app.world_mut());
         let core = lookup
