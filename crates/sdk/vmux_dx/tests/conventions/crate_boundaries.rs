@@ -146,7 +146,6 @@ fn vmux_manifest_does_not_contain_flag_or_experiment_runtime_modules() {
         "http.rs",
         "inspection.rs",
         "snapshot.rs",
-        "clock.rs",
     ] {
         assert!(
             flag_src.join(required).is_file(),

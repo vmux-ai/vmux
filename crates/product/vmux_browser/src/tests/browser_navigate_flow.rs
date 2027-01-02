@@ -12,10 +12,10 @@ use vmux_cef::core::prelude::WebviewCommittedNavigationEvent;
 use vmux_cef::prelude::{RequestNavigate, WebviewCommittedNavigationReceiver};
 use vmux_contract::agent::{AgentRequestDispatchPlugin, AgentRequestInput, CommandOrigin};
 use vmux_contract::event::HistoryOpenIntent;
+use vmux_contract::layout::BrowserNavigateRequest;
 use vmux_contract::layout::pane::Pane;
 use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle, Stack, StackBundle};
 use vmux_contract::layout::surface::{Current, SurfaceHandoff};
-use vmux_contract::layout::{BrowserNavigateRequest, LayoutContractPlugin};
 use vmux_contract::layout::{
     FocusRingSettings, LayoutSettings, PaneSettings, SideSheetSettings, WindowSettings,
 };
@@ -63,7 +63,6 @@ impl Plugin for ConsumerPlugin {
             TestCorePlugins,
             AgentRequestDispatchPlugin,
             vmux_manifest::RegistryPlugin,
-            LayoutContractPlugin,
             crate::page::PagePlugin,
             crate::navigation::NavigationPlugin,
             crate::host::AgentBrowserPlugin,

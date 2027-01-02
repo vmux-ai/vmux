@@ -4,15 +4,15 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Command;
 use vmux_contract::event::{ProjectNavigation, ProjectTreeToggle};
+use vmux_contract::layout::LayoutRestoreRequest;
 use vmux_contract::layout::space::{
     EffectiveStartupDir, Space, SpaceBundle, SpaceId, SpaceOfflineMode, SpaceProfile as Profile,
 };
 use vmux_contract::layout::window::Main;
-use vmux_contract::layout::{LayoutContractPlugin, LayoutRestoreRequest};
 use vmux_contract::page::SpacesPageSpawnRequest;
 use vmux_contract::space::SpaceWorkspaces;
 use vmux_contract::store::WorkspaceRestore;
-use vmux_contract::{EffectiveStartupUrl, LayoutStartupSet};
+use vmux_contract::{EffectiveStartupUrl, LayoutStartupSet, WorkspaceKind};
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::UiIpcEventPlugin;
 use vmux_ecs::page::HostedUiPlugin;
@@ -90,7 +90,6 @@ impl Plugin for SpacePlugin {
         .add_plugins((
             SpaceSettingsPolicyPlugin,
             SpaceToolPlugin,
-            LayoutContractPlugin,
             UiStatePlugin::<SpacesUiState>::default(),
             UiStatePlugin::<ProjectNavigation>::default(),
             HostedUiPlugin::<Spaces>::new(Self::manifest()),
@@ -123,6 +122,7 @@ impl Plugin for SpacePlugin {
                 ProjectTreeToggle,
             )>::default(),
         ))
+        .register_type::<WorkspaceKind>()
         .add_message::<SpaceAttachRequest>()
         .add_message::<SpaceCreateRequest>()
         .add_message::<SpaceDeleteRequest>()

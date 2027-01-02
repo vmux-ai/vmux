@@ -232,7 +232,6 @@ mod tests {
     use bevy_window::Window;
     use vmux_api::protocol::AgentRequestId;
     use vmux_contract::agent::AgentRequestDispatchPlugin;
-    use vmux_contract::layout::LayoutContractPlugin;
 
     struct AttentionFixture(App);
 
@@ -242,7 +241,6 @@ mod tests {
             app.add_plugins((
                 (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
                 AgentRequestDispatchPlugin,
-                LayoutContractPlugin,
                 AttentionPlugin,
             ))
             .add_message::<AgentRequestInput>();

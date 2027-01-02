@@ -343,6 +343,8 @@ fn real_scheduler_wakes_once_for_earliest_deadline_and_stops_cleanly_on_drop() {
 
     rx.recv_timeout(Duration::from_secs(2)).unwrap();
     assert_eq!(count.load(Ordering::SeqCst), 1);
+    app.world_mut().remove_resource::<TimeWake>();
+    assert!(!bool::from(&deadline_scheduler(&app).0));
     drop(app);
 }
 

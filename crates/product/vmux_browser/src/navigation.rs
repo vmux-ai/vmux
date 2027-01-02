@@ -43,6 +43,11 @@ impl Plugin for NavigationPlugin {
         app.add_message::<vmux_transport::ServiceRequest>()
             .add_message::<WebviewCommittedNavigationEvent>()
             .add_message::<HostHistoryStep>()
+            .add_message::<ActivatePane>()
+            .add_message::<BrowserGoBackRequest>()
+            .add_message::<BrowserGoForwardRequest>()
+            .add_message::<BrowserNavigateRequest>()
+            .add_message::<OpenInNewStackRequest>()
             .add_plugins((
                 PipelinePlugin,
                 CommandMessagePlugin {

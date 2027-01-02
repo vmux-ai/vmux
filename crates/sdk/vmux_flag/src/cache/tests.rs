@@ -296,8 +296,7 @@ impl Fixture {
                 .unwrap(),
             ))
             .id();
-        self.app
-            .add_plugins((crate::clock::ClockPlugin, HttpPlugin));
+        self.app.add_plugins(HttpPlugin);
         self.app.world_mut().entity_mut(self.provider).insert((
             Endpoint::try_from(server.url.as_str()).unwrap(),
             CredentialSource(credential),

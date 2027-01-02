@@ -62,12 +62,7 @@ impl Fixture {
     fn new(replies: Vec<String>) -> Self {
         let server = Server::new(replies);
         let mut app = App::new();
-        app.add_plugins((
-            vmux_job::JobsPlugin,
-            crate::RuntimePlugin,
-            crate::clock::ClockPlugin,
-            HttpPlugin,
-        ));
+        app.add_plugins((vmux_job::JobsPlugin, crate::RuntimePlugin, HttpPlugin));
         let declarations = fixture_declarations();
         let source = app
             .world_mut()

@@ -14,7 +14,7 @@ use vmux_manifest::command::CommandMessagePlugin;
 #[cfg(test)]
 use vmux_manifest::manifest::ManifestPlugin;
 
-pub use crate::active_pane::FocusedStack;
+pub use crate::active_pane::{ActivatePane, FocusedStack};
 use crate::page_slot::Current;
 use crate::presentation::Transition;
 use crate::space::FocusedSpace;
@@ -45,6 +45,8 @@ impl Plugin for StackPlugin {
             .add_plugins(CommandMessagePlugin {
                 registrations: &[OpenCommandRequest::COMMAND_MESSAGE],
             })
+            .add_message::<ActivatePane>()
+            .add_message::<CloseStackRequest>()
             .add_message::<OpenRequest>()
             .add_message::<OpenCommandRequest>()
             .add_message::<PageOpenRequest>()

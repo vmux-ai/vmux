@@ -1,8 +1,7 @@
 use std::io::{self, Write};
 use std::mem;
 
-use bevy_app::{App, Plugin, PostUpdate};
-use bevy_ecs::prelude::{Entity, IntoScheduleConfigs, NonSend, NonSendMut, Query, Res, With};
+use bevy_ecs::prelude::{Entity, NonSend, NonSendMut, Query, Res, With};
 use vmux_flex::ComputedNode;
 
 use crate::tui::dom::{Osc52Sequence, TuiDomTree, TuiEffect};
@@ -11,17 +10,9 @@ use crate::tui::grid::CellRect;
 use crate::tui::surface::{TuiDomStore, TuiPage};
 use crate::tui::terminal::TerminalDriver;
 
-use super::{TuiNodeIndex, TuiRenderSet};
+use super::TuiNodeIndex;
 
-pub(super) struct TuiEffectsPlugin;
-
-impl Plugin for TuiEffectsPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_systems(PostUpdate, apply.in_set(TuiRenderSet::ApplyEffects));
-    }
-}
-
-fn apply(
+pub(super) fn apply(
     pages: Query<Entity, With<TuiPage>>,
     mut store: NonSendMut<TuiDomStore>,
     index: Res<TuiNodeIndex>,

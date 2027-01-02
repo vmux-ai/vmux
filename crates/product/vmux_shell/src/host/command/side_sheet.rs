@@ -25,7 +25,8 @@ pub(super) struct SideSheetCommandPlugin;
 
 impl Plugin for SideSheetCommandPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(activate_stack)
+        app.add_message::<CloseStackRequest>()
+            .add_observer(activate_stack)
             .add_observer(close_stack)
             .add_observer(create_stack)
             .add_observer(open_project)

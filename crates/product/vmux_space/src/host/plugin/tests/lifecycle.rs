@@ -282,7 +282,6 @@ fn attaching_a_shared_space_creates_a_window_local_view() {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        LayoutContractPlugin,
         SpaceLifecyclePlugin,
     ));
     let first_window = app.world_mut().spawn_empty().id();
@@ -351,7 +350,6 @@ fn deleting_a_shared_space_removes_every_view_and_activates_local_fallbacks() {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        LayoutContractPlugin,
         SpaceLifecyclePlugin,
     ));
     let first_window = app.world_mut().spawn_empty().id();
@@ -419,7 +417,6 @@ fn rename_preserves_space_identity_and_tab_membership() {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        LayoutContractPlugin,
         RenamePlugin,
         SpaceLifecyclePlugin,
     ));

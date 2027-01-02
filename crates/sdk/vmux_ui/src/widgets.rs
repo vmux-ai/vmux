@@ -26,8 +26,8 @@ pub use form::{
     FormValidateRequest,
 };
 pub use kanban::{
-    KanbanCardEntry, KanbanCardOrder, KanbanColumnEntry, KanbanMoveCardRequest, KanbanPlugin,
-    KanbanSet,
+    KanbanAddCardRequest, KanbanCardEntry, KanbanCardOrder, KanbanColumnEntry,
+    KanbanMoveCardRequest, KanbanPlugin, KanbanRemoveCardRequest, KanbanSet,
 };
 pub use menu_state::{
     MenuCheckItem, MenuCloseSubmenuRequest, MenuItemChecked, MenuOpenSubmenuRequest,

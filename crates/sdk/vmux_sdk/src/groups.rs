@@ -1,7 +1,5 @@
 #[cfg(feature = "window")]
 use crate::desktop::{DesktopConfig, DesktopPlugin};
-#[cfg(all(feature = "ecs", feature = "store"))]
-use crate::store_schedule::StoreSchedulePlugin;
 #[cfg(any(
     feature = "ecs",
     feature = "window",
@@ -29,16 +27,13 @@ pub struct MinimalPlugins;
 #[cfg(feature = "ecs")]
 impl PluginGroup for MinimalPlugins {
     fn build(self) -> PluginGroupBuilder {
-        let builder = PluginGroupBuilder::start::<Self>()
+        PluginGroupBuilder::start::<Self>()
             .add(vmux_ecs::ErrorHandlerPlugin::default())
             .add(vmux_ecs::ScheduleExecutorPlugin::default())
             .add(TimePlugin)
             .add(vmux_ecs::PrimitivesPlugin)
             .add(vmux_ecs::OperationPlugin)
-            .add(vmux_ecs::ShutdownPlugin);
-        #[cfg(feature = "store")]
-        let builder = builder.add(StoreSchedulePlugin);
-        builder
+            .add(vmux_ecs::ShutdownPlugin)
     }
 }
 

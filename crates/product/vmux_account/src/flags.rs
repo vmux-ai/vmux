@@ -4,7 +4,6 @@ use bevy_app::{App, Startup, Update};
 use bevy_ecs::prelude::*;
 use vmux_api::control::ControlCredentialSet;
 use vmux_flag::cache as flag_cache;
-use vmux_flag::clock::ClockPlugin;
 use vmux_flag::flag::{Attribute, Context, ValidContext, Value};
 use vmux_flag::http::{Credential, CredentialSource, Endpoint, HttpPlugin, RequireAuthorization};
 use vmux_flag::{InstallationScope, ReleaseProvider, RuntimePlugin};
@@ -61,7 +60,6 @@ impl bevy_app::Plugin for ReleaseFlagsPlugin {
         }
         app.add_plugins((
             RuntimePlugin,
-            ClockPlugin,
             HttpPlugin,
             flag_cache::CachePlugin,
             identity::IdentityPlugin,
