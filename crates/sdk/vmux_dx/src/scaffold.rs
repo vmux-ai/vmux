@@ -319,23 +319,13 @@ struct VmuxTomlText(String);
 impl From<(ScaffoldTemplate, &str)> for VmuxTomlText {
     fn from((template, name): (ScaffoldTemplate, &str)) -> Self {
         let target_section = match template {
-            ScaffoldTemplate::Desktop => {
-                format!("[targets.desktop]\npackage = \"{name}\"\nbin = \"{name}\"\n")
-            }
             ScaffoldTemplate::Web => format!("[targets.web]\npackage = \"{name}\"\n"),
-            ScaffoldTemplate::Tui => {
-                format!("[targets.tui]\npackage = \"{name}\"\nbin = \"{name}\"\n")
-            }
-            ScaffoldTemplate::Mobile => {
-                format!("[targets.mobile]\npackage = \"{name}\"\nbin = \"{name}\"\n")
-            }
-            ScaffoldTemplate::Service => {
-                format!("[targets.service]\npackage = \"{name}\"\nbin = \"{name}\"\n")
-            }
-            ScaffoldTemplate::ReactVite => {
-                format!(
-                    "[targets.service]\npackage = \"{name}\"\nbin = \"{name}\"\n\n[targets.frontend]\ndir = \"web\"\ndev = \"npm run dev\"\nbuild = \"npm run build\"\ndist = \"web/dist\"\nurl = \"http://127.0.0.1:5173\"\ncodegen_out = \"web/src/contracts.ts\"\n"
-                )
+            ScaffoldTemplate::ReactVite => format!(
+                "[targets.service]\npackage = \"{name}\"\nbin = \"{name}\"\n\n[targets.frontend]\ndir = \"web\"\ndev = \"npm run dev\"\nbuild = \"npm run build\"\ndist = \"web/dist\"\nurl = \"http://127.0.0.1:5173\"\ncodegen_out = \"web/src/contracts.ts\"\n"
+            ),
+            other => {
+                let section = <&str>::from(other);
+                format!("[targets.{section}]\npackage = \"{name}\"\nbin = \"{name}\"\n")
             }
         };
         let has_ui = matches!(
