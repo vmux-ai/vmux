@@ -17,7 +17,7 @@ use crate::debug::{
 };
 use crate::environment::EnvVar;
 use crate::execution::Failure;
-use crate::project_config::DxProjectConfig;
+use crate::project_config::ProjectConfig;
 use crate::repository::{Checkout, CheckoutToolsRoot};
 
 pub(crate) use state::Run;
@@ -249,7 +249,7 @@ fn fixtures(
         let Ok(configuration) = configs.get(row.entity) else {
             continue;
         };
-        let Some(relative) = DxProjectConfig::try_from(&row.checkout.root)
+        let Some(relative) = ProjectConfig::try_from(&row.checkout.root)
             .ok()
             .and_then(|config| config.lint.dylint_path)
         else {
@@ -299,7 +299,7 @@ fn check(
         let Ok(configuration) = configs.get(row.entity) else {
             continue;
         };
-        let Some(relative) = DxProjectConfig::try_from(&row.checkout.root)
+        let Some(relative) = ProjectConfig::try_from(&row.checkout.root)
             .ok()
             .and_then(|config| config.lint.dylint_path)
         else {

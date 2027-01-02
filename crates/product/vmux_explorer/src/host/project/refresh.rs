@@ -1,17 +1,16 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::Changed as ComponentChanged;
 use vmux_contract::layout::space::{Space, SpaceHierarchy};
 use vmux_contract::workspace::{ProjectSessionActivity, ScopeProjectionRequest};
 use vmux_ecs::{CollectionView, JobWake, PageMetadata, UiState, UiStateWrite};
 use vmux_profile::{ProjectsRootError, ProjectsRootFilter, ProjectsRootQuery};
-use vmux_project::contract::{ProjectCatalogView, ProjectDetailView, ProjectUiState, ProjectView};
-use vmux_project::{
-    ProjectChanged, ProjectId, ProjectRoute, RecordLookup, RegistrationData, RegistrationFilter,
-};
+use vmux_project::contract::{CatalogView, DetailView, ProjectsUiState, View};
+use vmux_project::{Changed, Id, RecordLookup, RegistrationData, RegistrationFilter, Route};
 
 use super::{Choices, ProjectCatalogTask, ProjectPageCatalog, ProjectPageRevision, ProjectPostSet};
 use crate::host::project_store::{
-    ProjectCanonicalIdFn, ProjectRegistrations, ProjectResolveFn, ProjectSaved, ProjectSnapshotFn,
+    ProjectCanonicalIdFn, ProjectRegistrations, ProjectResolveFn, ProjectSnapshotFn, Saved,
 };
 
 pub(super) struct RefreshPlugin;
@@ -29,16 +28,16 @@ impl Plugin for RefreshPlugin {
 
 fn sync_session_counts(
     sessions: Query<&ProjectSessionActivity>,
-    changed: Query<(), Changed<ProjectSessionActivity>>,
+    changed: Query<(), ComponentChanged<ProjectSessionActivity>>,
     mut removed: RemovedComponents<ProjectSessionActivity>,
-    pages: Query<(Entity, &PageMetadata, &UiState<ProjectUiState>)>,
+    pages: Query<(Entity, &PageMetadata, &UiState<ProjectsUiState>)>,
     mut commands: Commands,
 ) {
     if changed.is_empty() && removed.read().next().is_none() {
         return;
     }
     for (entity, page, state) in &pages {
-        if !<&str>::try_from(ProjectRoute(&page.url))
+        if !<&str>::try_from(Route(&page.url))
             .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
         {
             continue;
@@ -46,7 +45,7 @@ fn sync_session_counts(
         let Some(current) = state.retained.as_ref() else {
             continue;
         };
-        let ProjectView::Catalog(view) = &current.view else {
+        let View::Catalog(view) = &current.view else {
             continue;
         };
         let updated = ProjectPageCatalog::from((
@@ -56,8 +55,8 @@ fn sync_session_counts(
             },
             sessions.iter(),
         ));
-        let next = ProjectUiState {
-            view: ProjectView::Catalog(ProjectCatalogView {
+        let next = ProjectsUiState {
+            view: View::Catalog(CatalogView {
                 entries: updated.entries,
                 operation_pending: updated.operation_pending,
             }),
@@ -66,17 +65,17 @@ fn sync_session_counts(
         if next == *current {
             continue;
         }
-        commands.trigger(UiStateWrite::<ProjectUiState>::from_event(entity, &next));
+        commands.trigger(UiStateWrite::<ProjectsUiState>::from_event(entity, &next));
     }
 }
 
 fn saved(
-    mut events: PopulatedMessageReader<ProjectSaved>,
+    mut events: PopulatedMessageReader<Saved>,
     mut pages: Query<(
         Entity,
         &mut PageMetadata,
         &ProjectPageRevision,
-        &ProjectId,
+        &Id,
         Option<&Choices>,
         Has<ProjectCatalogTask>,
     )>,
@@ -100,8 +99,8 @@ fn saved(
             continue;
         }
         for (entity, mut page, _, id, page_choices, has_pending) in &mut pages {
-            if <&str>::try_from(ProjectRoute(&page.url)).is_err()
-                || <&str>::try_from(ProjectRoute(&page.url))
+            if <&str>::try_from(Route(&page.url)).is_err()
+                || <&str>::try_from(Route(&page.url))
                     .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
                 || *id != event.id
                 || ProjectCanonicalIdFn::from(registrations)(root, &page.url).as_ref() != Some(id)
@@ -133,8 +132,8 @@ fn saved(
                 .and_then(|space| collection_views.get(space).ok())
                 .copied()
                 .unwrap_or_default();
-            let state = ProjectUiState {
-                view: ProjectView::Detail(ProjectDetailView {
+            let state = ProjectsUiState {
+                view: View::Detail(DetailView {
                     id: id.clone(),
                     identity: id.0.clone(),
                     name,
@@ -146,13 +145,13 @@ fn saved(
                 }),
                 collection_view,
             };
-            commands.trigger(UiStateWrite::<ProjectUiState>::from_event(entity, &state));
+            commands.trigger(UiStateWrite::<ProjectsUiState>::from_event(entity, &state));
         }
     }
 }
 
 fn reload(
-    mut changed: PopulatedMessageReader<ProjectChanged>,
+    mut changed: PopulatedMessageReader<Changed>,
     projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
     registrations: Query<RegistrationData, RegistrationFilter>,
     pages: Query<(Entity, &PageMetadata, &ProjectPageRevision)>,
@@ -172,18 +171,18 @@ fn reload(
     let registrations = ProjectRegistrations(&registrations);
     let snapshot = ProjectSnapshotFn::from(registrations)(root);
     for (entity, page, revision) in &pages {
-        if <&str>::try_from(ProjectRoute(&page.url)).is_err() {
+        if <&str>::try_from(Route(&page.url)).is_err() {
             continue;
         }
-        if !<&str>::try_from(ProjectRoute(&page.url))
+        if !<&str>::try_from(Route(&page.url))
             .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
             && ProjectCanonicalIdFn::from(registrations)(root, &page.url).is_none()
         {
             commands.entity(entity).remove::<ProjectCatalogTask>();
-            commands.trigger(UiStateWrite::<ProjectUiState>::from_event(
+            commands.trigger(UiStateWrite::<ProjectsUiState>::from_event(
                 entity,
-                &ProjectUiState {
-                    view: ProjectView::Error(vmux_i18n::translate("error-page-not-found")),
+                &ProjectsUiState {
+                    view: View::Error(vmux_i18n::translate("error-page-not-found")),
                     ..Default::default()
                 },
             ));

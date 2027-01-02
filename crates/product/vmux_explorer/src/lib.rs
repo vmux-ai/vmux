@@ -1,7 +1,7 @@
 #[cfg(feature = "host")]
 pub use host::{ExplorerPlugin, StackExplorerVisibility};
 #[cfg(feature = "host")]
-pub use vmux_project::ProjectRoute;
+pub use vmux_project::Route;
 
 #[cfg(feature = "host")]
 pub const PROJECTS_ROOT: &str = "vmux://projects/";

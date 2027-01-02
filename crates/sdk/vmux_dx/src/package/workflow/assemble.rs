@@ -105,7 +105,7 @@ fn execute_packager(
             continue;
         };
         let result = (|| -> crate::Result<Vec<OsString>> {
-            let project = crate::project_config::DxProjectConfig::try_from(&checkout.root)?;
+            let project = crate::project_config::ProjectConfig::try_from(&checkout.root)?;
             let product = ProductMetadata::try_from((&settings.0, &checkout.root))?;
             let mut config = super::PackagerConfig::try_from((manifest, &product))?.0;
             config["name"] = <(&str, &str)>::from(&project).0.into();
@@ -319,7 +319,7 @@ fn inspect_desktop(
         else {
             continue;
         };
-        let project = match crate::project_config::DxProjectConfig::try_from(&checkout.root) {
+        let project = match crate::project_config::ProjectConfig::try_from(&checkout.root) {
             Ok(project) => project,
             Err(error) => {
                 commands

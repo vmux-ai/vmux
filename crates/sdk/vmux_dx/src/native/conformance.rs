@@ -6,7 +6,7 @@ use super::{Native, NativeCargo, NativeEnvRequired, NativeRun};
 use crate::Result;
 use crate::environment::EnvVar;
 use crate::fs_jobs::CreateDirAll;
-use crate::project_config::DxProjectConfig;
+use crate::project_config::ProjectConfig;
 
 const CHROME_REPORT: &str = "chrome.json";
 const VMUX_REPORT: &str = "vmux.json";
@@ -17,7 +17,7 @@ impl TryFrom<Native> for ConformanceRunner {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(native: Native) -> Result<Self> {
-        let config = DxProjectConfig::try_from(&native.checkout.root)?;
+        let config = ProjectConfig::try_from(&native.checkout.root)?;
         let conformance = config
             .conformance
             .ok_or("Missing [conformance] section in vmux.toml")?;

@@ -85,7 +85,7 @@ fn start(
         if !matches!(*phase, PublishPhase::Start) || facts.pending(entity) {
             continue;
         }
-        let config = match crate::project_config::DxProjectConfig::try_from(&checkout.root) {
+        let config = match crate::project_config::ProjectConfig::try_from(&checkout.root) {
             Ok(config) => config,
             Err(error) => {
                 commands
@@ -311,7 +311,7 @@ fn write(
         };
         let debug = crate::repository::CheckoutDirectory::from((checkout, "debug")).0;
         let mut previous = None;
-        let macos_bundle = crate::project_config::DxProjectConfig::try_from(&checkout.root)
+        let macos_bundle = crate::project_config::ProjectConfig::try_from(&checkout.root)
             .is_ok_and(|config| bool::from(&config.targets));
         if Host::IS_MACOS && macos_bundle {
             if !matches!(facts.get::<_, PathSlot>(entity), Some(PathMetadata(None))) {

@@ -15,7 +15,7 @@ use super::state::Scanned;
 use crate::environment::{EnvVar, RequiredEnvVar};
 use crate::execution::Failure;
 use crate::product::ProductMetadata;
-use crate::project_config::DxProjectConfig;
+use crate::project_config::ProjectConfig;
 use crate::repository::Checkout;
 use crate::storage_runtime::jobs::DirectoryEntries;
 use crate::storage_runtime::jobs::ReadDirectory;
@@ -59,7 +59,7 @@ fn scan_signatures(
         let (Ok(checkout), Ok(bundle)) = (contexts.get(scope.context), bundles.get(entity)) else {
             continue;
         };
-        let desktop_bin = DxProjectConfig::try_from(&checkout.root)
+        let desktop_bin = ProjectConfig::try_from(&checkout.root)
             .map(|config| <(&str, &str)>::from(&config).1.to_owned())
             .unwrap_or_default();
         let mut remaining = false;
@@ -284,7 +284,7 @@ fn sign(
             continue;
         };
         let result = (|| -> crate::Result<Vec<OsString>> {
-            let project = DxProjectConfig::try_from(&checkout.root)?;
+            let project = ProjectConfig::try_from(&checkout.root)?;
             let product = ProductMetadata::try_from((&settings.0, &checkout.root))?;
             let entitlements = path
                 .0

@@ -4,16 +4,16 @@ use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{Commands, Entity, IntoScheduleConfigs, Query, Res};
 use vmux_ecs::JobWake;
 use vmux_profile::ProjectsRoot;
-use vmux_project::contract::{ProjectDetailView, ProjectEntry};
+use vmux_project::contract::{DetailView, Entry};
 use vmux_project::filesystem::{FileWake, FilesystemPlugin};
 use vmux_project::{
-    DirectoryLookup, ProjectId, ProjectPlugin, ProjectRoute, RecordLookup, RegistrationData,
-    RegistrationFilter, ResolvedRoute, Root, RoutePath, UrlLookup,
+    DirectoryLookup, Id, ProjectPlugin, RecordLookup, RegistrationData, RegistrationFilter,
+    ResolvedRoute, Root, Route, RoutePath, UrlLookup,
 };
 
 pub(super) use vmux_project::{
-    PendingProjectArchive, PendingProjectRemoval, PendingProjectSave, ProjectSaved, Snapshot,
-    StoreSet, WriteCompleted,
+    PendingProjectArchive, PendingProjectRemoval, PendingProjectSave, Saved, Snapshot, StoreSet,
+    WriteCompleted,
 };
 
 pub(super) struct ProjectStorePlugin;
@@ -67,11 +67,9 @@ impl From<ProjectStorePlugin> for ProjectErrorFormatter {
 pub(super) type ProjectSnapshotFn<'a> = Box<dyn Fn(&Path) -> Snapshot + 'a>;
 pub(super) type ProjectResolveFn<'a> =
     Box<dyn Fn(&str, &Path) -> Option<Result<PathBuf, String>> + 'a>;
-pub(super) type ProjectCanonicalIdFn<'a> = Box<dyn Fn(&Path, &str) -> Option<ProjectId> + 'a>;
-pub(super) type ProjectDetailViewFn<'a> = Box<
-    dyn Fn(&str, &Path, Vec<ProjectEntry>) -> Option<Result<(ProjectDetailView, PathBuf), String>>
-        + 'a,
->;
+pub(super) type ProjectCanonicalIdFn<'a> = Box<dyn Fn(&Path, &str) -> Option<Id> + 'a>;
+pub(super) type ProjectDetailViewFn<'a> =
+    Box<dyn Fn(&str, &Path, Vec<Entry>) -> Option<Result<(DetailView, PathBuf), String>> + 'a>;
 
 #[derive(Clone, Copy)]
 pub(super) struct ProjectRegistrations<'a, 'w, 's>(
@@ -93,10 +91,10 @@ impl<'a, 'w, 's> From<ProjectRegistrations<'a, 'w, 's>> for ProjectResolveFn<'a>
         Box::new(move |url: &str, root: &Path| {
             let root = PathBuf::from(vmux_path::PathIdentity::resolve(root));
             let root = root.as_path();
-            if <&str>::try_from(ProjectRoute(url)).is_err() {
+            if <&str>::try_from(Route(url)).is_err() {
                 return None;
             }
-            if let Err(error) = RoutePath::from((ProjectRoute(url), root)).0? {
+            if let Err(error) = RoutePath::from((Route(url), root)).0? {
                 return Some(Err(error));
             }
             let directory = match DirectoryLookup::try_from((query, root, url)) {
@@ -108,7 +106,7 @@ impl<'a, 'w, 's> From<ProjectRegistrations<'a, 'w, 's>> for ProjectResolveFn<'a>
             if let Some(directory) = directory {
                 return Some(Ok(directory));
             }
-            ResolvedRoute::try_from((ProjectRoute(url), root))
+            ResolvedRoute::try_from((Route(url), root))
                 .map(|resolved| resolved.0)
                 .transpose()
         })
@@ -131,20 +129,20 @@ impl<'a, 'w, 's> From<ProjectRegistrations<'a, 'w, 's>> for ProjectCanonicalIdFn
                     .0
                     .unwrap_or_else(|| url.to_string())
             };
-            Some(ProjectId(id))
+            Some(Id(id))
         })
     }
 }
 
 impl<'a, 'w, 's> From<ProjectRegistrations<'a, 'w, 's>> for ProjectDetailViewFn<'a> {
     fn from(registrations: ProjectRegistrations<'a, 'w, 's>) -> Self {
-        Box::new(move |url: &str, root: &Path, choices: Vec<ProjectEntry>| {
+        Box::new(move |url: &str, root: &Path, choices: Vec<Entry>| {
             let path = match ProjectResolveFn::from(registrations)(url, root)? {
                 Ok(path) => path,
                 Err(error) => return Some(Err(error)),
             };
             let id = ProjectCanonicalIdFn::from(registrations)(root, url)
-                .unwrap_or_else(|| ProjectId(url.to_string()));
+                .unwrap_or_else(|| Id(url.to_string()));
             let resolved_root = vmux_path::PathIdentity::resolve(root);
             let reg =
                 RecordLookup::from((registrations.0, resolved_root.as_path(), id.0.as_str())).0;
@@ -157,7 +155,7 @@ impl<'a, 'w, 's> From<ProjectRegistrations<'a, 'w, 's>> for ProjectDetailViewFn<
                 },
                 |r| r.name.clone(),
             );
-            let detail = ProjectDetailView {
+            let detail = DetailView {
                 identity: String::new(),
                 id,
                 name,

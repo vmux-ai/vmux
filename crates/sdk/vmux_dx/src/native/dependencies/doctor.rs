@@ -10,7 +10,7 @@ use crate::Result;
 use crate::environment::{CommandSpec, EnvVar};
 use crate::execution::Execution;
 use crate::platform::Host;
-use crate::project_config::{DxProjectConfig, ProjectConfigKind};
+use crate::project_config::{ProjectConfig, ProjectConfigKind};
 
 pub(crate) struct Doctor(pub(crate) Native);
 
@@ -18,7 +18,7 @@ impl TryFrom<&Doctor> for Vec<(String, result::Result<String, String>)> {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(doctor: &Doctor) -> Result<Self> {
-        let config = DxProjectConfig::try_from(&doctor.0.checkout.root).ok();
+        let config = ProjectConfig::try_from(&doctor.0.checkout.root).ok();
         let mut tools: Vec<(String, String)> = vec![
             ("CARGO_BIN".into(), "cargo".into()),
             ("RUSTUP_BIN".into(), "rustup".into()),

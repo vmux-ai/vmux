@@ -9,7 +9,7 @@ use source::Source;
 use crate::Result;
 use crate::ci::ci_scope::PolicyPath;
 use crate::environment::EnvVar;
-use crate::project_config::DxProjectConfig;
+use crate::project_config::ProjectConfig;
 
 mod condition;
 mod git;
@@ -67,7 +67,7 @@ impl From<(&GitChanges, &str, &str, &str)> for NativeRequired {
         if file.parent() == Some(Path::new("crates")) {
             return Self(true);
         }
-        let dx_dir = DxProjectConfig::try_from(&git.root)
+        let dx_dir = ProjectConfig::try_from(&git.root)
             .ok()
             .and_then(|config| config.workspace.dx_dir);
         if let Some(dx_dir) = dx_dir

@@ -9,13 +9,12 @@ use vmux_ecs::{Cwd, EntityTarget, IdentityIndexPlugin, Ready, Revision, StatusPl
 
 #[cfg(feature = "contracts")]
 use crate::contract::{
-    ProjectActionMenuRequest, ProjectArchiveRequest, ProjectCloneRequest,
-    ProjectCollectionViewRequest, ProjectCreateRequest, ProjectDeleteConfirmRequest,
-    ProjectDeleteRequest, ProjectFolderPickRequest, ProjectFormCloseRequest,
-    ProjectFormNameRequest, ProjectFormOpenRequest, ProjectFormRepositoryRequest,
-    ProjectFormSourceRequest, ProjectImportRequest, ProjectSaveRequest, ProjectSessionsViewRequest,
+    ActionMenuRequest, ArchiveRequest, CloneRequest, CollectionViewRequest, CreateRequest,
+    DeleteConfirmRequest, DeleteRequest, FolderPickRequest, FormCloseRequest, FormNameRequest,
+    FormOpenRequest, FormRepositoryRequest, FormSourceRequest, ImportRequest, SaveRequest,
+    SessionsViewRequest,
 };
-use crate::{ProjectId, Record, Snapshot};
+use crate::{Id, Record, Snapshot};
 use commit::RegistrationCommitPlugin;
 use lifecycle::RegistrationLoadPlugin;
 use model::{Archive, Clock, Prepared, Proposal, RemoveIntent, RequestedProject, SaveIntent};
@@ -24,9 +23,9 @@ use write::RegistrationWritePlugin;
 #[cfg(feature = "filesystem")]
 pub(super) use model::Writing;
 pub use model::{
-    AliasCompleted, AliasRequest, Archived, Error, Hidden, LoadCompleted, LoadError, LoadRequest,
-    PendingProjectArchive, PendingProjectRemoval, PendingProjectSave, Project, ProjectChanged,
-    ProjectSaved, Registered, Repository, Root, StoreSet, Ticket, WriteCompleted, WriteResult,
+    AliasCompleted, AliasRequest, Archived, Changed, Error, Hidden, LoadCompleted, LoadError,
+    LoadRequest, PendingProjectArchive, PendingProjectRemoval, PendingProjectSave, Project,
+    Registered, Repository, Root, Saved, StoreSet, Ticket, WriteCompleted, WriteResult,
     WriteTaskRequest,
 };
 
@@ -50,7 +49,7 @@ impl Plugin for ProjectPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             StatusPlugin,
-            IdentityIndexPlugin::<ProjectId>::default(),
+            IdentityIndexPlugin::<Id>::default(),
             RegistrationLoadPlugin,
             RegistrationWritePlugin,
             RegistrationCommitPlugin,
@@ -63,8 +62,8 @@ impl Plugin for ProjectPlugin {
         .add_message::<AliasRequest>()
         .add_message::<AliasCompleted>()
         .add_message::<WriteCompleted>()
-        .add_message::<ProjectSaved>()
-        .add_message::<ProjectChanged>()
+        .add_message::<Saved>()
+        .add_message::<Changed>()
         .configure_sets(Update, (StoreSet::Load, StoreSet::Write).chain())
         .configure_sets(
             Update,
@@ -79,22 +78,22 @@ impl Plugin for ProjectPlugin {
                 .in_set(StoreSet::Write),
         );
         #[cfg(feature = "contracts")]
-        app.add_message::<ProjectCreateRequest>()
-            .add_message::<ProjectImportRequest>()
-            .add_message::<ProjectCloneRequest>()
-            .add_message::<ProjectArchiveRequest>()
-            .add_message::<ProjectDeleteRequest>()
-            .add_message::<ProjectCollectionViewRequest>()
-            .add_message::<ProjectFormOpenRequest>()
-            .add_message::<ProjectFormCloseRequest>()
-            .add_message::<ProjectFormNameRequest>()
-            .add_message::<ProjectFormSourceRequest>()
-            .add_message::<ProjectFormRepositoryRequest>()
-            .add_message::<ProjectActionMenuRequest>()
-            .add_message::<ProjectDeleteConfirmRequest>()
-            .add_message::<ProjectSessionsViewRequest>()
-            .add_message::<ProjectSaveRequest>()
-            .add_message::<ProjectFolderPickRequest>();
+        app.add_message::<CreateRequest>()
+            .add_message::<ImportRequest>()
+            .add_message::<CloneRequest>()
+            .add_message::<ArchiveRequest>()
+            .add_message::<DeleteRequest>()
+            .add_message::<CollectionViewRequest>()
+            .add_message::<FormOpenRequest>()
+            .add_message::<FormCloseRequest>()
+            .add_message::<FormNameRequest>()
+            .add_message::<FormSourceRequest>()
+            .add_message::<FormRepositoryRequest>()
+            .add_message::<ActionMenuRequest>()
+            .add_message::<DeleteConfirmRequest>()
+            .add_message::<SessionsViewRequest>()
+            .add_message::<SaveRequest>()
+            .add_message::<FolderPickRequest>();
     }
 }
 
@@ -105,7 +104,7 @@ pub struct RegistrationData {
     pub ready: Has<Ready>,
     pub load_error: Option<&'static LoadError>,
     pub parent: Option<&'static ChildOf>,
-    pub id: Option<&'static ProjectId>,
+    pub id: Option<&'static Id>,
     pub name: Option<&'static Name>,
     pub cwd: Option<&'static Cwd>,
     pub repository: Option<&'static Repository>,
@@ -466,9 +465,9 @@ impl
         let id = if let Some((save, _)) = save {
             save.project.id.clone()
         } else if let Some(remove) = remove {
-            ProjectId(remove.url.clone())
+            Id(remove.url.clone())
         } else if let Some(archive) = archive {
-            ProjectId(archive.url.clone())
+            Id(archive.url.clone())
         } else {
             return Self(None);
         };

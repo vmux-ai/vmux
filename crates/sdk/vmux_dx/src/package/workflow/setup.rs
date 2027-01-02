@@ -106,7 +106,7 @@ fn prepare_desktop(
             Purpose::from(PurposeKind::Metadata),
             ReadFile(checkout.root.join("Cargo.toml")),
         )));
-        let app_manifest = crate::project_config::DxProjectConfig::try_from(&checkout.root)
+        let app_manifest = crate::project_config::ProjectConfig::try_from(&checkout.root)
             .ok()
             .and_then(|config| config.targets.desktop.and_then(|d| d.manifest_path))
             .unwrap_or_else(|| "Cargo.toml".into());

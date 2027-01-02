@@ -9,7 +9,7 @@ use vmux_path::{AtomicFile, BoundedFile};
 use crate::Result;
 use crate::frontend::FrontendPackageManager;
 use crate::fs_jobs::ReadSymlinkMetadata;
-use crate::project_config::DxProjectConfig;
+use crate::project_config::ProjectConfig;
 
 const CANDIDATE_DIRS: &[&str] = &[".", "web", "frontend", "app", "client"];
 
@@ -113,7 +113,7 @@ impl TryFrom<&FrontendInitPlan> for () {
 
     fn try_from(plan: &FrontendInitPlan) -> Result<Self> {
         let vmux_toml = plan.root.join("vmux.toml");
-        DxProjectConfig::try_from((&plan.vmux_toml_contents, &vmux_toml))?;
+        ProjectConfig::try_from((&plan.vmux_toml_contents, &vmux_toml))?;
         AtomicFile::write(&vmux_toml, plan.vmux_toml_contents.as_bytes())?;
         if let Some(updated_pkg) = &plan.updated_package_json {
             let pkg_path = if plan.frontend_rel_dir == "." {
@@ -368,7 +368,7 @@ impl TryFrom<VmuxTomlUpdater<'_>> for String {
         let path = updater.root.join("vmux.toml");
         if ReadSymlinkMetadata::try_from(path.clone()).is_ok() {
             let existing = BoundedFile::read_following_symlinks_to_string(&path, 16 * 1024 * 1024)?;
-            let parsed = DxProjectConfig::try_from((&existing, &path))?;
+            let parsed = ProjectConfig::try_from((&existing, &path))?;
             if parsed.targets.frontend.is_some() && !updater.force {
                 return Err(format!(
                     "{} already declares [targets.frontend]; pass --force to replace it",

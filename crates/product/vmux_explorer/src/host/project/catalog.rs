@@ -12,10 +12,8 @@ use vmux_ecs::{
     CollectionView, JobWake, PageMetadata, TaskPoll, UiIpcEpoch, UiState, UiStateWrite,
 };
 use vmux_profile::{ProjectsRootError, ProjectsRootFilter, ProjectsRootQuery};
-use vmux_project::contract::{ProjectDetailView, ProjectUiState, ProjectView};
-use vmux_project::{
-    ProjectId, ProjectRoute, RecordLookup, RegistrationData, RegistrationFilter, RootReady,
-};
+use vmux_project::contract::{DetailView, ProjectsUiState, View};
+use vmux_project::{Id, RecordLookup, RegistrationData, RegistrationFilter, RootReady, Route};
 
 use super::{
     Choices, ProjectCatalogTask, ProjectPageCatalog, ProjectPageRevision, ProjectUpdateSet,
@@ -64,7 +62,7 @@ fn queue(
             .and_then(|space| collection_views.get(space).ok())
             .copied()
             .unwrap_or_default();
-        if <&str>::try_from(ProjectRoute(&url)).is_err() {
+        if <&str>::try_from(Route(&url)).is_err() {
             let Some(mut revision) = revision else {
                 continue;
             };
@@ -89,10 +87,10 @@ fn queue(
                 Ok(false) => continue,
                 Ok(true) => {}
                 Err(error) => {
-                    commands.trigger(UiStateWrite::<ProjectUiState>::from_event(
+                    commands.trigger(UiStateWrite::<ProjectsUiState>::from_event(
                         entity,
-                        &ProjectUiState {
-                            view: ProjectView::Error(error),
+                        &ProjectsUiState {
+                            view: View::Error(error),
                             collection_view,
                         },
                     ));
@@ -123,10 +121,10 @@ fn queue(
         {
             Ok(root) => root.to_path_buf(),
             Err(error) => {
-                commands.trigger(UiStateWrite::<ProjectUiState>::from_event(
+                commands.trigger(UiStateWrite::<ProjectsUiState>::from_event(
                     entity,
-                    &ProjectUiState {
-                        view: ProjectView::Error(error.to_string()),
+                    &ProjectsUiState {
+                        view: View::Error(error.to_string()),
                         collection_view,
                     },
                 ));
@@ -153,7 +151,7 @@ fn apply_queued_pages(
         let Ok((mut page, page_choices, has_catalog)) = pages.get_mut(entity) else {
             continue;
         };
-        let should_spawn = if <&str>::try_from(ProjectRoute(&url))
+        let should_spawn = if <&str>::try_from(Route(&url))
             .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
         {
             page.title = vmux_i18n::translate("layout-projects");
@@ -163,10 +161,10 @@ fn apply_queued_pages(
                 cwd: None,
             });
             if !has_catalog {
-                commands.trigger(UiStateWrite::<ProjectUiState>::from_event(
+                commands.trigger(UiStateWrite::<ProjectsUiState>::from_event(
                     entity,
-                    &ProjectUiState {
-                        view: ProjectView::Loading,
+                    &ProjectsUiState {
+                        view: View::Loading,
                         collection_view,
                     },
                 ));
@@ -179,16 +177,16 @@ fn apply_queued_pages(
                 Some(Ok((detail, path))) => {
                     commands.entity(entity).insert(detail.id.clone());
                     (
-                        ProjectUiState {
-                            view: ProjectView::Detail(detail),
+                        ProjectsUiState {
+                            view: View::Detail(detail),
                             collection_view,
                         },
                         Some(path),
                     )
                 }
                 Some(Err(error)) => (
-                    ProjectUiState {
-                        view: ProjectView::Error(error),
+                    ProjectsUiState {
+                        view: View::Error(error),
                         collection_view,
                     },
                     None,
@@ -196,7 +194,7 @@ fn apply_queued_pages(
                 None => continue,
             };
             let mut state = state;
-            let seed = if let ProjectView::Detail(detail) = &mut state.view {
+            let seed = if let View::Detail(detail) = &mut state.view {
                 detail.identity = detail.id.0.clone();
                 for entry in &mut detail.choices {
                     entry.identity = entry.id.0.clone();
@@ -208,7 +206,7 @@ fn apply_queued_pages(
                     detail.identity.clone()
                 }
             } else {
-                commands.entity(entity).remove::<ProjectId>();
+                commands.entity(entity).remove::<Id>();
                 url.clone()
             };
             commands
@@ -223,8 +221,8 @@ fn apply_queued_pages(
                 webview: entity,
                 cwd,
             });
-            commands.trigger(UiStateWrite::<ProjectUiState>::from_event(entity, &state));
-            matches!(state.view, ProjectView::Detail(_))
+            commands.trigger(UiStateWrite::<ProjectsUiState>::from_event(entity, &state));
+            matches!(state.view, View::Detail(_))
         };
         if should_spawn {
             let snapshot = ProjectSnapshotFn::from(registrations)(&root);
@@ -240,7 +238,7 @@ fn apply_queued_pages(
 
 fn sync_icons(
     settings_q: Query<Ref<AppearanceState>>,
-    mut pages: Query<(Entity, &mut PageMetadata, &UiState<ProjectUiState>)>,
+    mut pages: Query<(Entity, &mut PageMetadata, &UiState<ProjectsUiState>)>,
     mut commands: Commands,
 ) {
     let Some(settings) = settings_q.iter().next() else {
@@ -250,7 +248,7 @@ fn sync_icons(
         return;
     }
     for (entity, mut page, state) in &mut pages {
-        if <&str>::try_from(ProjectRoute(&page.url)).is_err() {
+        if <&str>::try_from(Route(&page.url)).is_err() {
             continue;
         }
         let Some(current) = state.retained.as_ref() else {
@@ -258,20 +256,20 @@ fn sync_icons(
         };
         let mut next = current.clone();
         match &mut next.view {
-            ProjectView::Catalog(catalog) => {
+            View::Catalog(catalog) => {
                 for entry in &mut catalog.entries {
                     entry.identity = entry.id.0.clone();
                 }
             }
-            ProjectView::Detail(detail) => {
+            View::Detail(detail) => {
                 detail.identity = detail.id.0.clone();
                 for entry in &mut detail.choices {
                     entry.identity = entry.id.0.clone();
                 }
             }
-            ProjectView::Loading | ProjectView::Error(_) => {}
+            View::Loading | View::Error(_) => {}
         }
-        if let ProjectView::Detail(detail) = &next.view {
+        if let View::Detail(detail) = &next.view {
             page.title.clone_from(&detail.name);
             let seed = if detail.identity.is_empty() {
                 &detail.path
@@ -284,7 +282,7 @@ fn sync_icons(
             ))));
         }
         if next != *current {
-            commands.trigger(UiStateWrite::<ProjectUiState>::from_event(entity, &next));
+            commands.trigger(UiStateWrite::<ProjectsUiState>::from_event(entity, &next));
         }
     }
 }
@@ -295,7 +293,7 @@ fn finish_catalogs(
         &mut ProjectCatalogTask,
         &PageMetadata,
         &ProjectPageRevision,
-        Option<&ProjectId>,
+        Option<&Id>,
         Option<&UiIpcEpoch>,
     )>,
     sessions: Query<&ProjectSessionActivity>,
@@ -305,7 +303,7 @@ fn finish_catalogs(
     collection_views: Query<&CollectionView, With<Space>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
-) -> Vec<(Entity, ProjectUiState)> {
+) -> Vec<(Entity, ProjectsUiState)> {
     let Ok(root) = projects
         .single()
         .map_err(ProjectsRootError::from)
@@ -318,18 +316,18 @@ fn finish_catalogs(
     let poll = TaskPoll(wake.as_deref());
     let mut finished = Vec::new();
     for (entity, mut task, page, revision, id, epoch) in &mut tasks {
-        if <&str>::try_from(ProjectRoute(&page.url)).is_err() || revision.value != task.revision {
+        if <&str>::try_from(Route(&page.url)).is_err() || revision.value != task.revision {
             commands.entity(entity).remove::<ProjectCatalogTask>();
             continue;
         }
         if epoch.is_some_and(|epoch| epoch.0 == 0) {
             continue;
         }
-        if !<&str>::try_from(ProjectRoute(&page.url))
+        if !<&str>::try_from(Route(&page.url))
             .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
         {
             let expected = ProjectCanonicalIdFn::from(registrations)(root, &page.url)
-                .unwrap_or_else(|| ProjectId(page.url.clone()));
+                .unwrap_or_else(|| Id(page.url.clone()));
             if id != Some(&expected) {
                 continue;
             }
@@ -344,11 +342,11 @@ fn finish_catalogs(
             .and_then(|space| collection_views.get(space).ok())
             .copied()
             .unwrap_or_default();
-        let mut state = if <&str>::try_from(ProjectRoute(&page.url))
+        let mut state = if <&str>::try_from(Route(&page.url))
             .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
         {
             let mut state =
-                ProjectUiState::from(ProjectPageCatalog::from((catalog, sessions.iter())));
+                ProjectsUiState::from(ProjectPageCatalog::from((catalog, sessions.iter())));
             state.collection_view = collection_view;
             state
         } else {
@@ -370,8 +368,8 @@ fn finish_catalogs(
                 choice.archived = snapshot.archived.contains(&choice.url);
             }
             let name = registered.as_ref().map_or(&page.title, |r| &r.name).clone();
-            ProjectUiState {
-                view: ProjectView::Detail(ProjectDetailView {
+            ProjectsUiState {
+                view: View::Detail(DetailView {
                     id: id.clone(),
                     identity: id.0.clone(),
                     name,
@@ -384,7 +382,7 @@ fn finish_catalogs(
                 collection_view,
             }
         };
-        if let ProjectView::Catalog(catalog) = &mut state.view {
+        if let View::Catalog(catalog) = &mut state.view {
             for entry in &mut catalog.entries {
                 entry.archived = snapshot.archived.contains(&entry.url);
             }
@@ -394,23 +392,23 @@ fn finish_catalogs(
     finished
 }
 
-fn publish_finished(In(finished): In<Vec<(Entity, ProjectUiState)>>, mut commands: Commands) {
+fn publish_finished(In(finished): In<Vec<(Entity, ProjectsUiState)>>, mut commands: Commands) {
     for (entity, mut state) in finished {
         match &mut state.view {
-            ProjectView::Catalog(catalog) => {
+            View::Catalog(catalog) => {
                 for entry in &mut catalog.entries {
                     entry.identity = entry.id.0.clone();
                 }
             }
-            ProjectView::Detail(detail) => {
+            View::Detail(detail) => {
                 detail.identity = detail.id.0.clone();
                 for entry in &mut detail.choices {
                     entry.identity = entry.id.0.clone();
                 }
             }
-            ProjectView::Loading | ProjectView::Error(_) => {}
+            View::Loading | View::Error(_) => {}
         }
-        if let ProjectView::Catalog(catalog) = &state.view {
+        if let View::Catalog(catalog) = &state.view {
             commands.entity(entity).insert(ProjectPageCatalog {
                 entries: catalog.entries.clone(),
                 operation_pending: catalog.operation_pending,
@@ -419,6 +417,6 @@ fn publish_finished(In(finished): In<Vec<(Entity, ProjectUiState)>>, mut command
             commands.entity(entity).remove::<ProjectPageCatalog>();
         }
         commands.entity(entity).insert(Choices::from(&state));
-        commands.trigger(UiStateWrite::<ProjectUiState>::from_event(entity, &state));
+        commands.trigger(UiStateWrite::<ProjectsUiState>::from_event(entity, &state));
     }
 }

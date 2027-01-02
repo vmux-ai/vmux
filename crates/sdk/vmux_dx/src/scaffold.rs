@@ -586,8 +586,7 @@ mod tests {
                 );
             }
             assert!(plan.root.join("vmux.toml").is_file());
-            let parsed_config =
-                crate::project_config::DxProjectConfig::try_from(&plan.root).unwrap();
+            let parsed_config = crate::project_config::ProjectConfig::try_from(&plan.root).unwrap();
             assert_eq!(parsed_config.project.name, name);
             assert!(
                 !(parsed_config.project.kind

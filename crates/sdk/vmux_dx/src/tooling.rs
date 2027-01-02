@@ -19,7 +19,7 @@ use crate::debug::jobs::{Flight, FlightPending, Guard as JobGuard};
 use crate::execution::Failure;
 use crate::platform::SignalPending;
 use crate::policy::Policy;
-use crate::project_config::DxProjectConfig;
+use crate::project_config::ProjectConfig;
 use crate::repository::{Checkout, CheckoutToolsRoot};
 use crate::storage::Storage;
 use crate::storage_runtime::jobs::{Capture, Done, Inspect, PathMetadata, Payload, ToolOutput};
@@ -292,7 +292,7 @@ fn accept(event: On<Requested>, existing: Query<(), With<Waiting>>, mut commands
             return;
         }
     };
-    let config = DxProjectConfig::try_from(&event.checkout.root).ok();
+    let config = ProjectConfig::try_from(&event.checkout.root).ok();
     let Some(dx_dir) = config
         .as_ref()
         .and_then(|cfg| cfg.workspace.dx_dir.clone())

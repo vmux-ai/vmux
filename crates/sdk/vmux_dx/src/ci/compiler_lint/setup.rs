@@ -16,7 +16,7 @@ use crate::debug::{Complete, Facts, Failed, Io, IoRequest, Lease};
 use crate::environment::RequiredEnvVar;
 use crate::execution::Failure;
 use crate::policy::Policy;
-use crate::project_config::DxProjectConfig;
+use crate::project_config::ProjectConfig;
 use crate::repository::CheckoutToolsRoot;
 use crate::storage::Storage;
 use std::ffi::OsStr;
@@ -61,7 +61,7 @@ fn read(
         if *row.phase != Phase::Read {
             continue;
         }
-        let dylint_path = DxProjectConfig::try_from(&row.checkout.root)
+        let dylint_path = ProjectConfig::try_from(&row.checkout.root)
             .ok()
             .and_then(|config| config.lint.dylint_path);
         let Some(relative) = dylint_path else {

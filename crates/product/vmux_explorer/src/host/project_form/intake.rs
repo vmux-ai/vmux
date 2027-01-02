@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationBundle, OperationTarget, UiEvent};
-use vmux_project::ProjectRoute;
-use vmux_project::contract::{ProjectFolderPickRequest, ProjectFormUiState, ProjectSaveRequest};
+use vmux_project::Route;
+use vmux_project::contract::{FolderPickRequest, FormUiState, SaveRequest};
 use vmux_window::dialog::FolderPickSpec;
 
 use super::{FinishFormFeedback, FolderTask, ProjectFormSession, SaveDraft, SelectedFolder};
@@ -18,7 +18,7 @@ impl Plugin for IntakePlugin {
 }
 
 fn pick(
-    trigger: On<UiEvent<ProjectFolderPickRequest>>,
+    trigger: On<UiEvent<FolderPickRequest>>,
     pages: Query<&vmux_ecs::PageMetadata>,
     mut sessions: Query<&mut ProjectFormSession>,
     mut commands: Commands,
@@ -26,7 +26,7 @@ fn pick(
     let event = trigger.event();
     if !pages
         .get(event.page)
-        .is_ok_and(|page| <&str>::try_from(ProjectRoute(&page.url)).is_ok())
+        .is_ok_and(|page| <&str>::try_from(Route(&page.url)).is_ok())
     {
         return;
     }
@@ -45,7 +45,7 @@ fn pick(
             session.state.clone()
         }
         Err(_) => {
-            let state = ProjectFormUiState {
+            let state = FormUiState {
                 request_id: event.payload.request_id.clone(),
                 pending: true,
                 ..Default::default()
@@ -57,7 +57,7 @@ fn pick(
             state
         }
     };
-    commands.trigger(vmux_ecs::UiStateWrite::<ProjectFormUiState>::from_event(
+    commands.trigger(vmux_ecs::UiStateWrite::<FormUiState>::from_event(
         event.page, &published,
     ));
     let request = FolderPickSpec {
@@ -77,7 +77,7 @@ fn pick(
 }
 
 fn save(
-    trigger: On<UiEvent<ProjectSaveRequest>>,
+    trigger: On<UiEvent<SaveRequest>>,
     projects: Query<vmux_profile::ProjectsRootQuery, vmux_profile::ProjectsRootFilter>,
     pages: Query<&vmux_ecs::PageMetadata>,
     selected: Query<&SelectedFolder>,
@@ -87,7 +87,7 @@ fn save(
     let event = trigger.event();
     if !pages
         .get(event.page)
-        .is_ok_and(|page| <&str>::try_from(ProjectRoute(&page.url)).is_ok())
+        .is_ok_and(|page| <&str>::try_from(Route(&page.url)).is_ok())
     {
         return;
     }
@@ -106,7 +106,7 @@ fn save(
             session.state.clone()
         }
         Err(_) => {
-            let state = ProjectFormUiState {
+            let state = FormUiState {
                 request_id: event.payload.request_id.clone(),
                 pending: true,
                 ..Default::default()
@@ -118,7 +118,7 @@ fn save(
             state
         }
     };
-    commands.trigger(vmux_ecs::UiStateWrite::<ProjectFormUiState>::from_event(
+    commands.trigger(vmux_ecs::UiStateWrite::<FormUiState>::from_event(
         event.page, &published,
     ));
     let root = match projects

@@ -12,7 +12,7 @@ use crate::Result;
 use crate::environment::CommandSpec;
 use crate::execution::Execution;
 use crate::product::ProductMetadata;
-use crate::project_config::DxProjectConfig;
+use crate::project_config::ProjectConfig;
 use crate::temporary::Temporary;
 use std::process::Command;
 
@@ -28,7 +28,7 @@ pub(super) struct IosTarget {
 
 impl From<&Native> for IosTarget {
     fn from(native: &Native) -> Self {
-        let config = DxProjectConfig::try_from(&native.checkout.root).unwrap_or_default();
+        let config = ProjectConfig::try_from(&native.checkout.root).unwrap_or_default();
         let package = config
             .targets
             .mobile

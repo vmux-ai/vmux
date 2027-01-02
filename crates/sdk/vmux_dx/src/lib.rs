@@ -2,7 +2,7 @@
 pub use manifest::ManifestPlugin;
 #[cfg(feature = "ci-runtime")]
 pub use project_config::{
-    BeforeBundleHook, DxConfiguredProject, DxProjectConfig, PackagingContext, PackagingHookOutcome,
+    BeforeBundleHook, ConfiguredProject, PackagingContext, PackagingHookOutcome, ProjectConfig,
     VerifyBundleHook,
 };
 #[cfg(feature = "ci-runtime")]

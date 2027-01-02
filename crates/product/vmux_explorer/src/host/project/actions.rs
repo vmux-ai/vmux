@@ -10,10 +10,10 @@ use vmux_ecs::{
 use vmux_git::RepositoryProvisionRequest;
 use vmux_profile::{ProjectsRootError, ProjectsRootFilter, ProjectsRootQuery};
 use vmux_project::contract::{
-    ProjectArchiveRequest, ProjectCatalogView, ProjectCloneRequest, ProjectCreateRequest,
-    ProjectDeleteRequest, ProjectImportRequest, ProjectUiState, ProjectView,
+    ArchiveRequest, CatalogView, CloneRequest, CreateRequest, DeleteRequest, ImportRequest,
+    ProjectsUiState, View,
 };
-use vmux_project::{ProjectRoute, RecordLookup, RegistrationData, RegistrationFilter};
+use vmux_project::{RecordLookup, RegistrationData, RegistrationFilter, Route};
 use vmux_window::dialog::FolderPickSpec;
 
 use super::{
@@ -62,24 +62,24 @@ fn publish_pending_catalog(
         .copied()
         .unwrap_or_default();
     let mut state = match catalogs.get(webview) {
-        Ok(catalog) => ProjectUiState {
-            view: ProjectView::Catalog(ProjectCatalogView {
+        Ok(catalog) => ProjectsUiState {
+            view: View::Catalog(CatalogView {
                 entries: catalog.entries.clone(),
                 operation_pending: true,
             }),
             collection_view,
         },
-        Err(_) => ProjectUiState {
-            view: ProjectView::Loading,
+        Err(_) => ProjectsUiState {
+            view: View::Loading,
             collection_view,
         },
     };
     if let Some(excluded) = &event.exclude_url
-        && let ProjectView::Catalog(catalog) = &mut state.view
+        && let View::Catalog(catalog) = &mut state.view
     {
         catalog.entries.retain(|entry| &entry.url != excluded);
     }
-    commands.trigger(UiStateWrite::<ProjectUiState>::from_event(webview, &state));
+    commands.trigger(UiStateWrite::<ProjectsUiState>::from_event(webview, &state));
 }
 
 fn prewarm(mut commands: Commands) {
@@ -92,7 +92,7 @@ fn prewarm(mut commands: Commands) {
 }
 
 fn create(
-    trigger: On<UiEvent<ProjectCreateRequest>>,
+    trigger: On<UiEvent<CreateRequest>>,
     projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
     pages: Query<(&PageMetadata, &ProjectPageRevision)>,
     pending_ops: Query<&OperationTarget, With<PendingProjectOperation>>,
@@ -116,9 +116,7 @@ fn create(
     let Ok((page, revision)) = pages.get(webview) else {
         return;
     };
-    if !<&str>::try_from(ProjectRoute(&page.url))
-        .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
-    {
+    if !<&str>::try_from(Route(&page.url)).is_ok_and(|tail| tail.trim_end_matches('/').is_empty()) {
         return;
     }
     let pending = (
@@ -141,10 +139,10 @@ fn create(
         }) {
             Ok(operation) => operation,
             Err(error) => {
-                commands.trigger(UiStateWrite::<ProjectUiState>::from_event(
+                commands.trigger(UiStateWrite::<ProjectsUiState>::from_event(
                     webview,
-                    &ProjectUiState {
-                        view: ProjectView::Error(error),
+                    &ProjectsUiState {
+                        view: View::Error(error),
                         ..Default::default()
                     },
                 ));
@@ -170,7 +168,7 @@ fn create(
 }
 
 fn import(
-    trigger: On<UiEvent<ProjectImportRequest>>,
+    trigger: On<UiEvent<ImportRequest>>,
     projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
     pages: Query<(&PageMetadata, &ProjectPageRevision)>,
     pending_ops: Query<&OperationTarget, With<PendingProjectOperation>>,
@@ -193,9 +191,7 @@ fn import(
     let Ok((page, revision)) = pages.get(webview) else {
         return;
     };
-    if !<&str>::try_from(ProjectRoute(&page.url))
-        .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
-    {
+    if !<&str>::try_from(Route(&page.url)).is_ok_and(|tail| tail.trim_end_matches('/').is_empty()) {
         return;
     }
     let pending = (
@@ -231,7 +227,7 @@ fn import(
 }
 
 fn clone(
-    trigger: On<UiEvent<ProjectCloneRequest>>,
+    trigger: On<UiEvent<CloneRequest>>,
     projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
     pages: Query<(&PageMetadata, &ProjectPageRevision)>,
     pending_ops: Query<&OperationTarget, With<PendingProjectOperation>>,
@@ -255,9 +251,7 @@ fn clone(
     let Ok((page, revision)) = pages.get(webview) else {
         return;
     };
-    if !<&str>::try_from(ProjectRoute(&page.url))
-        .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
-    {
+    if !<&str>::try_from(Route(&page.url)).is_ok_and(|tail| tail.trim_end_matches('/').is_empty()) {
         return;
     }
     let pending = (
@@ -289,10 +283,10 @@ fn clone(
         }) {
         Ok(operation) => operation,
         Err(error) => {
-            commands.trigger(UiStateWrite::<ProjectUiState>::from_event(
+            commands.trigger(UiStateWrite::<ProjectsUiState>::from_event(
                 webview,
-                &ProjectUiState {
-                    view: ProjectView::Error(error),
+                &ProjectsUiState {
+                    view: View::Error(error),
                     ..Default::default()
                 },
             ));
@@ -318,7 +312,7 @@ fn clone(
 }
 
 fn archive(
-    trigger: On<UiEvent<ProjectArchiveRequest>>,
+    trigger: On<UiEvent<ArchiveRequest>>,
     projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
     registrations: Query<RegistrationData, RegistrationFilter>,
     mut commands: Commands,
@@ -355,7 +349,7 @@ fn archive(
 }
 
 fn delete(
-    trigger: On<UiEvent<ProjectDeleteRequest>>,
+    trigger: On<UiEvent<DeleteRequest>>,
     projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
     pages: Query<(&PageMetadata, &ProjectPageRevision)>,
     pending_ops: Query<&OperationTarget, With<PendingProjectOperation>>,
@@ -380,9 +374,7 @@ fn delete(
     let Ok((page, revision)) = pages.get(webview) else {
         return;
     };
-    if !<&str>::try_from(ProjectRoute(&page.url))
-        .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
-    {
+    if !<&str>::try_from(Route(&page.url)).is_ok_and(|tail| tail.trim_end_matches('/').is_empty()) {
         return;
     }
     let pending = (
@@ -416,10 +408,10 @@ fn delete(
     let deletion = match ProjectDeletion::try_from((root, url.as_str())) {
         Ok(deletion) => deletion,
         Err(error) => {
-            commands.trigger(UiStateWrite::<ProjectUiState>::from_event(
+            commands.trigger(UiStateWrite::<ProjectsUiState>::from_event(
                 webview,
-                &ProjectUiState {
-                    view: ProjectView::Error(error),
+                &ProjectsUiState {
+                    view: View::Error(error),
                     ..Default::default()
                 },
             ));

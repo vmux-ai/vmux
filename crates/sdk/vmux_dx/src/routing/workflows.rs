@@ -7,7 +7,7 @@ use super::PushStep;
 use super::RouteStep;
 use crate::cargo;
 use crate::debug;
-use crate::project_config::DxProjectConfig;
+use crate::project_config::ProjectConfig;
 use crate::repository::Checkout;
 use crate::serve::ServePlatform;
 use crate::setup::SetupOnboarding;
@@ -244,7 +244,7 @@ fn plan_release(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) 
 
 fn plan_test(
     operations: Query<PlanRow, PlanFilter>,
-    configs: Query<&DxProjectConfig>,
+    configs: Query<&ProjectConfig>,
     mut commands: Commands,
 ) {
     for row in &operations {
@@ -294,7 +294,7 @@ fn plan_test(
 
 fn plan_lint(
     operations: Query<PlanRow, PlanFilter>,
-    configs: Query<&DxProjectConfig>,
+    configs: Query<&ProjectConfig>,
     mut commands: Commands,
 ) {
     for row in &operations {
@@ -380,7 +380,7 @@ fn plan_doctor(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
 fn plan_setup(
     operations: Query<PlanRow, PlanFilter>,
     onboarding: Query<&SetupOnboarding>,
-    configs: Query<&DxProjectConfig>,
+    configs: Query<&ProjectConfig>,
     mut commands: Commands,
 ) {
     for row in &operations {

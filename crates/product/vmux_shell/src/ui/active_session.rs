@@ -333,7 +333,7 @@ fn ActiveWorkspaceProjectTree(project: ActiveWorkspaceProject, pane_id: u64) -> 
                                 choosing.set(false);
                                 let _ = send(&SideSheetProjectPageOpenRequest {
                                     pane_id,
-                                    project: Some(vmux_project::ProjectId(project.identity)),
+                                    project: Some(vmux_project::Id(project.identity)),
                                 });
                             },
                             on_rename_selected: move |project: ProjectRow| {

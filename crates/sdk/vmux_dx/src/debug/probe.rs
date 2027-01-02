@@ -129,7 +129,7 @@ fn serve(
             continue;
         }
         let config =
-            crate::project_config::DxProjectConfig::try_from(&checkout.root).unwrap_or_default();
+            crate::project_config::ProjectConfig::try_from(&checkout.root).unwrap_or_default();
         let mobile_pkg = config
             .targets
             .mobile
@@ -197,7 +197,7 @@ fn run_start_binary(
         {
             continue;
         }
-        let Ok(config) = crate::project_config::DxProjectConfig::try_from(&checkout.root) else {
+        let Ok(config) = crate::project_config::ProjectConfig::try_from(&checkout.root) else {
             continue;
         };
         if bool::from(&config.targets) {
@@ -388,7 +388,7 @@ fn inspect_local(
             continue;
         }
         let previous_phase = *phase;
-        let config = match crate::project_config::DxProjectConfig::try_from(&checkout.root) {
+        let config = match crate::project_config::ProjectConfig::try_from(&checkout.root) {
             Ok(config) => config,
             Err(error) => {
                 commands

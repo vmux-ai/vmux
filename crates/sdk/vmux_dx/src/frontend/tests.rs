@@ -3,7 +3,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::frontend_init::FrontendInitPlan;
-use crate::project_config::DxProjectConfig;
+use crate::project_config::ProjectConfig;
 use crate::serve::ServePlan;
 
 use super::{CommandSplitter, FrontendPackageManager, FrontendPlanner};
@@ -77,7 +77,7 @@ fn init_js_detects_pnpm_vite_wires_sdk_and_generates_valid_vmux_toml() {
     assert_eq!(plan.codegen_out.as_deref(), Some("web/src/contracts.ts"));
     <()>::try_from(&plan).unwrap();
 
-    let config = DxProjectConfig::try_from(root).unwrap();
+    let config = ProjectConfig::try_from(root).unwrap();
     let frontend = config.targets.frontend.as_ref().unwrap();
     assert_eq!(frontend.dir, "web");
     assert_eq!(frontend.dev.as_deref(), Some("pnpm dev"));
@@ -152,7 +152,7 @@ fn init_js_detects_bun_nextjs_at_root() {
     assert_eq!(plan.url, "http://127.0.0.1:3000");
 
     let config =
-        DxProjectConfig::try_from((&plan.vmux_toml_contents, &root.join("vmux.toml"))).unwrap();
+        ProjectConfig::try_from((&plan.vmux_toml_contents, &root.join("vmux.toml"))).unwrap();
     let frontend = config.targets.frontend.unwrap();
     let build = crate::frontend::FrontendBuildPlan::try_from(&FrontendPlanner {
         root,
@@ -164,7 +164,7 @@ fn init_js_detects_bun_nextjs_at_root() {
 
 #[test]
 fn rejects_empty_frontend_dir_in_vmux_toml() {
-    let err = DxProjectConfig::try_from((
+    let err = ProjectConfig::try_from((
         "[project]\nname = \"demo\"\n\n[targets.frontend]\ndir = \"  \"\n",
         Path::new("vmux.toml"),
     ))

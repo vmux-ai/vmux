@@ -9,11 +9,11 @@ use bevy_ecs::system::Commands as WorldCommands;
 use vmux_ecs::{Cwd, Failure, Loading, OperationCompleted, Ready, Revision};
 
 use super::model::{
-    Accepted, Archived, Clock, Error, Hidden, LoadCompleted, LoadError, LoadRequest, LoadTicket,
-    LoadedDirectory, Persisting, Prepared, Project, ProjectChanged, Registered, Repository, Root,
+    Accepted, Archived, Changed, Clock, Error, Hidden, LoadCompleted, LoadError, LoadRequest,
+    LoadTicket, LoadedDirectory, Persisting, Prepared, Project, Registered, Repository, Root,
     WriteCompleted, Writing,
 };
-use crate::ProjectId;
+use crate::Id;
 
 pub(super) struct RegistrationLoadPlugin;
 
@@ -183,7 +183,7 @@ fn load(
 fn restore(
     mut results: MessageReader<LoadCompleted>,
     roots: Query<(&Root, &LoadTicket)>,
-    mut changed: MessageWriter<ProjectChanged>,
+    mut changed: MessageWriter<Changed>,
     mut commands: WorldCommands,
 ) {
     for completed in results.read() {
@@ -212,11 +212,8 @@ fn restore(
         ids.extend(snapshot.hidden.iter().cloned());
         ids.extend(snapshot.archived.iter().cloned());
         for url in ids {
-            let mut project = commands.spawn((
-                Project,
-                ProjectId(url.clone()),
-                ChildOf(completed.ticket.owner),
-            ));
+            let mut project =
+                commands.spawn((Project, Id(url.clone()), ChildOf(completed.ticket.owner)));
             if let Some(record) = snapshot.projects.get(&url) {
                 project.insert((
                     Registered,
@@ -236,7 +233,7 @@ fn restore(
         commands
             .entity(completed.ticket.owner)
             .insert((Ready, LoadedDirectory(root.0.clone())));
-        changed.write(ProjectChanged {
+        changed.write(Changed {
             root: root.0.clone(),
         });
     }

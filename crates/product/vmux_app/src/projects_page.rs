@@ -2,7 +2,7 @@
 
 use dioxus::prelude::*;
 use vmux_explorer::ui::{ProjectPage, ProjectSection};
-use vmux_project::contract::{ProjectFormUiState, ProjectSessionsViewRequest};
+use vmux_project::contract::{FormUiState, SessionsViewRequest};
 use vmux_session::StageSummary;
 use vmux_session::manager::StageGroup;
 use vmux_session::state::SessionScopeUiState;
@@ -19,8 +19,8 @@ use vmux_ui::icon::LineIcon;
     states = [
         vmux_api::address::PageAddressUiState,
         vmux_ui::theme::ThemeUiState,
-        vmux_project::contract::ProjectUiState,
-        vmux_project::contract::ProjectFormUiState,
+        vmux_project::contract::ProjectsUiState,
+        vmux_project::contract::FormUiState,
         vmux_session::state::SessionScopeUiState,
         vmux_git::event::RepositorySummaryUiState,
         vmux_git::state::RepositoryUiState,
@@ -62,7 +62,7 @@ struct ProjectSessionList {
 
 #[component]
 fn ProjectSessions(projection: ProjectSessionList) -> Element {
-    let form = use_ui_state::<ProjectFormUiState>().state;
+    let form = use_ui_state::<FormUiState>().state;
     let selected_view = match form.read().sessions_view {
         vmux_ecs::CollectionView::List => ManagerView::List,
         vmux_ecs::CollectionView::Grid => ManagerView::Grid,
@@ -84,7 +84,7 @@ fn ProjectSessions(projection: ProjectSessionList) -> Element {
                                 ManagerView::List => vmux_ecs::CollectionView::List,
                                 ManagerView::Grid => vmux_ecs::CollectionView::Grid,
                             };
-                            let _ = send(&ProjectSessionsViewRequest { view });
+                            let _ = send(&SessionsViewRequest { view });
                         },
                     }
                 }
@@ -128,27 +128,27 @@ mod tests {
         let _runtime = runtime.enter();
         dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
         let listeners: Rc<RefCell<Vec<BytesListener>>> = Rc::new(RefCell::new(Vec::new()));
-        let current = Rc::new(RefCell::new(ProjectFormUiState::default()));
+        let current = Rc::new(RefCell::new(FormUiState::default()));
         let listen_ref = Rc::clone(&listeners);
         let emit_listeners = Rc::clone(&listeners);
         let emit_state = Rc::clone(&current);
         let binding = HostBinding::from(PageHost {
             listen: Box::new(move |id, listener| {
-                if id == ProjectFormUiState::id() {
+                if id == FormUiState::id() {
                     listen_ref.borrow_mut().push(listener);
                 }
                 Ok(())
             }),
             send: Box::new(move |id, payload| {
-                if id == ProjectSessionsViewRequest::id() {
+                if id == SessionsViewRequest::id() {
                     let request =
-                        rkyv::from_bytes::<ProjectSessionsViewRequest, RkyvError>(payload).unwrap();
+                        rkyv::from_bytes::<SessionsViewRequest, RkyvError>(payload).unwrap();
                     let mut state = emit_state.borrow_mut();
                     state.sessions_view = request.view;
-                    let frame = UiStateFrame::<
-                        ProjectFormUiState,
-                        <ProjectFormUiState as UiState>::Update,
-                    >::Snapshot(state.clone());
+                    let frame =
+                        UiStateFrame::<FormUiState, <FormUiState as UiState>::Update>::Snapshot(
+                            state.clone(),
+                        );
                     let bytes = rkyv::to_bytes::<RkyvError>(&frame).unwrap();
                     for listener in emit_listeners.borrow_mut().iter_mut() {
                         listener(&bytes);

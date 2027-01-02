@@ -1,8 +1,7 @@
 use dioxus::prelude::*;
 use vmux_project::contract::{
-    ProjectFolderPickRequest, ProjectFormCloseRequest, ProjectFormNameRequest,
-    ProjectFormRepositoryRequest, ProjectFormSourceRequest, ProjectFormUiState, ProjectSaveRequest,
-    ProjectSource, ProjectSourceKind,
+    FolderPickRequest, FormCloseRequest, FormNameRequest, FormRepositoryRequest, FormSourceRequest,
+    FormUiState, SaveRequest, Source, SourceKind,
 };
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::dialog::{DialogContent, DialogRoot, DialogTitle};
@@ -15,14 +14,14 @@ use vmux_ui::ime::{ImeComposition, ImeKeyHandled, use_ime_guard};
 
 #[component]
 pub(super) fn ProjectEditor() -> Element {
-    let form = use_ui_state::<ProjectFormUiState>().state;
+    let form = use_ui_state::<FormUiState>().state;
     let editing = form.read().editing.is_some();
     rsx! {
         DialogRoot {
             open: true,
             on_open_change: move |open: bool| {
                 if !open {
-                    let _ = send(&ProjectFormCloseRequest);
+                    let _ = send(&FormCloseRequest);
                 }
             },
             DialogContent { class: "max-w-[min(460px,calc(100vw-2rem))] p-4",
@@ -36,15 +35,15 @@ pub(super) fn ProjectEditor() -> Element {
 #[component]
 fn ProjectForm() -> Element {
     let ime = use_ime_guard();
-    let form = use_ui_state::<ProjectFormUiState>().state;
+    let form = use_ui_state::<FormUiState>().state;
     let state = form.read().clone();
     let pending = state.pending;
     let editing = state.editing.is_some();
     let ready = !state.name.trim().is_empty()
         && match state.source {
-            ProjectSourceKind::New => true,
-            ProjectSourceKind::Local => !state.directory.is_empty(),
-            ProjectSourceKind::Github => !state.repository.trim().is_empty(),
+            SourceKind::New => true,
+            SourceKind::Local => !state.directory.is_empty(),
+            SourceKind::Github => !state.repository.trim().is_empty(),
         };
     let submit_state = state.clone();
     let pick_request_id = state.request_id.clone();
@@ -63,11 +62,11 @@ fn ProjectForm() -> Element {
                     return;
                 }
                 let selected = match submit_state.source {
-                    ProjectSourceKind::New => ProjectSource::New,
-                    ProjectSourceKind::Local => ProjectSource::Local(submit_state.directory.clone()),
-                    ProjectSourceKind::Github => ProjectSource::Github(submit_state.repository.clone()),
+                    SourceKind::New => Source::New,
+                    SourceKind::Local => Source::Local(submit_state.directory.clone()),
+                    SourceKind::Github => Source::Github(submit_state.repository.clone()),
                 };
-                let _ = send(&ProjectSaveRequest {
+                let _ = send(&SaveRequest {
                     request_id: submit_state.request_id.clone(),
                     project: submit_state.editing.clone(),
                     revision: submit_state.revision,
@@ -98,7 +97,7 @@ fn ProjectForm() -> Element {
                         }
                     },
                     oninput: move |event: FormEvent| {
-                        let _ = send(&ProjectFormNameRequest { name: event.value() });
+                        let _ = send(&FormNameRequest { name: event.value() });
                     },
                 }
             }
@@ -106,13 +105,13 @@ fn ProjectForm() -> Element {
                 span { class: "text-xs text-muted-foreground", {translate("project-source")} }
                 div { class: "flex flex-wrap gap-2",
                     if !editing {
-                        SourceChoice { value: ProjectSourceKind::New, current: state.source, disabled: pending }
+                        SourceChoice { value: SourceKind::New, current: state.source, disabled: pending }
                     }
-                    SourceChoice { value: ProjectSourceKind::Local, current: state.source, disabled: pending }
-                    SourceChoice { value: ProjectSourceKind::Github, current: state.source, disabled: pending }
+                    SourceChoice { value: SourceKind::Local, current: state.source, disabled: pending }
+                    SourceChoice { value: SourceKind::Github, current: state.source, disabled: pending }
                 }
             }
-            if state.source == ProjectSourceKind::Local {
+            if state.source == SourceKind::Local {
                 div { class: "flex min-w-0 flex-wrap items-center gap-2 sm:flex-nowrap",
                     span { class: "min-w-0 flex-1 truncate rounded-md bg-foreground/[0.045] px-3 py-2 text-xs text-muted-foreground", title: state.directory.clone(), "{state.directory}" }
                     Button {
@@ -123,7 +122,7 @@ fn ProjectForm() -> Element {
                             if pending {
                                 return;
                             }
-                            let _ = send(&ProjectFolderPickRequest {
+                            let _ = send(&FolderPickRequest {
                                 request_id: pick_request_id.clone(),
                                 directory: pick_directory.clone(),
                             });
@@ -131,7 +130,7 @@ fn ProjectForm() -> Element {
                         {translate("agent-project-choose")}
                     }
                 }
-            } else if state.source == ProjectSourceKind::Github {
+            } else if state.source == SourceKind::Github {
                 FormField {
                     label: translate("project-github-repository"),
                     html_for: "vmux-project-repository".to_string(),
@@ -144,7 +143,7 @@ fn ProjectForm() -> Element {
                         value: state.repository.clone(),
                         disabled: pending,
                         oninput: move |event: FormEvent| {
-                            let _ = send(&ProjectFormRepositoryRequest { repository: event.value() });
+                            let _ = send(&FormRepositoryRequest { repository: event.value() });
                         },
                     }
                 }
@@ -157,7 +156,7 @@ fn ProjectForm() -> Element {
                     variant: ButtonVariant::Ghost,
                     size: ButtonSize::Sm,
                     onclick: move |_| {
-                        let _ = send(&ProjectFormCloseRequest);
+                        let _ = send(&FormCloseRequest);
                     },
                     {translate(if pending { "common-close" } else { "common-cancel" })}
                 }
@@ -173,16 +172,16 @@ fn ProjectForm() -> Element {
 }
 
 #[component]
-fn SourceChoice(value: ProjectSourceKind, current: ProjectSourceKind, disabled: bool) -> Element {
+fn SourceChoice(value: SourceKind, current: SourceKind, disabled: bool) -> Element {
     let label = match value {
-        ProjectSourceKind::New => "project-new-repository",
-        ProjectSourceKind::Local => "project-local-folder",
-        ProjectSourceKind::Github => "project-github-repository",
+        SourceKind::New => "project-new-repository",
+        SourceKind::Local => "project-local-folder",
+        SourceKind::Github => "project-github-repository",
     };
     let icon = match value {
-        ProjectSourceKind::New => LineIcon::Plus,
-        ProjectSourceKind::Local => LineIcon::FileOutput,
-        ProjectSourceKind::Github => LineIcon::GitFork,
+        SourceKind::New => LineIcon::Plus,
+        SourceKind::Local => LineIcon::FileOutput,
+        SourceKind::Github => LineIcon::GitFork,
     };
     rsx! {
         button {
@@ -192,7 +191,7 @@ fn SourceChoice(value: ProjectSourceKind, current: ProjectSourceKind, disabled: 
             aria_label: translate(label),
             disabled,
             onclick: move |_| {
-                let _ = send(&ProjectFormSourceRequest { source: value });
+                let _ = send(&FormSourceRequest { source: value });
             },
             LineIconView { icon, class: "size-3.5" }
             {translate(label)}
@@ -225,28 +224,27 @@ mod tests {
     fn github_and_local_choices_switch_the_creation_form_inputs() {
         dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
         let listeners: Rc<RefCell<Vec<BytesListener>>> = Rc::new(RefCell::new(Vec::new()));
-        let current = Rc::new(RefCell::new(ProjectFormUiState::default()));
+        let current = Rc::new(RefCell::new(FormUiState::default()));
         let listen_ref = Rc::clone(&listeners);
         let emit_listeners = Rc::clone(&listeners);
         let emit_state = Rc::clone(&current);
         let binding = HostBinding::from(PageHost {
             listen: Box::new(move |id, listener| {
-                if id == ProjectFormUiState::id() {
+                if id == FormUiState::id() {
                     listen_ref.borrow_mut().push(listener);
                 }
                 Ok(())
             }),
             send: Box::new(move |id, payload| {
-                if id == ProjectFormSourceRequest::id() {
+                if id == FormSourceRequest::id() {
                     let request =
-                        rkyv::from_bytes::<ProjectFormSourceRequest, rancor::Error>(payload)
-                            .unwrap();
+                        rkyv::from_bytes::<FormSourceRequest, rancor::Error>(payload).unwrap();
                     let mut state = emit_state.borrow_mut();
                     state.source = request.source;
-                    let frame = UiStateFrame::<
-                        ProjectFormUiState,
-                        <ProjectFormUiState as UiState>::Update,
-                    >::Snapshot(state.clone());
+                    let frame =
+                        UiStateFrame::<FormUiState, <FormUiState as UiState>::Update>::Snapshot(
+                            state.clone(),
+                        );
                     let bytes = rkyv::to_bytes::<rancor::Error>(&frame).unwrap();
                     for listener in emit_listeners.borrow_mut().iter_mut() {
                         listener(&bytes);

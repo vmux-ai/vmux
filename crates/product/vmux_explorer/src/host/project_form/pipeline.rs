@@ -12,7 +12,7 @@ use super::{
 };
 use crate::host::project_store::{
     PendingProjectSave, ProjectErrorFormatter, ProjectRegistrations, ProjectResolveFn,
-    ProjectSaved, ProjectStorePlugin, StoreSet, WriteCompleted,
+    ProjectStorePlugin, Saved, StoreSet, WriteCompleted,
 };
 
 pub(super) struct PipelinePlugin;
@@ -341,7 +341,7 @@ fn finish_validations(
                     PendingProjectSave {
                         root: plan.root.clone(),
                         expected: plan.request.revision,
-                        project: ProjectSaved {
+                        project: Saved {
                             root: plan.root,
                             id: plan.id,
                             directory: plan.directory,

@@ -1,5 +1,5 @@
 use crate::execution::Failure;
-use crate::project_config::DxProjectConfig;
+use crate::project_config::ProjectConfig;
 use bevy_ecs::prelude::*;
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -69,8 +69,8 @@ pub(super) enum Phase {
 
 pub(super) struct CompileArguments(pub(super) Option<Vec<String>>);
 
-impl From<(Phase, &DxProjectConfig)> for CompileArguments {
-    fn from((phase, config): (Phase, &DxProjectConfig)) -> Self {
+impl From<(Phase, &ProjectConfig)> for CompileArguments {
+    fn from((phase, config): (Phase, &ProjectConfig)) -> Self {
         let desktop = config.targets.desktop.as_ref();
         let args = match phase {
             Phase::Start => {

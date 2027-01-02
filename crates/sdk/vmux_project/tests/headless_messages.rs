@@ -14,14 +14,12 @@ use rkyv::util::AlignedVec;
 use vmux_api::UiEvent;
 use vmux_ecs::CollectionView;
 use vmux_project::contract::{
-    ProjectActionMenuRequest, ProjectArchiveRequest, ProjectCloneRequest,
-    ProjectCollectionViewRequest, ProjectCreateRequest, ProjectDeleteConfirmRequest,
-    ProjectDeleteRequest, ProjectEntry, ProjectFolderPickRequest, ProjectFormCloseRequest,
-    ProjectFormNameRequest, ProjectFormOpenRequest, ProjectFormRepositoryRequest,
-    ProjectFormSourceRequest, ProjectImportRequest, ProjectSaveRequest, ProjectSessionsViewRequest,
-    ProjectSource, ProjectSourceKind,
+    ActionMenuRequest, ArchiveRequest, CloneRequest, CollectionViewRequest, CreateRequest,
+    DeleteConfirmRequest, DeleteRequest, Entry, FolderPickRequest, FormCloseRequest,
+    FormNameRequest, FormOpenRequest, FormRepositoryRequest, FormSourceRequest, ImportRequest,
+    SaveRequest, SessionsViewRequest, Source, SourceKind,
 };
-use vmux_project::{ProjectId, ProjectPlugin};
+use vmux_project::{Id, ProjectPlugin};
 
 #[derive(Resource)]
 struct Received<M>(Vec<M>);
@@ -75,57 +73,57 @@ where
 
 #[test]
 fn project_requests_deliver_headlessly_via_message_writer_without_ui_runtime() {
-    assert_headless_message_round_trip(ProjectCreateRequest {
+    assert_headless_message_round_trip(CreateRequest {
         name: "demo".into(),
     });
-    assert_headless_message_round_trip(ProjectImportRequest);
-    assert_headless_message_round_trip(ProjectCloneRequest {
+    assert_headless_message_round_trip(ImportRequest);
+    assert_headless_message_round_trip(CloneRequest {
         repository: "vmux-ai/vmux".into(),
     });
-    assert_headless_message_round_trip(ProjectArchiveRequest {
+    assert_headless_message_round_trip(ArchiveRequest {
         url: "app://projects/demo".into(),
         archived: true,
     });
-    assert_headless_message_round_trip(ProjectDeleteRequest {
+    assert_headless_message_round_trip(DeleteRequest {
         url: "app://projects/demo".into(),
     });
-    assert_headless_message_round_trip(ProjectCollectionViewRequest {
+    assert_headless_message_round_trip(CollectionViewRequest {
         view: CollectionView::Grid,
     });
-    assert_headless_message_round_trip(ProjectFormOpenRequest {
-        project: Some(ProjectEntry {
-            id: ProjectId("app://projects/demo".into()),
+    assert_headless_message_round_trip(FormOpenRequest {
+        project: Some(Entry {
+            id: Id("app://projects/demo".into()),
             name: "demo".into(),
             ..Default::default()
         }),
     });
-    assert_headless_message_round_trip(ProjectFormCloseRequest);
-    assert_headless_message_round_trip(ProjectFormNameRequest {
+    assert_headless_message_round_trip(FormCloseRequest);
+    assert_headless_message_round_trip(FormNameRequest {
         name: "renamed".into(),
     });
-    assert_headless_message_round_trip(ProjectFormSourceRequest {
-        source: ProjectSourceKind::Github,
+    assert_headless_message_round_trip(FormSourceRequest {
+        source: SourceKind::Github,
     });
-    assert_headless_message_round_trip(ProjectFormRepositoryRequest {
+    assert_headless_message_round_trip(FormRepositoryRequest {
         repository: "vmux-ai/vmux".into(),
     });
-    assert_headless_message_round_trip(ProjectActionMenuRequest {
+    assert_headless_message_round_trip(ActionMenuRequest {
         url: Some("app://projects/demo".into()),
     });
-    assert_headless_message_round_trip(ProjectDeleteConfirmRequest {
+    assert_headless_message_round_trip(DeleteConfirmRequest {
         url: Some("app://projects/demo".into()),
     });
-    assert_headless_message_round_trip(ProjectSessionsViewRequest {
+    assert_headless_message_round_trip(SessionsViewRequest {
         view: CollectionView::List,
     });
-    assert_headless_message_round_trip(ProjectSaveRequest {
+    assert_headless_message_round_trip(SaveRequest {
         request_id: "req-1".into(),
-        project: Some(ProjectId("app://projects/demo".into())),
+        project: Some(Id("app://projects/demo".into())),
         revision: 3,
         name: "demo".into(),
-        source: ProjectSource::Local("/tmp/demo".into()),
+        source: Source::Local("/tmp/demo".into()),
     });
-    assert_headless_message_round_trip(ProjectFolderPickRequest {
+    assert_headless_message_round_trip(FolderPickRequest {
         request_id: "req-2".into(),
         directory: "/tmp/demo".into(),
     });
@@ -134,7 +132,7 @@ fn project_requests_deliver_headlessly_via_message_writer_without_ui_runtime() {
 #[test]
 fn project_requests_preserve_ui_event_wire_ids_permissions_and_rkyv_codec() {
     assert_wire_contract(
-        &ProjectCreateRequest {
+        &CreateRequest {
             name: "demo".into(),
         },
         "project_create@1",
@@ -142,13 +140,13 @@ fn project_requests_preserve_ui_event_wire_ids_permissions_and_rkyv_codec() {
         "ProjectCreateRequest",
     );
     assert_wire_contract(
-        &ProjectImportRequest,
+        &ImportRequest,
         "project_import@1",
         "project_import",
         "ProjectImportRequest",
     );
     assert_wire_contract(
-        &ProjectCloneRequest {
+        &CloneRequest {
             repository: "vmux-ai/vmux".into(),
         },
         "project_clone@1",
@@ -156,7 +154,7 @@ fn project_requests_preserve_ui_event_wire_ids_permissions_and_rkyv_codec() {
         "ProjectCloneRequest",
     );
     assert_wire_contract(
-        &ProjectArchiveRequest {
+        &ArchiveRequest {
             url: "app://projects/demo".into(),
             archived: true,
         },
@@ -165,7 +163,7 @@ fn project_requests_preserve_ui_event_wire_ids_permissions_and_rkyv_codec() {
         "ProjectArchiveRequest",
     );
     assert_wire_contract(
-        &ProjectDeleteRequest {
+        &DeleteRequest {
             url: "app://projects/demo".into(),
         },
         "project_delete@1",
@@ -173,7 +171,7 @@ fn project_requests_preserve_ui_event_wire_ids_permissions_and_rkyv_codec() {
         "ProjectDeleteRequest",
     );
     assert_wire_contract(
-        &ProjectCollectionViewRequest {
+        &CollectionViewRequest {
             view: CollectionView::Grid,
         },
         "project_collection_view@1",
@@ -181,19 +179,19 @@ fn project_requests_preserve_ui_event_wire_ids_permissions_and_rkyv_codec() {
         "ProjectCollectionViewRequest",
     );
     assert_wire_contract(
-        &ProjectFormOpenRequest { project: None },
+        &FormOpenRequest { project: None },
         "project_form_open@1",
         "project_form_open",
         "ProjectFormOpenRequest",
     );
     assert_wire_contract(
-        &ProjectFormCloseRequest,
+        &FormCloseRequest,
         "project_form_close@1",
         "project_form_close",
         "ProjectFormCloseRequest",
     );
     assert_wire_contract(
-        &ProjectFormNameRequest {
+        &FormNameRequest {
             name: "demo".into(),
         },
         "project_form_name@1",
@@ -201,15 +199,15 @@ fn project_requests_preserve_ui_event_wire_ids_permissions_and_rkyv_codec() {
         "ProjectFormNameRequest",
     );
     assert_wire_contract(
-        &ProjectFormSourceRequest {
-            source: ProjectSourceKind::Local,
+        &FormSourceRequest {
+            source: SourceKind::Local,
         },
         "project_form_source@1",
         "project_form_source",
         "ProjectFormSourceRequest",
     );
     assert_wire_contract(
-        &ProjectFormRepositoryRequest {
+        &FormRepositoryRequest {
             repository: "vmux-ai/vmux".into(),
         },
         "project_form_repository@1",
@@ -217,19 +215,19 @@ fn project_requests_preserve_ui_event_wire_ids_permissions_and_rkyv_codec() {
         "ProjectFormRepositoryRequest",
     );
     assert_wire_contract(
-        &ProjectActionMenuRequest { url: None },
+        &ActionMenuRequest { url: None },
         "project_action_menu@1",
         "project_action_menu",
         "ProjectActionMenuRequest",
     );
     assert_wire_contract(
-        &ProjectDeleteConfirmRequest { url: None },
+        &DeleteConfirmRequest { url: None },
         "project_delete_confirm@1",
         "project_delete_confirm",
         "ProjectDeleteConfirmRequest",
     );
     assert_wire_contract(
-        &ProjectSessionsViewRequest {
+        &SessionsViewRequest {
             view: CollectionView::List,
         },
         "project_sessions_view@1",
@@ -237,19 +235,19 @@ fn project_requests_preserve_ui_event_wire_ids_permissions_and_rkyv_codec() {
         "ProjectSessionsViewRequest",
     );
     assert_wire_contract(
-        &ProjectSaveRequest {
+        &SaveRequest {
             request_id: "req-1".into(),
             project: None,
             revision: 0,
             name: "demo".into(),
-            source: ProjectSource::New,
+            source: Source::New,
         },
         "project_save@1",
         "project_save",
         "ProjectSaveRequest",
     );
     assert_wire_contract(
-        &ProjectFolderPickRequest {
+        &FolderPickRequest {
             request_id: "req-2".into(),
             directory: "/tmp/demo".into(),
         },

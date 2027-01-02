@@ -7,12 +7,12 @@ use super::selection::ScopeArguments;
 use super::*;
 
 impl Workspace {
-    fn fixture_config() -> crate::project_config::DxProjectConfig {
+    fn fixture_config() -> crate::project_config::ProjectConfig {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .ancestors()
             .nth(3)
             .unwrap();
-        crate::project_config::DxProjectConfig::try_from(root).unwrap()
+        crate::project_config::ProjectConfig::try_from(root).unwrap()
     }
 
     fn fixture() -> Self {

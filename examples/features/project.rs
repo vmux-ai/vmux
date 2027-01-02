@@ -6,7 +6,7 @@ use vmux_app::ecs::Ready;
 use vmux_app::prelude::*;
 use vmux_app::project::filesystem::FilesystemPlugin;
 use vmux_app::project::{
-    PendingProjectSave, Project, ProjectId, ProjectRoute, ProjectSaved, Root, WriteCompleted,
+    FormattedRoute, Id, PendingProjectSave, Project, Root, Saved, WriteCompleted,
 };
 use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
@@ -16,7 +16,9 @@ fn main() {
     let root = temp.path().canonicalize().unwrap();
     let repo_dir = root.join("demo-repo");
     std::fs::create_dir_all(repo_dir.join(".git")).unwrap();
-    let initial_route = ProjectRoute::from_path("vmux", &root, &repo_dir).unwrap_or_default();
+    let initial_route = FormattedRoute::try_from(("vmux", root.as_path(), repo_dir.as_path()))
+        .map(|route| route.0)
+        .unwrap_or_default();
 
     let mut config = DesktopConfig {
         title: ("Vmux Projects").into(),
@@ -144,9 +146,9 @@ fn handle_register(
     commands.spawn(PendingProjectSave {
         root: workspace.root.clone(),
         expected: 0,
-        project: ProjectSaved {
+        project: Saved {
             root: workspace.root.clone(),
-            id: ProjectId(url),
+            id: Id(url),
             directory: workspace.repo_dir.clone(),
             name: name.to_string(),
             repository: Some("https://github.com/vmux-ai/vmux.git".into()),
@@ -159,7 +161,7 @@ fn handle_register(
 fn handle_rename(
     trigger: On<UiEvent<RenameProjectEvent>>,
     workspace: Res<DemoWorkspace>,
-    projects: Query<(&ProjectId, &Revision), With<Project>>,
+    projects: Query<(&Id, &Revision), With<Project>>,
     mut commands: Commands,
 ) {
     let event = trigger.event();
@@ -173,9 +175,9 @@ fn handle_rename(
     commands.spawn(PendingProjectSave {
         root: workspace.root.clone(),
         expected: revision.0,
-        project: ProjectSaved {
+        project: Saved {
             root: workspace.root.clone(),
-            id: ProjectId(event.url.clone()),
+            id: Id(event.url.clone()),
             directory: workspace.repo_dir.clone(),
             name: name.to_string(),
             repository: Some("https://github.com/vmux-ai/vmux.git".into()),
@@ -198,7 +200,7 @@ fn record_write_status(
 
 fn publish_projects(
     roots: Query<Has<Ready>, With<Root>>,
-    projects: Query<(&ProjectId, &Name, &Revision), With<Project>>,
+    projects: Query<(&Id, &Name, &Revision), With<Project>>,
     workspace: Res<DemoWorkspace>,
     pages: Query<Entity, (With<HostedPage>, With<UiIpcReady>)>,
     mut writer: UiStateWriter<ProjectsUiState>,

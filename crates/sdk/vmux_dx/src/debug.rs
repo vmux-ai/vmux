@@ -23,7 +23,7 @@ use crate::environment::ProcessEnvironment;
 use crate::execution::Failure;
 use crate::local::Entry as LocalEntry;
 use crate::product::ProductMetadata;
-use crate::project_config::DxProjectConfig;
+use crate::project_config::ProjectConfig;
 use crate::target_lock::TargetLock;
 use crate::temporary::Temporary;
 use crate::tui::{ArtifactObserved, Notice};
@@ -333,7 +333,7 @@ fn inspect_package(
             continue;
         }
         let previous_phase = *phase;
-        let config = match DxProjectConfig::try_from(&checkout.root) {
+        let config = match ProjectConfig::try_from(&checkout.root) {
             Ok(config) => config,
             Err(error) => {
                 commands

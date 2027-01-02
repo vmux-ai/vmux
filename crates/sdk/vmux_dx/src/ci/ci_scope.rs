@@ -111,7 +111,7 @@ impl TryFrom<(PathBuf, &[OsString])> for ScopeRun {
 }
 
 struct Workspace {
-    pub(super) config: crate::project_config::DxProjectConfig,
+    pub(super) config: crate::project_config::ProjectConfig,
     pub(super) packages: Vec<Package>,
     pub(super) previous: Vec<Package>,
 }
@@ -120,7 +120,7 @@ impl TryFrom<(&Path, &str)> for Workspace {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((root, records): (&Path, &str)) -> Result<Self> {
-        let config = crate::project_config::DxProjectConfig::try_from(root).unwrap_or_default();
+        let config = crate::project_config::ProjectConfig::try_from(root).unwrap_or_default();
         let mut fields = records.split_terminator('\0');
         let mut packages = Vec::new();
         while let Some(name) = fields.next() {
@@ -305,7 +305,7 @@ impl TryFrom<&Path> for JsonWorkspace {
             .get("packages")
             .and_then(serde_json::Value::as_array)
             .ok_or("Cargo metadata missing packages array")?;
-        let config = crate::project_config::DxProjectConfig::try_from(root).unwrap_or_default();
+        let config = crate::project_config::ProjectConfig::try_from(root).unwrap_or_default();
         let mut packages = Vec::new();
         for entry in raw_packages {
             let Some(name) = entry.get("name").and_then(serde_json::Value::as_str) else {

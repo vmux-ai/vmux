@@ -109,7 +109,7 @@ impl ProjectPage {
         app.world_mut().spawn(vmux_api::UiEventPermissions {
             url: crate::PROJECTS_ROOT,
             owns_subtree: true,
-            permissions: &["ProjectUiState"],
+            permissions: &["ProjectsUiState"],
         });
         Self { app, view }
     }
@@ -117,7 +117,7 @@ impl ProjectPage {
     fn remove(&mut self, url: &str) -> Entity {
         self.app.world_mut().trigger(UiEvent {
             page: self.view,
-            payload: ProjectDeleteRequest {
+            payload: DeleteRequest {
                 url: url.to_string(),
             },
         });
@@ -132,7 +132,7 @@ impl ProjectPage {
     fn archive(&mut self, url: &str) {
         self.app.world_mut().trigger(UiEvent {
             page: self.view,
-            payload: ProjectArchiveRequest {
+            payload: ArchiveRequest {
                 url: url.to_string(),
                 archived: true,
             },
@@ -180,9 +180,9 @@ impl ProjectPage {
             let ready = self
                 .app
                 .world()
-                .get::<vmux_ecs::UiState<ProjectUiState>>(self.view)
+                .get::<vmux_ecs::UiState<ProjectsUiState>>(self.view)
                 .and_then(|state| state.retained.as_ref())
-                .is_some_and(|state| matches!(state.view, ProjectView::Catalog(_)));
+                .is_some_and(|state| matches!(state.view, View::Catalog(_)));
             if ready
                 && self
                     .app
@@ -204,10 +204,10 @@ impl ProjectPage {
             let ready = self
                 .app
                 .world()
-                .get::<vmux_ecs::UiState<ProjectUiState>>(self.view)
+                .get::<vmux_ecs::UiState<ProjectsUiState>>(self.view)
                 .and_then(|state| state.retained.as_ref())
                 .is_some_and(|state| match &state.view {
-                    ProjectView::Detail(detail) => !detail.choices_pending,
+                    View::Detail(detail) => !detail.choices_pending,
                     _ => false,
                 });
             if ready {

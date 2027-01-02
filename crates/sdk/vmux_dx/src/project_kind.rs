@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use crate::Result;
 use crate::fs_jobs::ReadSymlinkMetadata;
-use crate::project_config::{DxProjectConfig, HasProjectManifest, IsWorkspaceManifest};
+use crate::project_config::{HasProjectManifest, IsWorkspaceManifest, ProjectConfig};
 use crate::tailwind::TailwindPlan;
 
 const UI_FEATURES: &[&str] = &[
@@ -40,7 +40,7 @@ impl TryFrom<&Path> for ProjectKind {
         let start = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
         for ancestor in start.ancestors() {
             if HasProjectManifest::from(ancestor).0 {
-                let config = DxProjectConfig::try_from(ancestor)?;
+                let config = ProjectConfig::try_from(ancestor)?;
                 if config.project.kind == crate::project_config::ProjectConfigKind::Workspace {
                     return Ok(Self::VmuxMonorepo {
                         root: ancestor.to_path_buf(),

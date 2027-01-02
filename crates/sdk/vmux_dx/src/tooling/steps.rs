@@ -302,7 +302,7 @@ fn compile(
                     .0
                     .unwrap_or(OsStr::new("cargo"))
                     .to_owned();
-                let config = crate::project_config::DxProjectConfig::try_from(&checkout.root)
+                let config = crate::project_config::ProjectConfig::try_from(&checkout.root)
                     .unwrap_or_default();
                 let cli_package = config
                     .workspace

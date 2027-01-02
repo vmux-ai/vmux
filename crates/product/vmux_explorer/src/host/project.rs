@@ -7,17 +7,14 @@ use bevy_tasks::Task;
 use vmux_contract::workspace::ProjectSessionActivity;
 use vmux_ecs::UiEventPlugin;
 use vmux_project::contract::{
-    ProjectArchiveRequest, ProjectCatalogView, ProjectCloneRequest, ProjectCollectionViewRequest,
-    ProjectCreateRequest, ProjectDeleteRequest, ProjectEntry, ProjectImportRequest, ProjectUiState,
-    ProjectView,
+    ArchiveRequest, CatalogView, CloneRequest, CollectionViewRequest, CreateRequest, DeleteRequest,
+    Entry, ImportRequest, ProjectsUiState, View,
 };
-use vmux_project::{AttachedProjectRoute, ProjectId, ProjectRoute, RoutePath};
+use vmux_project::{AttachedProjectRoute, Id, Route, RoutePath};
 use vmux_window::dialog::{NativeDialogPlugin, NativeDialogSet};
 
 use super::project_form::ProjectFormPlugin;
-use super::project_store::{
-    ProjectErrorFormatter, ProjectSaved, ProjectStorePlugin, Snapshot, StoreSet,
-};
+use super::project_store::{ProjectErrorFormatter, ProjectStorePlugin, Saved, Snapshot, StoreSet};
 pub(super) use model::{GitHubRepository, ProjectName};
 use model::{PendingSource, ProjectCatalogTask, ProjectDeletion, ProjectPageRevision};
 
@@ -48,19 +45,19 @@ impl Plugin for ProjectPagePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             NativeDialogPlugin,
-            vmux_ecs::UiStatePlugin::<ProjectUiState>::default(),
+            vmux_ecs::UiStatePlugin::<ProjectsUiState>::default(),
             ProjectStorePlugin,
             ProjectFormPlugin,
         ))
         .add_message::<vmux_contract::NewTabRequest>()
         .add_message::<vmux_contract::OpenRequest>()
         .add_plugins((
-            UiEventPlugin::<ProjectCreateRequest>::default(),
-            UiEventPlugin::<ProjectImportRequest>::default(),
-            UiEventPlugin::<ProjectCloneRequest>::default(),
-            UiEventPlugin::<ProjectArchiveRequest>::default(),
-            UiEventPlugin::<ProjectDeleteRequest>::default(),
-            UiEventPlugin::<ProjectCollectionViewRequest>::default(),
+            UiEventPlugin::<CreateRequest>::default(),
+            UiEventPlugin::<ImportRequest>::default(),
+            UiEventPlugin::<CloneRequest>::default(),
+            UiEventPlugin::<ArchiveRequest>::default(),
+            UiEventPlugin::<DeleteRequest>::default(),
+            UiEventPlugin::<CollectionViewRequest>::default(),
         ))
         .configure_sets(
             Update,
@@ -85,21 +82,21 @@ impl Plugin for ProjectPagePlugin {
 }
 
 #[derive(Component)]
-struct Choices(Vec<ProjectEntry>);
+struct Choices(Vec<Entry>);
 
-impl From<&ProjectUiState> for Choices {
-    fn from(state: &ProjectUiState) -> Self {
+impl From<&ProjectsUiState> for Choices {
+    fn from(state: &ProjectsUiState) -> Self {
         Self(match &state.view {
-            ProjectView::Catalog(catalog) => catalog.entries.clone(),
-            ProjectView::Detail(detail) => detail.choices.clone(),
-            ProjectView::Loading | ProjectView::Error(_) => Vec::new(),
+            View::Catalog(catalog) => catalog.entries.clone(),
+            View::Detail(detail) => detail.choices.clone(),
+            View::Loading | View::Error(_) => Vec::new(),
         })
     }
 }
 
 #[derive(Component, Clone, Default)]
 struct ProjectPageCatalog {
-    entries: Vec<ProjectEntry>,
+    entries: Vec<Entry>,
     operation_pending: bool,
 }
 
@@ -114,8 +111,8 @@ impl From<(&Snapshot, &HashMap<PathBuf, String>)> for ProjectPageCatalog {
                 .repository
                 .clone()
                 .unwrap_or_else(|| vmux_path::DisplayPath::project(&record.directory));
-            entries.push(ProjectEntry {
-                id: ProjectId(url.clone()),
+            entries.push(Entry {
+                id: Id(url.clone()),
                 url: url.clone(),
                 name: record.name.clone(),
                 path: record.directory.to_string_lossy().into_owned(),
@@ -159,10 +156,10 @@ impl<'a, I: IntoIterator<Item = &'a ProjectSessionActivity>> From<(ProjectPageCa
     }
 }
 
-impl From<ProjectPageCatalog> for ProjectUiState {
+impl From<ProjectPageCatalog> for ProjectsUiState {
     fn from(catalog: ProjectPageCatalog) -> Self {
         Self {
-            view: ProjectView::Catalog(ProjectCatalogView {
+            view: View::Catalog(CatalogView {
                 entries: catalog.entries,
                 operation_pending: catalog.operation_pending,
             }),
@@ -180,7 +177,7 @@ struct PendingProjectOperation {
 struct ImportDialog(Entity);
 
 #[derive(Component)]
-struct ProjectImportTask(Task<Result<Option<ProjectSaved>, String>>);
+struct ProjectImportTask(Task<Result<Option<Saved>, String>>);
 
 #[derive(Component)]
 struct Registration;
@@ -199,7 +196,7 @@ pub(super) struct ProjectImport<'a> {
     pub(super) selected: &'a Path,
 }
 
-impl TryFrom<ProjectImport<'_>> for ProjectSaved {
+impl TryFrom<ProjectImport<'_>> for Saved {
     type Error = String;
 
     fn try_from(import: ProjectImport<'_>) -> Result<Self, Self::Error> {
@@ -213,7 +210,7 @@ impl TryFrom<ProjectImport<'_>> for ProjectSaved {
         let url = AttachedProjectRoute::try_from(("vmux", import.root, selected.as_path()))
             .map(|route| route.0)
             .map_err(ProjectErrorFormatter::from(ProjectStorePlugin))?;
-        RoutePath::from((ProjectRoute(&url), import.root))
+        RoutePath::from((Route(&url), import.root))
             .0
             .ok_or_else(|| vmux_i18n::translate("project-name-invalid"))??;
         Ok(PendingSource::from((import.root, selected.as_path(), None)).0)

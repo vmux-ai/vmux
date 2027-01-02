@@ -15,8 +15,8 @@ use vmux_manifest::settings::SettingsSaveRequest;
 use vmux_path::DisplayPath;
 use vmux_profile::{ProjectsDirectory, ProjectsRoot};
 use vmux_project::{
-    PendingProjectArchive, PendingProjectRemoval, PendingProjectSave, Project, ProjectChanged,
-    ProjectId, Registered, Repository, Root,
+    Changed, Id, PendingProjectArchive, PendingProjectRemoval, PendingProjectSave, Project,
+    Registered, Repository, Root,
 };
 
 use crate::settings::{SpaceConfig, SpaceOverrides, SpaceProject};
@@ -488,7 +488,7 @@ fn directory_history_never_registers_a_project_or_supplies_selector_entries() {
             Ready,
         ))
         .id();
-    fixture.app.world_mut().write_message(ProjectChanged {
+    fixture.app.world_mut().write_message(Changed {
         root: directory.0.clone(),
     });
     fixture.app.update();
@@ -516,14 +516,14 @@ fn directory_history_never_registers_a_project_or_supplies_selector_entries() {
     fixture.app.world_mut().spawn((
         Project,
         Registered,
-        ProjectId("vmux://projects/official".to_string()),
+        Id("vmux://projects/official".to_string()),
         Name::new("Official project"),
         Cwd(official.clone()),
         Repository(None),
         Revision(1),
         ChildOf(owner),
     ));
-    fixture.app.world_mut().write_message(ProjectChanged {
+    fixture.app.world_mut().write_message(Changed {
         root: directory.0.clone(),
     });
     fixture.app.update();
@@ -570,7 +570,7 @@ fn active_project_tree_is_visible_without_a_persisted_toggle() {
     app.world_mut().spawn((
         Project,
         Registered,
-        ProjectId("vmux://projects/official".to_string()),
+        Id("vmux://projects/official".to_string()),
         Name::new("Project"),
         Cwd(project),
         Repository(None),
@@ -774,7 +774,7 @@ fn canonical_project_entities_scan_git_facts_and_project_rows_without_cached_reg
         .spawn((
             Project,
             Registered,
-            ProjectId("vmux://projects/cloud".to_string()),
+            Id("vmux://projects/cloud".to_string()),
             Name::new("Cloud"),
             Cwd(git.cloud_worktree.clone()),
             Repository(None),
@@ -883,7 +883,7 @@ fn configured_space_projects_filter_visible_projects_per_space() {
         app.world_mut().spawn((
             Project,
             Registered,
-            ProjectId(id.to_string()),
+            Id(id.to_string()),
             Name::new(name),
             Cwd(dir),
             Repository(None),

@@ -7,9 +7,9 @@ use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task};
 use vmux_git::RepositoryProvisionOperation;
 use vmux_git::worktree::RepoLabel;
-use vmux_project::{ProjectId, ProjectRoute, ResolvedRoute, RoutePath};
+use vmux_project::{Id, ResolvedRoute, Route, RoutePath};
 
-use crate::host::project_store::{ProjectSaved, Snapshot};
+use crate::host::project_store::{Saved, Snapshot};
 use crate::storage::ExplorerStorage;
 
 #[derive(Component)]
@@ -60,13 +60,13 @@ impl From<&str> for ProjectPageRevision {
 }
 
 #[derive(Component)]
-pub(super) struct PendingSource(pub(super) ProjectSaved);
+pub(super) struct PendingSource(pub(super) Saved);
 
 impl From<(&Path, &Path, Option<String>)> for PendingSource {
     fn from((root, directory, repository): (&Path, &Path, Option<String>)) -> Self {
-        Self(ProjectSaved {
+        Self(Saved {
             root: root.to_path_buf(),
-            id: ProjectId(format!("{}{}", crate::PROJECTS_ROOT, uuid::Uuid::new_v4())),
+            id: Id(format!("{}{}", crate::PROJECTS_ROOT, uuid::Uuid::new_v4())),
             directory: directory.to_path_buf(),
             name: directory
                 .file_name()
@@ -117,13 +117,13 @@ impl TryFrom<(&Path, &str)> for ProjectDeletion {
 
     fn try_from((root, url): (&Path, &str)) -> Result<Self, Self::Error> {
         let root = root.canonicalize().map_err(|error| error.to_string())?;
-        let path = RoutePath::from((ProjectRoute(url), root.as_path()))
+        let path = RoutePath::from((Route(url), root.as_path()))
             .0
             .ok_or_else(|| vmux_i18n::translate("error-page-not-found"))??;
         if path == root {
             return Err(vmux_i18n::translate("error-page-not-found"));
         }
-        ResolvedRoute::try_from((ProjectRoute(url), root.as_path()))?
+        ResolvedRoute::try_from((Route(url), root.as_path()))?
             .0
             .ok_or_else(|| vmux_i18n::translate("error-page-not-found"))?;
         let imported = path.parent() == Some(root.join("imported").as_path())

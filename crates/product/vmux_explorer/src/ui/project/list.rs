@@ -1,9 +1,8 @@
 use dioxus::prelude::*;
 use url::form_urlencoded;
 use vmux_project::contract::{
-    ProjectActionMenuRequest, ProjectArchiveRequest, ProjectCatalogView,
-    ProjectCollectionViewRequest, ProjectDeleteConfirmRequest, ProjectDeleteRequest, ProjectEntry,
-    ProjectFormOpenRequest, ProjectFormUiState,
+    ActionMenuRequest, ArchiveRequest, CatalogView, CollectionViewRequest, DeleteConfirmRequest,
+    DeleteRequest, Entry, FormOpenRequest, FormUiState,
 };
 use vmux_ui::components::avatar::IdentityOrb;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
@@ -27,7 +26,7 @@ use crate::ui::project_manager::{
 
 #[component]
 pub(super) fn ProjectList(
-    #[props(default)] view: Option<ProjectCatalogView>,
+    #[props(default)] view: Option<CatalogView>,
     #[props(default)] error: String,
     collection_view: vmux_ecs::CollectionView,
 ) -> Element {
@@ -36,7 +35,7 @@ pub(super) fn ProjectList(
         .map(|view| view.entries.clone())
         .unwrap_or_default();
     let pending = view.as_ref().is_some_and(|view| view.operation_pending);
-    let form = use_ui_state::<ProjectFormUiState>().state;
+    let form = use_ui_state::<FormUiState>().state;
     let form_open = form.read().open;
     let controls = use_collection_controller::<ProjectFilter>(ManagerView::from(ViewPreference(
         collection_view,
@@ -94,7 +93,7 @@ pub(super) fn ProjectList(
 
 #[component]
 fn ProjectManagerActions(
-    entries: Vec<ProjectEntry>,
+    entries: Vec<Entry>,
     presentation: ProjectPresentation,
     mut controls: CollectionController<ProjectFilter>,
     pending: bool,
@@ -120,7 +119,7 @@ fn ProjectManagerActions(
                 translate("tools-view-grid"),
                 move |view| {
                     controls.view.set(view);
-                    let request: ProjectCollectionViewRequest = ViewPreference::from(view).into();
+                    let request: CollectionViewRequest = ViewPreference::from(view).into();
                     let _ = send(&request);
                 },
             ))
@@ -134,7 +133,7 @@ fn ProjectManagerActions(
 
 #[component]
 fn ProjectSearch(
-    entries: Vec<ProjectEntry>,
+    entries: Vec<Entry>,
     presentation: ProjectPresentation,
     mut controls: CollectionController<ProjectFilter>,
 ) -> Element {
@@ -173,7 +172,7 @@ fn ProjectSearch(
 
 #[component]
 fn ProjectCategories(
-    entries: Vec<ProjectEntry>,
+    entries: Vec<Entry>,
     mut controls: CollectionController<ProjectFilter>,
 ) -> Element {
     let selected = (controls.filters)().first().copied();
@@ -197,7 +196,7 @@ fn ProjectCategories(
 }
 
 #[component]
-fn ProjectItem(entry: ProjectEntry, view: ManagerView) -> Element {
+fn ProjectItem(entry: Entry, view: ManagerView) -> Element {
     let url = entry.url.clone();
     let class = if view == ManagerView::Grid {
         "group flex min-w-0 flex-col gap-3 rounded-lg bg-foreground/[0.025] p-3"
@@ -224,7 +223,7 @@ fn ProjectItem(entry: ProjectEntry, view: ManagerView) -> Element {
 }
 
 #[component]
-fn ProjectMeta(entry: ProjectEntry) -> Element {
+fn ProjectMeta(entry: Entry) -> Element {
     rsx! {
         if entry.archived {
             span { class: "text-[11px] text-muted-foreground", {translate("project-archived")} }
@@ -267,8 +266,8 @@ fn ProjectSessionLink(project: String, status: String, count: u32, label: String
 }
 
 #[component]
-fn ProjectActions(entry: ProjectEntry) -> Element {
-    let form = use_ui_state::<ProjectFormUiState>().state;
+fn ProjectActions(entry: Entry) -> Element {
+    let form = use_ui_state::<FormUiState>().state;
     let open = form.read().menu_open.as_deref() == Some(entry.url.as_str());
     let confirm_open = form.read().confirm_delete.as_deref() == Some(entry.url.as_str());
     let archived = entry.archived;
@@ -289,7 +288,7 @@ fn ProjectActions(entry: ProjectEntry) -> Element {
             open,
             class: "shrink-0".to_string(),
             on_dismiss: move |_| {
-                let _ = send(&ProjectActionMenuRequest { url: None });
+                let _ = send(&ActionMenuRequest { url: None });
             },
             Tooltip { label: translate("sessions-actions"),
                 button {
@@ -303,7 +302,7 @@ fn ProjectActions(entry: ProjectEntry) -> Element {
                     onclick: move |event| {
                         event.stop_propagation();
                         let next = (!open).then(|| toggle_url.clone());
-                        let _ = send(&ProjectActionMenuRequest { url: next });
+                        let _ = send(&ActionMenuRequest { url: next });
                     },
                     LineIconView { icon: LineIcon::Ellipsis, class: "size-3.5".to_string() }
                 }
@@ -318,7 +317,7 @@ fn ProjectActions(entry: ProjectEntry) -> Element {
                         label: translate("sessions-resume"),
                         danger: false,
                         onclick: move |_| {
-                            let _ = send(&ProjectActionMenuRequest { url: None });
+                            let _ = send(&ActionMenuRequest { url: None });
                             let () = PageNavigation::from(resume_url.clone()).into();
                         },
                     }
@@ -327,7 +326,7 @@ fn ProjectActions(entry: ProjectEntry) -> Element {
                         label: translate("project-edit"),
                         danger: false,
                         onclick: move |_| {
-                            let _ = send(&ProjectFormOpenRequest { project: Some(edit_entry.clone()) });
+                            let _ = send(&FormOpenRequest { project: Some(edit_entry.clone()) });
                         },
                     }
                     ProjectActionMenuItem {
@@ -335,8 +334,8 @@ fn ProjectActions(entry: ProjectEntry) -> Element {
                         label: archive_label.clone(),
                         danger: false,
                         onclick: move |_| {
-                            let _ = send(&ProjectActionMenuRequest { url: None });
-                            let _ = send(&ProjectArchiveRequest {
+                            let _ = send(&ActionMenuRequest { url: None });
+                            let _ = send(&ArchiveRequest {
                                 url: archive_url.clone(),
                                 archived: !archived,
                             });
@@ -347,7 +346,7 @@ fn ProjectActions(entry: ProjectEntry) -> Element {
                         label: translate("common-delete"),
                         danger: true,
                         onclick: move |_| {
-                            let _ = send(&ProjectDeleteConfirmRequest { url: Some(confirm_url.clone()) });
+                            let _ = send(&DeleteConfirmRequest { url: Some(confirm_url.clone()) });
                         },
                     }
                 }
@@ -361,11 +360,11 @@ fn ProjectActions(entry: ProjectEntry) -> Element {
                 &[("name", TranslationValue::String(&name))],
             ),
             on_confirm: move |_| {
-                let _ = send(&ProjectDeleteConfirmRequest { url: None });
-                let _ = send(&ProjectDeleteRequest { url: delete_url.clone() });
+                let _ = send(&DeleteConfirmRequest { url: None });
+                let _ = send(&DeleteRequest { url: delete_url.clone() });
             },
             on_cancel: move |_| {
-                let _ = send(&ProjectDeleteConfirmRequest { url: None });
+                let _ = send(&DeleteConfirmRequest { url: None });
             },
         }
     }
@@ -400,7 +399,7 @@ fn ProjectAdd(
     #[props(default)] compact: bool,
     #[props(default)] toolbar: Option<Vec<ToolbarControl>>,
 ) -> Element {
-    let form = use_ui_state::<ProjectFormUiState>().state;
+    let form = use_ui_state::<FormUiState>().state;
     let active = form.read().open && form.read().editing.is_none();
     rsx! {
         if let Some(mut controls) = toolbar {
@@ -409,7 +408,7 @@ fn ProjectAdd(
                     icon: Some(LineIcon::Plus),
                     disabled: pending,
                     ..ToolbarControl::from((translate("common-add"), move |_| {
-                        let _ = send(&ProjectFormOpenRequest { project: None });
+                        let _ = send(&FormOpenRequest { project: None });
                     }))
                 });
                 rsx! { PageToolbar { controls } }
@@ -420,7 +419,7 @@ fn ProjectAdd(
                 disabled: pending,
                 active,
                 onclick: move |_| {
-                    let _ = send(&ProjectFormOpenRequest { project: None });
+                    let _ = send(&FormOpenRequest { project: None });
                 },
             }
         } else {
@@ -429,7 +428,7 @@ fn ProjectAdd(
                 size: ButtonSize::Sm,
                 disabled: pending,
                 onclick: move |_| {
-                    let _ = send(&ProjectFormOpenRequest { project: None });
+                    let _ = send(&FormOpenRequest { project: None });
                 },
                 LineIconView { icon: LineIcon::Plus, class: "size-3.5" }
                 {translate("common-add")}

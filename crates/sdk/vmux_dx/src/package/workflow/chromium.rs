@@ -294,7 +294,7 @@ fn bundle_cef(
             continue;
         }
         if *phase == Phase::WebCopy {
-            let web_dir = crate::project_config::DxProjectConfig::try_from(&checkout.root)
+            let web_dir = crate::project_config::ProjectConfig::try_from(&checkout.root)
                 .ok()
                 .and_then(|config| config.packaging.and_then(|pkg| pkg.web_bundle_dir))
                 .unwrap_or_else(|| "dist".into());
@@ -419,7 +419,7 @@ impl TryFrom<(&Framework, &Checkout, &Settings, &Bundle)> for FrameworkBundleCal
     fn try_from(
         (framework, checkout, settings, bundle): (&Framework, &Checkout, &Settings, &Bundle),
     ) -> crate::Result<Self> {
-        let project = crate::project_config::DxProjectConfig::try_from(&checkout.root)?;
+        let project = crate::project_config::ProjectConfig::try_from(&checkout.root)?;
         let cef = project
             .packaging
             .as_ref()

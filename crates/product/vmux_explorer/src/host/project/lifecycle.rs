@@ -7,8 +7,8 @@ use vmux_ecs::{
     OperationTargetRevision, PageMetadata, TaskPoll, UiStateWrite,
 };
 use vmux_git::RepositoryProvisionCompleted;
-use vmux_project::contract::{ProjectCatalogView, ProjectUiState, ProjectView};
-use vmux_project::{ProjectRoute, RegistrationData, RegistrationFilter};
+use vmux_project::contract::{CatalogView, ProjectsUiState, View};
+use vmux_project::{RegistrationData, RegistrationFilter, Route};
 use vmux_window::dialog::FolderPickOutcome;
 
 use super::{
@@ -18,7 +18,7 @@ use super::{
 };
 use crate::host::project_store::{
     PendingProjectRemoval, PendingProjectSave, ProjectErrorFormatter, ProjectRegistrations,
-    ProjectSaved, ProjectSnapshotFn, ProjectStorePlugin, WriteCompleted,
+    ProjectSnapshotFn, ProjectStorePlugin, Saved, WriteCompleted,
 };
 
 #[vmux_ecs::system_set]
@@ -80,18 +80,18 @@ fn finish_archives(
             .remove::<PendingArchive>();
         if let Err(error) = &completed.result {
             let msg = ProjectErrorFormatter::from(ProjectStorePlugin)(error.clone());
-            let state = ProjectUiState {
-                view: ProjectView::Error(msg),
+            let state = ProjectsUiState {
+                view: View::Error(msg),
                 ..Default::default()
             };
-            commands.trigger(UiStateWrite::<ProjectUiState>::from_event(
+            commands.trigger(UiStateWrite::<ProjectsUiState>::from_event(
                 request.webview,
                 &state,
             ));
             continue;
         }
         for (entity, page, mut catalog) in &mut states {
-            if !<&str>::try_from(ProjectRoute(&page.url))
+            if !<&str>::try_from(Route(&page.url))
                 .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
             {
                 continue;
@@ -100,8 +100,8 @@ fn finish_archives(
                 continue;
             };
             entry.archived = request.archived;
-            let current = ProjectUiState {
-                view: ProjectView::Catalog(ProjectCatalogView {
+            let current = ProjectsUiState {
+                view: View::Catalog(CatalogView {
                     entries: catalog.entries.clone(),
                     operation_pending: catalog.operation_pending,
                 }),
@@ -111,7 +111,9 @@ fn finish_archives(
                     .copied()
                     .unwrap_or_default(),
             };
-            commands.trigger(UiStateWrite::<ProjectUiState>::from_event(entity, &current));
+            commands.trigger(UiStateWrite::<ProjectsUiState>::from_event(
+                entity, &current,
+            ));
         }
     }
 }
@@ -171,7 +173,7 @@ fn finish_deletes(
         let current = target
             .filter(|target| {
                 pages.get(target.entity()).is_ok_and(|(page, revision)| {
-                    <&str>::try_from(ProjectRoute(&page.url))
+                    <&str>::try_from(Route(&page.url))
                         .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
                         && captured.0 == revision.value
                 })
@@ -215,11 +217,11 @@ fn finish_deletes(
                     commands.entity(webview).insert(task);
                 }
                 Err(error) => {
-                    let state = ProjectUiState {
-                        view: ProjectView::Error(error.clone()),
+                    let state = ProjectsUiState {
+                        view: View::Error(error.clone()),
                         ..Default::default()
                     };
-                    commands.trigger(UiStateWrite::<ProjectUiState>::from_event(webview, &state));
+                    commands.trigger(UiStateWrite::<ProjectsUiState>::from_event(webview, &state));
                 }
             }
         }
@@ -267,8 +269,7 @@ fn start_imports(
             }
             let wv = target.entity();
             if pages.get(wv).is_ok_and(|(page, rev)| {
-                <&str>::try_from(ProjectRoute(&page.url))
-                    .is_ok_and(|t| t.trim_end_matches('/').is_empty())
+                <&str>::try_from(Route(&page.url)).is_ok_and(|t| t.trim_end_matches('/').is_empty())
                     && captured.0 == rev.value
             }) {
                 let task = ProjectCatalogTask::from((
@@ -285,7 +286,7 @@ fn start_imports(
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let root = operation.root.clone();
         let task = IoTaskPool::get().spawn(async move {
-            let result = ProjectSaved::try_from(ProjectImport {
+            let result = Saved::try_from(ProjectImport {
                 root: &root,
                 selected: &selected,
             })
@@ -318,7 +319,7 @@ fn finish_imports(
     let waker = wake.as_deref().map(|w| w.0.clone());
     let is_current = |target: Entity, rev: u64| {
         pages.get(target).is_ok_and(|(page, revision)| {
-            <&str>::try_from(ProjectRoute(&page.url))
+            <&str>::try_from(Route(&page.url))
                 .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
                 && rev == revision.value
         })
@@ -371,11 +372,11 @@ fn finish_imports(
                     )));
                 }
                 Err(error) => {
-                    let state = ProjectUiState {
-                        view: ProjectView::Error(error),
+                    let state = ProjectsUiState {
+                        view: View::Error(error),
                         ..Default::default()
                     };
-                    commands.trigger(UiStateWrite::<ProjectUiState>::from_event(wv, &state));
+                    commands.trigger(UiStateWrite::<ProjectsUiState>::from_event(wv, &state));
                 }
             }
         }
@@ -403,7 +404,7 @@ fn finish_repository_operations(
     let waker = wake.as_deref().map(|w| w.0.clone());
     let is_current = |target: Entity, rev: u64| {
         pages.get(target).is_ok_and(|(page, revision)| {
-            <&str>::try_from(ProjectRoute(&page.url))
+            <&str>::try_from(Route(&page.url))
                 .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
                 && rev == revision.value
         })
@@ -461,11 +462,11 @@ fn finish_repository_operations(
                     commands.entity(wv).insert(c);
                 }
                 Err(error) => {
-                    let state = ProjectUiState {
-                        view: ProjectView::Error(error.clone()),
+                    let state = ProjectsUiState {
+                        view: View::Error(error.clone()),
                         ..Default::default()
                     };
-                    commands.trigger(UiStateWrite::<ProjectUiState>::from_event(wv, &state));
+                    commands.trigger(UiStateWrite::<ProjectsUiState>::from_event(wv, &state));
                 }
             }
         }
@@ -489,16 +490,15 @@ fn finish_registrations(
         let wv = target.entity();
         if let Err(error) = &completed.result
             && pages.get(wv).is_ok_and(|(page, rev)| {
-                <&str>::try_from(ProjectRoute(&page.url))
-                    .is_ok_and(|t| t.trim_end_matches('/').is_empty())
+                <&str>::try_from(Route(&page.url)).is_ok_and(|t| t.trim_end_matches('/').is_empty())
                     && captured.0 == rev.value
             })
         {
-            let state = ProjectUiState {
-                view: ProjectView::Error(fmt(error.clone())),
+            let state = ProjectsUiState {
+                view: View::Error(fmt(error.clone())),
                 ..Default::default()
             };
-            commands.trigger(UiStateWrite::<ProjectUiState>::from_event(wv, &state));
+            commands.trigger(UiStateWrite::<ProjectsUiState>::from_event(wv, &state));
         }
         commands.entity(completed.requester).remove::<(
             Registration,
