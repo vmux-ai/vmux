@@ -19,7 +19,7 @@ use vmux_ui::components::progress::{Progress, ProgressIndicator, TaskSteps};
 use vmux_ui::components::prompt::{
     ConversationPrompt, PromptOption, PromptSelection, PromptSelectionChange,
 };
-use vmux_ui::hooks::{UiStateBinding, send, use_ui_state};
+use vmux_ui::hooks::{StateBinding, send, use_ui_state};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::LineIcon;
 
@@ -66,11 +66,11 @@ pub(super) fn ConnectedWelcome(chat: Chat) -> Element {
 #[component]
 pub(super) fn Controls(chat: Chat) -> Element {
     use_ui_state::<OnboardingUiState>();
-    let onboarding = use_context::<UiStateBinding<OnboardingUiState>>()
+    let onboarding = use_context::<StateBinding<OnboardingUiState>>()
         .state
         .read()
         .clone();
-    let keys = use_context::<UiStateBinding<KeyEntryUiState>>()
+    let keys = use_context::<StateBinding<KeyEntryUiState>>()
         .state
         .read()
         .clone();

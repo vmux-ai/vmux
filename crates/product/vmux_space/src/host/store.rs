@@ -17,8 +17,8 @@ use vmux_ecs::{EntityTarget, PageMetadata, Uuid};
 use vmux_profile::Paths;
 use vmux_profile::{ActiveProfile, ActiveProfileQuery, SessionEnvironment};
 use vmux_store::{
-    AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, Dirty, Phase, Save,
-    Schema, State, StorePath, StoreWriteRequest, StoreWriteResult,
+    AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, Dirty, FilePath, Phase,
+    Save, Schema, State, WriteOutcome, WriteRequest,
 };
 
 use hydration::{RestoreFailure, WorkspaceHydrationPlugin};
@@ -148,7 +148,7 @@ fn spawn(
         },
         SnapshotFilter { components },
         WorkspaceRestore::default(),
-        StorePath(path),
+        FilePath(path),
     ));
     if SessionEnvironment::from(()).test {
         store.insert(AutoSavePaused);
@@ -185,10 +185,10 @@ fn sync_gate(
 }
 
 fn write_autosave(
-    request: On<StoreWriteRequest<WorkspaceStore>>,
+    request: On<WriteRequest<WorkspaceStore>>,
     refused: Option<Res<WorkspaceLoadRefused>>,
-    store_states: Query<(&StorePath, &State)>,
-    failures: Query<(&StorePath, &RestoreFailure)>,
+    store_states: Query<(&FilePath, &State)>,
+    failures: Query<(&FilePath, &RestoreFailure)>,
     stores: Query<(&SnapshotFilter, Has<PendingWrite>), With<AutoSave<WorkspaceStore>>>,
     mut commands: Commands,
 ) {
@@ -209,7 +209,7 @@ fn write_autosave(
             }
         });
     if blocked {
-        commands.trigger(StoreWriteResult::<WorkspaceStore>::from((
+        commands.trigger(WriteOutcome::<WorkspaceStore>::from((
             request.entity,
             request.revision,
             Err("Workspace save admission refused the write".into()),
@@ -230,7 +230,7 @@ fn write_autosave(
             },
             save: Some(save),
         });
-        commands.trigger(StoreWriteResult::<WorkspaceStore>::from((
+        commands.trigger(WriteOutcome::<WorkspaceStore>::from((
             request.entity,
             request.revision,
             Ok(()),
@@ -238,7 +238,7 @@ fn write_autosave(
         return;
     }
     if pending {
-        commands.trigger(StoreWriteResult::<WorkspaceStore>::from((
+        commands.trigger(WriteOutcome::<WorkspaceStore>::from((
             request.entity,
             request.revision,
             Err("Workspace write already pending".into()),

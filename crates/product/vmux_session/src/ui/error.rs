@@ -8,7 +8,7 @@ use vmux_ui::components::api_key::ApiKeyEntry;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::composer::ComposerFrame;
 use vmux_ui::components::notice::{Notice, NoticeKind};
-use vmux_ui::hooks::{UiStateBinding, send};
+use vmux_ui::hooks::{StateBinding, send};
 use vmux_ui::i18n::translate;
 use vmux_ui::navigation::PageNavigation;
 use vmux_ui::platform::Platform;
@@ -18,7 +18,7 @@ pub(super) fn ChatFeedback(chat: Chat, #[props(default = rsx! {})] children: Ele
     let message = chat.snapshot.value.read().error.clone();
     let status = (chat.status)();
     let kind = FailureKind::from(&Failure(&message));
-    let key_state = try_consume_context::<UiStateBinding<crate::onboarding::KeyEntryUiState>>()
+    let key_state = try_consume_context::<StateBinding<crate::onboarding::KeyEntryUiState>>()
         .map(|binding| binding.state.read().clone())
         .unwrap_or_default();
     let setup_url = ONBOARDING_SETUP_URL.map(str::to_string);

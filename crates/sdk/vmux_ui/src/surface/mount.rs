@@ -6,7 +6,7 @@ use bevy_ecs::prelude::{Command, Commands, Component, Entity, World};
 use bevy_ecs::world::DeferredWorld;
 use dioxus::core::{Element, VirtualDom};
 
-use crate::hooks::UiStateSnapshots;
+use crate::hooks::StateSnapshots;
 use crate::transport::HostBinding;
 
 use super::Renderer;
@@ -17,23 +17,16 @@ pub type PageComponent = fn() -> Element;
 pub struct PageMountConfig {
     pub component: PageComponent,
     pub renderer: Renderer,
-    pub snapshots: UiStateSnapshots,
+    pub snapshots: StateSnapshots,
     pub host: Option<HostBinding>,
 }
 
-impl
-    From<(
-        PageComponent,
-        Renderer,
-        UiStateSnapshots,
-        Option<HostBinding>,
-    )> for PageMountConfig
-{
+impl From<(PageComponent, Renderer, StateSnapshots, Option<HostBinding>)> for PageMountConfig {
     fn from(
         (component, renderer, snapshots, host): (
             PageComponent,
             Renderer,
-            UiStateSnapshots,
+            StateSnapshots,
             Option<HostBinding>,
         ),
     ) -> Self {
@@ -192,7 +185,7 @@ mod tests {
         let html_dom = VirtualDom::from(PageMountConfig {
             component: EmptyPage,
             renderer: Renderer::Html,
-            snapshots: UiStateSnapshots::default(),
+            snapshots: StateSnapshots::default(),
             host: Some(HostBinding::default()),
         });
         assert_eq!(
@@ -209,7 +202,7 @@ mod tests {
         let tui_dom = VirtualDom::from(PageMountConfig {
             component: EmptyPage,
             renderer: Renderer::Tui,
-            snapshots: UiStateSnapshots::default(),
+            snapshots: StateSnapshots::default(),
             host: None,
         });
         assert_eq!(

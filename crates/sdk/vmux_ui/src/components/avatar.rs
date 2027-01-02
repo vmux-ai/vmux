@@ -167,7 +167,7 @@ impl From<ProviderThumbnailSource<'_>> for Option<String> {
 
 #[component]
 pub fn Identicon(seed: String, #[props(default)] alt: String, class: String) -> Element {
-    let variant = try_consume_context::<crate::hooks::UiStateBinding<crate::theme::ThemeUiState>>()
+    let variant = try_consume_context::<crate::hooks::StateBinding<crate::theme::ThemeUiState>>()
         .map(|theme| (theme.state)().project_icon)
         .unwrap_or_default();
     let src = String::from(&IdenticonSpec::from((seed.as_str(), variant)));

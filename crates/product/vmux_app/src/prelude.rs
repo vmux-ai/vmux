@@ -88,8 +88,8 @@ pub use vmux_project::ProjectPlugin;
 pub use vmux_service::ServicePlugin;
 #[cfg(feature = "store")]
 pub use vmux_store::{
-    AutoSave, AutoSavePlugin, AutoSavePolicy, DocumentPlugin, SchemaPlugin, StorePath, StorePlugin,
-    StoreWriteRequest, StoreWriteResult,
+    AutoSave, AutoSavePlugin, AutoSavePolicy, DocumentPlugin, FilePath as StorePath, SchemaPlugin,
+    StorePlugin, WriteOutcome, WriteRequest,
 };
 #[cfg(feature = "terminal")]
 pub use vmux_terminal::TerminalPlugin;

@@ -7,11 +7,11 @@ use serde::{Serialize, de::DeserializeOwned};
 use vmux_path::PathIdentity;
 
 use crate::autosave::{
-    AutoSave, AutoSavePaused, AutoSavePolicy, Dirty, StorePath, StoreWriteRequest, StoreWriteResult,
+    AutoSave, AutoSavePaused, AutoSavePolicy, Dirty, FilePath, WriteOutcome, WriteRequest,
 };
 use crate::state::{Phase, State};
 use crate::storage::{DocumentLoadSpec, DocumentWriteOutcome, DocumentWriteSpec};
-use crate::ticket::{CanonicalStorePath, StoreScope, StoreTicket, StoreTicketClock};
+use crate::ticket::{CanonicalStorePath, Scope, Ticket, TicketClock};
 
 use super::queue::DispatchDocumentSave;
 use super::types::{
@@ -69,7 +69,7 @@ fn flush_prior_path<T>(
         &DocumentStoreState<T>,
         &mut DocumentRuntime<T>,
     )>,
-    mut owners: Query<(&mut State, &StoreScope), Without<DocumentStoreState<T>>>,
+    mut owners: Query<(&mut State, &Scope), Without<DocumentStoreState<T>>>,
     mut commands: Commands,
 ) where
     T: Component + Serialize + Send + Sync + 'static,
@@ -126,9 +126,9 @@ fn apply_path<T>(
         &mut DocumentStoreState<T>,
         &mut DocumentRuntime<T>,
     )>,
-    mut ticket_clock: ResMut<StoreTicketClock>,
+    mut ticket_clock: ResMut<TicketClock>,
     mut owners: Query<
-        (&mut StorePath, &mut AutoSavePolicy, &mut State),
+        (&mut FilePath, &mut AutoSavePolicy, &mut State),
         Without<DocumentStoreState<T>>,
     >,
     mut commands: Commands,
@@ -143,7 +143,7 @@ fn apply_path<T>(
     }
     let Some(new_path) = config.path.clone() else {
         if let Some(owner) = state.owner {
-            commands.entity(owner).remove::<StoreScope>();
+            commands.entity(owner).remove::<Scope>();
         }
         state.active_path = None;
         state.phase = DocumentStorePhase::Idle;
@@ -163,7 +163,7 @@ fn apply_path<T>(
                 .spawn((
                     Name::new("Document store"),
                     AutoSave::<DocumentStoreState<T>>::default(),
-                    StorePath(new_path.clone()),
+                    FilePath(new_path.clone()),
                     policy,
                 ))
                 .id();
@@ -171,7 +171,7 @@ fn apply_path<T>(
             entity
         }
     };
-    let ticket = StoreTicket::from((&mut *ticket_clock, owner, new_path.clone()));
+    let ticket = Ticket::from((&mut *ticket_clock, owner, new_path.clone()));
     let (next_phase, auto_phase) = if config.auto_load {
         (DocumentStorePhase::Loading, Phase::Materialize)
     } else {
@@ -190,7 +190,7 @@ fn apply_path<T>(
             ..Default::default()
         });
     }
-    commands.entity(owner).insert(StoreScope(ticket.clone()));
+    commands.entity(owner).insert(Scope(ticket.clone()));
     state.active_path = Some(new_path.clone());
     state.phase = next_phase;
     state.dirty = false;
@@ -256,7 +256,7 @@ fn reload_requested<T>(
         &mut DocumentStoreState<T>,
         &mut DocumentRuntime<T>,
     )>,
-    mut owners: Query<(&StoreScope, &mut State), Without<DocumentStoreState<T>>>,
+    mut owners: Query<(&Scope, &mut State), Without<DocumentStoreState<T>>>,
     mut loaded: MessageWriter<DocumentLoaded<T>>,
     mut commands: Commands,
 ) where
@@ -315,7 +315,7 @@ fn flush_requested<T>(
         &mut DocumentStoreState<T>,
         &mut DocumentRuntime<T>,
     )>,
-    mut owners: Query<(&StoreScope, &mut State), Without<DocumentStoreState<T>>>,
+    mut owners: Query<(&Scope, &mut State), Without<DocumentStoreState<T>>>,
     mut saved: MessageWriter<DocumentSaved<T>>,
     mut commands: Commands,
 ) where
@@ -412,14 +412,14 @@ fn track_changes<T>(
 }
 
 fn on_write_request<T>(
-    request: On<StoreWriteRequest<DocumentStoreState<T>>>,
+    request: On<WriteRequest<DocumentStoreState<T>>>,
     mut docs: Query<(
         &DocumentStoreConfig<T>,
         &T,
         &mut DocumentStoreState<T>,
         &mut DocumentRuntime<T>,
     )>,
-    scopes: Query<&StoreScope, Without<DocumentStoreState<T>>>,
+    scopes: Query<&Scope, Without<DocumentStoreState<T>>>,
     mut saved: MessageWriter<DocumentSaved<T>>,
     mut commands: Commands,
 ) where
@@ -429,7 +429,7 @@ fn on_write_request<T>(
         return;
     };
     let Ok(scope) = scopes.get(request.entity) else {
-        commands.trigger(StoreWriteResult::<DocumentStoreState<T>>::from((
+        commands.trigger(WriteOutcome::<DocumentStoreState<T>>::from((
             request.entity,
             request.revision,
             Err(DocumentStoreError::StaleTicket.to_string()),
@@ -440,7 +440,7 @@ fn on_write_request<T>(
         Ok(spec) => spec,
         Err(err) => {
             state.last_error = Some(err.clone());
-            commands.trigger(StoreWriteResult::<DocumentStoreState<T>>::from((
+            commands.trigger(WriteOutcome::<DocumentStoreState<T>>::from((
                 request.entity,
                 request.revision,
                 Err(err.to_string()),
@@ -463,7 +463,7 @@ fn on_write_request<T>(
                 state.dirty = false;
                 state.saved_revision = state.saved_revision.max(request.revision);
                 state.last_error = None;
-                commands.trigger(StoreWriteResult::<DocumentStoreState<T>>::from((
+                commands.trigger(WriteOutcome::<DocumentStoreState<T>>::from((
                     request.entity,
                     request.revision,
                     Ok(()),
@@ -472,7 +472,7 @@ fn on_write_request<T>(
             }
             Err(err) => {
                 state.last_error = Some(err.clone());
-                commands.trigger(StoreWriteResult::<DocumentStoreState<T>>::from((
+                commands.trigger(WriteOutcome::<DocumentStoreState<T>>::from((
                     request.entity,
                     request.revision,
                     Err(err.to_string()),

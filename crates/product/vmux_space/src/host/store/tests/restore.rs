@@ -71,7 +71,7 @@ impl WorkspaceRestoreFixture {
             .query_filtered::<Entity, With<AutoSave<WorkspaceStore>>>()
             .single(app.world())
             .unwrap();
-        let path = app.world().get::<StorePath>(store).unwrap().0.clone();
+        let path = app.world().get::<FilePath>(store).unwrap().0.clone();
         Self {
             app,
             store,

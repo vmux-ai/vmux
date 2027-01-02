@@ -5,9 +5,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_ecs::Revision;
-pub use vmux_store::{
-    Phase, State, StoreScope as Scope, StoreTicket as Ticket, StoreTicketClock as Clock,
-};
+pub use vmux_store::{Phase, Scope, State, Ticket, TicketClock as Clock};
 
 mod persist;
 mod restore;

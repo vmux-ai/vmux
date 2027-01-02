@@ -5,7 +5,7 @@ use dioxus::prelude::*;
 use vmux_api::git::GitDiffAppend;
 #[cfg(feature = "ui")]
 use vmux_api::page_location::PageLocationUiState;
-use vmux_ui::hooks::{UiStateBinding, send, use_ui_selector, use_versioned_effect};
+use vmux_ui::hooks::{StateBinding, send, use_ui_selector, use_versioned_effect};
 use vmux_ui::transport::HostEffect;
 
 use crate::event::{GitDiffRow, GitDiffViewport, RepositoryRequest};
@@ -27,7 +27,7 @@ pub struct PageState {
 
 impl From<()> for PageState {
     fn from((): ()) -> Self {
-        let binding = use_context::<UiStateBinding<RepositoryUiState>>();
+        let binding = use_context::<StateBinding<RepositoryUiState>>();
         let mut root = binding.state;
         let diff = DiffState {
             viewport: use_signal(move || root.peek().snapshot.diff_viewport.clone()),
@@ -43,7 +43,7 @@ impl From<()> for PageState {
             projects: use_ui_selector(binding, |state| state.projects.clone()),
             diff,
             #[cfg(feature = "ui")]
-            location: use_context::<UiStateBinding<PageLocationUiState>>().state,
+            location: use_context::<StateBinding<PageLocationUiState>>().state,
             #[cfg(feature = "ui")]
             active_branch_file: use_signal(String::new),
             repository_request_sequence: use_signal(|| 0),

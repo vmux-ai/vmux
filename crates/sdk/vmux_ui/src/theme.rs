@@ -30,7 +30,7 @@ pub struct ThemeSwatch {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct UiThemeTokens {
+pub struct ThemeTokens {
     pub id: &'static str,
     pub is_light: bool,
     pub bg: [u8; 3],
@@ -44,7 +44,7 @@ pub struct UiThemeTokens {
     pub info: [u8; 3],
 }
 
-impl From<(ThemePreset, ThemeScheme)> for UiThemeTokens {
+impl From<(ThemePreset, ThemeScheme)> for ThemeTokens {
     fn from((preset, scheme): (ThemePreset, ThemeScheme)) -> Self {
         let swatch = ThemeSwatch::from(preset);
         let is_light = matches!(scheme, ThemeScheme::Light);
@@ -85,7 +85,7 @@ impl From<(ThemePreset, ThemeScheme)> for UiThemeTokens {
     }
 }
 
-impl From<&ThemeUiState> for UiThemeTokens {
+impl From<&ThemeUiState> for ThemeTokens {
     fn from(state: &ThemeUiState) -> Self {
         Self::from((state.preset, state.scheme))
     }
@@ -433,7 +433,7 @@ mod tests {
                 swatch.id
             );
             for scheme in [ThemeScheme::Light, ThemeScheme::Dark] {
-                let tokens = UiThemeTokens::from((preset, scheme));
+                let tokens = ThemeTokens::from((preset, scheme));
                 assert_eq!(tokens.id, swatch.id);
                 assert_eq!(tokens.is_light, matches!(scheme, ThemeScheme::Light));
                 assert!(contrast_ratio(tokens.fg, tokens.bg) >= 4.5);

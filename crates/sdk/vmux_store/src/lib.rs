@@ -8,8 +8,8 @@ pub use snapshot::SaveEntity as Save;
 pub use vmux_macro::store;
 
 pub use autosave::{
-    AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, Dirty, StorePath,
-    StoreWriteRequest, StoreWriteResult,
+    AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, Dirty, FilePath,
+    WriteOutcome, WriteRequest,
 };
 pub use document::{
     DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentRecovered,
@@ -21,7 +21,7 @@ pub use ron_document::{
     RonDocument, RonDocumentDirty, RonDocumentError, RonDocumentPath, RonDocumentPlugin,
     RonDocumentSet, RonDocumentStatus,
 };
-pub use schema::{Schema, SchemaPlugin, StoreDomain, Types};
+pub use schema::{Domain, Schema, SchemaPlugin, Types};
 pub use snapshot::{
     LoadSnapshotRequest, LoadWorldSnapshot, SaveEntity, SaveSnapshotRequest, SaveWorldSnapshot,
     SnapshotError, SnapshotFailed, SnapshotLoaded, SnapshotPlugin, SnapshotSaved, SnapshotSet,
@@ -29,11 +29,11 @@ pub use snapshot::{
 };
 pub use state::{Phase, State};
 pub use store::StorePlugin;
-pub use ticket::{StoreScope, StoreTicket, StoreTicketClock};
+pub use ticket::{Scope, Ticket, TicketClock};
 pub use track::TrackDomainPlugin;
 pub use validate::{
     ReflectStoreValidator, RejectedValidator, RestoreValidationError, RestoreValidator,
-    RestoreValidatorKind, StoreValidator, StoreValidatorPlugin, ValidatedRestore,
+    RestoreValidatorKind, StoreValidatorPlugin, ValidatedRestore, Validator,
 };
 
 mod autosave;

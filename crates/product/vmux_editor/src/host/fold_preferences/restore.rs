@@ -44,7 +44,7 @@ fn retry(
 fn reset(
     roots: Populated<(Entity, Ref<'static, Root>, Option<&Scope>, Has<Reload>)>,
     records: Query<(Entity, &ChildOf), With<Record>>,
-    mut clock: ResMut<vmux_store::StoreTicketClock>,
+    mut clock: ResMut<vmux_store::TicketClock>,
     mut loads: MessageWriter<LoadRequest>,
     mut commands: Commands,
 ) {
@@ -57,7 +57,7 @@ fn reset(
                 commands.entity(entity).despawn();
             }
         }
-        let ticket = vmux_store::StoreTicket::from((clock.as_mut(), owner, root.0.clone()));
+        let ticket = vmux_store::Ticket::from((clock.as_mut(), owner, root.0.clone()));
         let state = State {
             phase: Phase::Materialize,
             ..Default::default()

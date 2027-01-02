@@ -9,7 +9,7 @@ use vmux_api::annotation::{
     AnnotationStatusRequest, AnnotationTool, AnnotationTrayToggleRequest, AnnotationUiState,
     VisualRegion,
 };
-use vmux_ui::hooks::UiStateBinding;
+use vmux_ui::hooks::StateBinding;
 use vmux_ui::transport::{HostBinding, HostEffect, PageHost};
 
 fn initial_annotation_state() -> AnnotationUiState {
@@ -188,7 +188,7 @@ pub(super) fn AnnotationsPreview(active_step: usize) -> Element {
     let state = use_signal(initial_annotation_state);
     let error = use_signal(|| None::<String>);
     use_context_provider(move || annotation_preview_host(state));
-    use_context_provider(move || UiStateBinding { state, error });
+    use_context_provider(move || StateBinding { state, error });
     let (header_label, active_url, active_title, page_kind) = match active_step {
         1 => ("vmux://git/ · pulse-api", "vmux://git/", "pulse-api", "git"),
         2 => (

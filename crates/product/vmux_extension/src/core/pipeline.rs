@@ -6,7 +6,7 @@ use vmux_ecs::{
     Operation, OperationBundle, OperationCompleted, OperationState, OperationTarget,
     OperationTargetRevision, Revision,
 };
-use vmux_store::{State, StoreWriteRequest, StoreWriteResult};
+use vmux_store::{State, WriteOutcome, WriteRequest};
 
 use crate::snapshot::Index;
 
@@ -154,7 +154,7 @@ fn repair(
 }
 
 fn write_autosave(
-    request: On<StoreWriteRequest<CatalogStore>>,
+    request: On<WriteRequest<CatalogStore>>,
     roots: Query<(
         &Root,
         &Scope,
@@ -173,7 +173,7 @@ fn write_autosave(
     let Ok((root, scope, base, state, loaded, catalog, writing, repair_required, repair_suspended)) =
         roots.get(owner)
     else {
-        commands.trigger(StoreWriteResult::<CatalogStore>::from((
+        commands.trigger(WriteOutcome::<CatalogStore>::from((
             owner,
             request.revision,
             Err("extension root not found".into()),
@@ -181,7 +181,7 @@ fn write_autosave(
         return;
     };
     if root.0 != scope.0.directory {
-        commands.trigger(StoreWriteResult::<CatalogStore>::from((
+        commands.trigger(WriteOutcome::<CatalogStore>::from((
             owner,
             request.revision,
             Err("extension root not found".into()),
@@ -189,7 +189,7 @@ fn write_autosave(
         return;
     }
     if loaded.is_none() {
-        commands.trigger(StoreWriteResult::<CatalogStore>::from((
+        commands.trigger(WriteOutcome::<CatalogStore>::from((
             owner,
             request.revision,
             Err("extension store is unavailable".into()),
@@ -202,7 +202,7 @@ fn write_autosave(
     {
         Ok(snapshot) => snapshot,
         Err(error) => {
-            commands.trigger(StoreWriteResult::<CatalogStore>::from((
+            commands.trigger(WriteOutcome::<CatalogStore>::from((
                 owner,
                 request.revision,
                 Err(error),
@@ -211,7 +211,7 @@ fn write_autosave(
         }
     };
     if writing || repair_required || repair_suspended {
-        commands.trigger(StoreWriteResult::<CatalogStore>::from((
+        commands.trigger(WriteOutcome::<CatalogStore>::from((
             owner,
             request.revision,
             Err("extension store is busy".into()),
@@ -219,7 +219,7 @@ fn write_autosave(
         return;
     }
     if let Err(error) = <()>::try_from(&snapshot) {
-        commands.trigger(StoreWriteResult::<CatalogStore>::from((
+        commands.trigger(WriteOutcome::<CatalogStore>::from((
             owner,
             request.revision,
             Err(error),

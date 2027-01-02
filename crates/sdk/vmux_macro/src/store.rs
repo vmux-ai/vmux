@@ -93,13 +93,13 @@ impl From<Declaration> for TokenStream {
                         registry.register::<#types>();
                         registry.register_type_data::<
                             #types,
-                            #crate_path::StoreDomain<#domain>,
+                            #crate_path::Domain<#domain>,
                         >();
                     )*
                 }
 
                 fn filter(registry: &#crate_path::TypeRegistry) -> #crate_path::WorldFilter {
-                    <#crate_path::StoreDomain<#domain> as #crate_path::Schema>::filter(registry)
+                    <#crate_path::Domain<#domain> as #crate_path::Schema>::filter(registry)
                 }
 
                 #tracking

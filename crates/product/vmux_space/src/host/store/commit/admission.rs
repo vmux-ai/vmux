@@ -9,7 +9,7 @@ use vmux_contract::store::{
 };
 use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState};
 use vmux_profile::{ActiveProfile, ActiveProfileQuery, SessionEnvironment};
-use vmux_store::{AutoSave, Phase, Save, State, StorePath};
+use vmux_store::{AutoSave, FilePath, Phase, Save, State};
 
 use super::super::hydration::RestoreFailure;
 use super::super::recovery::WorkspaceLoadRefused;
@@ -34,10 +34,10 @@ fn admit(
     mut requests: PopulatedMessageReader<WorkspaceCommitRequest>,
     existing: Query<&Commit>,
     refused: Option<Res<WorkspaceLoadRefused>>,
-    failures: Query<(&StorePath, &RestoreFailure)>,
+    failures: Query<(&FilePath, &RestoreFailure)>,
     stores: Query<(
         Entity,
-        &StorePath,
+        &FilePath,
         Option<&EntityTarget<ActiveProfile>>,
         &State,
         Option<&WorkspaceRestore>,

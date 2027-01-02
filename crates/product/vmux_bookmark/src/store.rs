@@ -16,8 +16,8 @@ use vmux_ecs::{Collapsed, Failure, Loading, PageMetadata, Ready, Uuid};
 use vmux_profile::SessionEnvironment;
 use vmux_store::snapshot::{LoadWorldSnapshot, SaveWorldSnapshot};
 use vmux_store::{
-    AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, State, StorePath,
-    StoreWriteRequest, StoreWriteResult, Types,
+    AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, FilePath, SchemaPlugin, State, Types,
+    WriteOutcome, WriteRequest,
 };
 
 mod bootstrap;
@@ -271,7 +271,7 @@ fn spawn(profiles: Query<vmux_profile::ActiveProfileQuery>, mut commands: Comman
     let mut store = commands.spawn((
         Name::new("Bookmark store"),
         AutoSave::<BookmarkStore>::default(),
-        StorePath(path),
+        FilePath(path),
         AutoSavePolicy {
             retry: BackoffPolicy::from((Duration::from_secs(60), Duration::from_secs(60))),
             ..AutoSavePolicy::IMMEDIATE
@@ -285,7 +285,7 @@ fn spawn(profiles: Query<vmux_profile::ActiveProfileQuery>, mut commands: Comman
 fn load_bookmarks_on_startup(
     store: Single<Entity, With<AutoSave<BookmarkStore>>>,
     mut state: Single<&mut State, With<AutoSave<BookmarkStore>>>,
-    path: Single<&StorePath, With<AutoSave<BookmarkStore>>>,
+    path: Single<&FilePath, With<AutoSave<BookmarkStore>>>,
     offered: Query<(), With<OfferedBookmarkDefaults>>,
     mut commands: Commands,
 ) {
@@ -340,7 +340,7 @@ fn seed_defaults(
 }
 
 fn recover_failed_load(
-    pending: Option<Single<(Entity, &StorePath), (With<AutoSave<BookmarkStore>>, With<Loading>)>>,
+    pending: Option<Single<(Entity, &FilePath), (With<AutoSave<BookmarkStore>>, With<Loading>)>>,
     mut state: Single<&mut State, With<AutoSave<BookmarkStore>>>,
     offered: Query<(), With<OfferedBookmarkDefaults>>,
     mut commands: Commands,
@@ -426,7 +426,7 @@ pub(super) struct OfferedBookmarkDefaults {
 }
 
 fn write_snapshot(
-    request: On<StoreWriteRequest<BookmarkStore>>,
+    request: On<WriteRequest<BookmarkStore>>,
     types: Query<&Types<BookmarkStore>>,
     mut commands: Commands,
 ) {
@@ -434,7 +434,7 @@ fn write_snapshot(
         return;
     };
     if SessionEnvironment::from(()).test {
-        commands.trigger(StoreWriteResult::<BookmarkStore>::from((
+        commands.trigger(WriteOutcome::<BookmarkStore>::from((
             request.entity,
             request.revision,
             Ok(()),
@@ -468,7 +468,7 @@ impl Command for WriteSnapshot {
         if let Err(error) = &result {
             error!(%error, "bookmark write failed; retrying with backoff");
         }
-        world.trigger(StoreWriteResult::<BookmarkStore>::from((
+        world.trigger(WriteOutcome::<BookmarkStore>::from((
             self.store,
             self.revision,
             result,

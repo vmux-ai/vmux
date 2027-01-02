@@ -17,7 +17,7 @@ use vmux_shortcut::ui::Page;
 use vmux_shortcut::{
     BindingView, CatalogSnapshot, Entry, Group, ProbeStatus, RebindTarget, Stroke,
 };
-use vmux_ui::hooks::UiStateSnapshots;
+use vmux_ui::hooks::StateSnapshots;
 use vmux_ui::i18n::{CurrentLocale, Locale, translate};
 use vmux_ui::page::{PageComponent, PageMount, PageMountConfig, PageMountTarget};
 use vmux_ui::surface::Renderer;
@@ -122,7 +122,7 @@ fn render_html() -> String {
     let mut dom = VirtualDom::from(PageMountConfig {
         component: TestShortcutPage,
         renderer: Renderer::Html,
-        snapshots: UiStateSnapshots::default(),
+        snapshots: StateSnapshots::default(),
         host: Some(host),
     });
     dom.rebuild_to_vec();

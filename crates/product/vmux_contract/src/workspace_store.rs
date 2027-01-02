@@ -5,11 +5,11 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_reflect::{GetTypeRegistration, Reflect, TypePath};
 use vmux_ecs::Uuid;
-use vmux_store::{RegisterDomainPlugin, StoreDomain};
+use vmux_store::{Domain, RegisterDomainPlugin};
 
 pub enum WorkspaceStore {}
 
-pub type WorkspaceStored = StoreDomain<WorkspaceStore>;
+pub type WorkspaceStored = Domain<WorkspaceStore>;
 
 #[derive(Event, Clone, Copy, Debug, Default)]
 pub struct StoreDirty;
@@ -49,7 +49,7 @@ pub struct WorkspaceCommitCompleted {
     pub result: Result<(), String>,
 }
 
-pub type WorkspaceStoreValidator = vmux_store::StoreValidator;
+pub type WorkspaceStoreValidator = vmux_store::Validator;
 
 pub type WorkspaceRestoreValidator = vmux_store::RestoreValidator;
 

@@ -193,8 +193,8 @@ impl Default for Palette {
 }
 
 #[cfg(feature = "tui")]
-impl From<crate::theme::UiThemeTokens> for Palette {
-    fn from(tokens: crate::theme::UiThemeTokens) -> Self {
+impl From<crate::theme::ThemeTokens> for Palette {
+    fn from(tokens: crate::theme::ThemeTokens) -> Self {
         let bg = Rgb::from(tokens.bg);
         let fg = Rgb::from(tokens.fg);
         Self {
@@ -217,14 +217,14 @@ impl From<crate::theme::UiThemeTokens> for Palette {
 #[cfg(feature = "tui")]
 impl From<(crate::theme::ThemePreset, crate::theme::ThemeScheme)> for Palette {
     fn from(pair: (crate::theme::ThemePreset, crate::theme::ThemeScheme)) -> Self {
-        Self::from(crate::theme::UiThemeTokens::from(pair))
+        Self::from(crate::theme::ThemeTokens::from(pair))
     }
 }
 
 #[cfg(feature = "tui")]
 impl From<&crate::theme::ThemeUiState> for Palette {
     fn from(state: &crate::theme::ThemeUiState) -> Self {
-        Self::from(crate::theme::UiThemeTokens::from(state))
+        Self::from(crate::theme::ThemeTokens::from(state))
     }
 }
 
@@ -258,8 +258,8 @@ impl From<super::ThemePreset> for TuiPalette {
 }
 
 #[cfg(feature = "tui")]
-impl From<crate::theme::UiThemeTokens> for TuiPalette {
-    fn from(tokens: crate::theme::UiThemeTokens) -> Self {
+impl From<crate::theme::ThemeTokens> for TuiPalette {
+    fn from(tokens: crate::theme::ThemeTokens) -> Self {
         Self(Palette::from(tokens))
     }
 }
@@ -288,7 +288,7 @@ mod tests {
     use super::*;
     #[cfg(feature = "tui")]
     use crate::theme::{
-        ThemePreset as UiPreset, ThemeScheme, ThemeSwatch, ThemeUiState, UiThemeTokens,
+        ThemePreset as UiPreset, ThemeScheme, ThemeSwatch, ThemeTokens, ThemeUiState,
     };
 
     fn contrast_ratio(a: Rgb, b: Rgb) -> f64 {
@@ -340,8 +340,8 @@ mod tests {
             };
             let light = TuiPalette::from(&light_state).0;
             let dark = TuiPalette::from(&dark_state).0;
-            let light_tokens = UiThemeTokens::from((preset, ThemeScheme::Light));
-            let dark_tokens = UiThemeTokens::from((preset, ThemeScheme::Dark));
+            let light_tokens = ThemeTokens::from((preset, ThemeScheme::Light));
+            let dark_tokens = ThemeTokens::from((preset, ThemeScheme::Dark));
 
             assert_eq!(light, Palette::from((preset, ThemeScheme::Light)));
             assert_eq!(dark, Palette::from((preset, ThemeScheme::Dark)));

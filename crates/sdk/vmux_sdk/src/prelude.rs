@@ -106,8 +106,8 @@ pub use vmux_query::{
 pub use vmux_secret::SecretPlugin;
 #[cfg(feature = "store")]
 pub use vmux_store::{
-    AutoSave, AutoSavePlugin, AutoSavePolicy, DocumentPlugin, SchemaPlugin, StorePath, StorePlugin,
-    StoreWriteRequest, StoreWriteResult,
+    AutoSave, AutoSavePlugin, AutoSavePolicy, DocumentPlugin, FilePath as StorePath, SchemaPlugin,
+    StorePlugin, WriteOutcome, WriteRequest,
 };
 #[cfg(feature = "test")]
 pub use vmux_test::{
@@ -116,7 +116,7 @@ pub use vmux_test::{
 };
 #[cfg(feature = "ui")]
 pub use vmux_ui::hooks::{
-    DeferredSend, EventListenerError, UiStateBinding, send as send_ui_event,
+    DeferredSend, EventListenerError, StateBinding, send as send_ui_event,
     use_keyed_versioned_effect, use_selector, use_theme, use_ui_state, use_versioned_effect,
 };
 #[cfg(feature = "ui")]

@@ -9,7 +9,7 @@ use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliArgValues, CliFlag, CliInvoca
 use vmux_path::DirectoryTreeCreated;
 use vmux_profile::{Paths, Profile};
 use vmux_shell::space::Space;
-use vmux_store::{AutoSave, StorePath};
+use vmux_store::{AutoSave, FilePath};
 
 use vmux_ui::tui::theme::BarPosition;
 
@@ -341,7 +341,7 @@ impl From<TuiSessionLaunch> for CliOutcome {
             if let Some(outcome) = outcome {
                 let save_path = app
                     .world_mut()
-                    .query_filtered::<&StorePath, With<AutoSave<WorkspaceStore>>>()
+                    .query_filtered::<&FilePath, With<AutoSave<WorkspaceStore>>>()
                     .iter(app.world())
                     .next()
                     .map(|p| p.0.clone());

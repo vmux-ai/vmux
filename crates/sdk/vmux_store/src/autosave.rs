@@ -70,27 +70,27 @@ pub enum AutoSaveSet {
 pub struct Dirty<S: Send + Sync + 'static>(PhantomData<fn() -> S>);
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct StorePath(pub PathBuf);
+pub struct FilePath(pub PathBuf);
 
-impl From<PathBuf> for StorePath {
+impl From<PathBuf> for FilePath {
     fn from(path: PathBuf) -> Self {
         Self(path)
     }
 }
 
-impl From<&Path> for StorePath {
+impl From<&Path> for FilePath {
     fn from(path: &Path) -> Self {
         Self(path.to_path_buf())
     }
 }
 
-impl From<&str> for StorePath {
+impl From<&str> for FilePath {
     fn from(path: &str) -> Self {
         Self(PathBuf::from(path))
     }
 }
 
-impl AsRef<Path> for StorePath {
+impl AsRef<Path> for FilePath {
     fn as_ref(&self) -> &Path {
         &self.0
     }
@@ -135,7 +135,7 @@ pub struct AutoSave<S: Send + Sync + 'static>(PhantomData<fn() -> S>);
 pub struct AutoSavePaused;
 
 #[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
-pub struct StoreWriteRequest<S: Send + Sync + 'static> {
+pub struct WriteRequest<S: Send + Sync + 'static> {
     #[event_target]
     pub entity: Entity,
     pub path: PathBuf,
@@ -145,7 +145,7 @@ pub struct StoreWriteRequest<S: Send + Sync + 'static> {
 }
 
 #[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
-pub struct StoreWriteResult<S: Send + Sync + 'static> {
+pub struct WriteOutcome<S: Send + Sync + 'static> {
     #[event_target]
     pub entity: Entity,
     pub revision: u64,
@@ -153,7 +153,7 @@ pub struct StoreWriteResult<S: Send + Sync + 'static> {
     marker: PhantomData<fn() -> S>,
 }
 
-impl<S: Send + Sync + 'static> From<(Entity, u64, Result<(), String>)> for StoreWriteResult<S> {
+impl<S: Send + Sync + 'static> From<(Entity, u64, Result<(), String>)> for WriteOutcome<S> {
     fn from((entity, revision, result): (Entity, u64, Result<(), String>)) -> Self {
         Self {
             entity,
@@ -358,7 +358,7 @@ fn dispatch<S: Send + Sync + 'static>(
         (
             Entity,
             &mut State,
-            &StorePath,
+            &FilePath,
             Option<&RetryBackoff<(RetryTag, S)>>,
         ),
         (With<AutoSave<S>>, With<SaveDue<S>>, Without<AutoSavePaused>),
@@ -391,7 +391,7 @@ fn dispatch<S: Send + Sync + 'static>(
             Debounce<(DebounceTag, S)>,
             Deadline<(PeriodicTag, S)>,
         )>();
-        commands.trigger(StoreWriteRequest::<S> {
+        commands.trigger(WriteRequest::<S> {
             entity,
             path: path.0.clone(),
             revision,
@@ -402,7 +402,7 @@ fn dispatch<S: Send + Sync + 'static>(
 }
 
 fn on_result<S: Send + Sync + 'static>(
-    result: On<StoreWriteResult<S>>,
+    result: On<WriteOutcome<S>>,
     clock: Res<Clock>,
     wake: Option<Res<vmux_time::TimeWake>>,
     mut stores: Query<
@@ -476,7 +476,7 @@ fn on_result<S: Send + Sync + 'static>(
 fn flush_on_exit<S: Send + Sync + 'static>(
     mut exits: MessageReader<AppExit>,
     mut stores: Query<
-        (Entity, &mut State, &StorePath),
+        (Entity, &mut State, &FilePath),
         (With<AutoSave<S>>, Without<AutoSavePaused>),
     >,
     mut commands: Commands,
@@ -499,7 +499,7 @@ fn flush_on_exit<S: Send + Sync + 'static>(
             Deadline<(PeriodicTag, S)>,
             RetryBackoff<(RetryTag, S)>,
         )>();
-        commands.trigger(StoreWriteRequest::<S> {
+        commands.trigger(WriteRequest::<S> {
             entity,
             path: path.0.clone(),
             revision,

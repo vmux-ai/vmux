@@ -126,7 +126,7 @@ fn add_note(
 }
 
 fn write_notes(
-    request: On<StoreWriteRequest<NotesStore>>,
+    request: On<WriteRequest<NotesStore>>,
     notes: Query<&Name, With<Note>>,
     mut commands: Commands,
 ) {
@@ -136,17 +136,11 @@ fn write_notes(
     let result = if let Some(parent) = request.path.parent()
         && let Err(error) = std::fs::create_dir_all(parent)
     {
-        StoreWriteResult::<NotesStore>::from((
-            request.entity,
-            request.revision,
-            Err(error.to_string()),
-        ))
+        WriteOutcome::<NotesStore>::from((request.entity, request.revision, Err(error.to_string())))
     } else {
         match std::fs::write(&request.path, payload) {
-            Ok(()) => {
-                StoreWriteResult::<NotesStore>::from((request.entity, request.revision, Ok(())))
-            }
-            Err(error) => StoreWriteResult::<NotesStore>::from((
+            Ok(()) => WriteOutcome::<NotesStore>::from((request.entity, request.revision, Ok(()))),
+            Err(error) => WriteOutcome::<NotesStore>::from((
                 request.entity,
                 request.revision,
                 Err(error.to_string()),

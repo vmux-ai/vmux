@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 use vmux_api::page_location::PageLocationUiState;
 use vmux_contract::event::{ExplorerGoto, NoteBlock, OutlineRow};
-use vmux_ui::hooks::{UiStateBinding, send};
+use vmux_ui::hooks::{StateBinding, send};
 use vmux_ui::scroll::{
     ScrollIntoView, SectionNavigated, SectionNavigation, SectionSynced, use_section_navigation,
 };
@@ -38,7 +38,7 @@ pub(super) fn use_outline_navigation(
         measuring: use_signal(|| false),
         pending: use_signal(|| false),
     };
-    let location = use_context::<UiStateBinding<PageLocationUiState>>().state;
+    let location = use_context::<StateBinding<PageLocationUiState>>().state;
     let mut scope = use_signal(String::new);
     use_effect(move || {
         let path = path();

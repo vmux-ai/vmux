@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use vmux_contract::store::{WorkspaceSaveRequest, WorkspaceStore};
 use vmux_ecs::{EntityTarget, OperationBundle, Uuid};
 use vmux_profile::SessionEnvironment;
-use vmux_store::{AutoSave, AutoSaveSet, Phase, State, StorePath, StoreWriteResult};
+use vmux_store::{AutoSave, AutoSaveSet, FilePath, Phase, State, WriteOutcome};
 use vmux_transport::ShutdownSet;
 
 use super::commit::WorkspaceCommitPlugin;
@@ -92,9 +92,9 @@ pub(super) struct Written;
 fn begin_auto(
     mut request: On<AutoSnapshot>,
     refused: Option<Res<WorkspaceLoadRefused>>,
-    failures: Query<(&StorePath, &RestoreFailure)>,
+    failures: Query<(&FilePath, &RestoreFailure)>,
     mut stores: Query<(
-        &StorePath,
+        &FilePath,
         &mut State,
         Has<PendingWrite>,
         Has<AutoSave<WorkspaceStore>>,
@@ -150,8 +150,8 @@ fn begin_auto(
 fn begin_direct(
     mut request: On<ImmediateSave>,
     refused: Option<Res<WorkspaceLoadRefused>>,
-    stores: Query<(&StorePath, &State)>,
-    failures: Query<(&StorePath, &RestoreFailure)>,
+    stores: Query<(&FilePath, &State)>,
+    failures: Query<(&FilePath, &RestoreFailure)>,
     mut pending: Query<(
         Entity,
         Option<&EntityTarget<AutoSave<WorkspaceStore>>>,
@@ -260,7 +260,7 @@ fn write_completed(
         return;
     }
     let matches = state.saving == Some(request.revision);
-    commands.trigger(StoreWriteResult::<WorkspaceStore>::from((
+    commands.trigger(WriteOutcome::<WorkspaceStore>::from((
         Entity::from(request.target),
         request.revision,
         request.result.clone(),

@@ -4,20 +4,20 @@ use std::path::PathBuf;
 use bevy_ecs::prelude::*;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StoreTicket {
+pub struct Ticket {
     pub owner: Entity,
     pub path: PathBuf,
     pub generation: u64,
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct StoreScope(pub StoreTicket);
+pub struct Scope(pub Ticket);
 
 #[derive(Resource, Default)]
-pub struct StoreTicketClock(pub u64);
+pub struct TicketClock(pub u64);
 
-impl From<(&mut StoreTicketClock, Entity, PathBuf)> for StoreTicket {
-    fn from((clock, owner, path): (&mut StoreTicketClock, Entity, PathBuf)) -> Self {
+impl From<(&mut TicketClock, Entity, PathBuf)> for Ticket {
+    fn from((clock, owner, path): (&mut TicketClock, Entity, PathBuf)) -> Self {
         clock.0 = clock.0.checked_add(1).expect("store generation exhausted");
         Self {
             owner,

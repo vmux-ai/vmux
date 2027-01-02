@@ -13,7 +13,7 @@ use vmux_ecs::{PageMetadata, Pin, Uuid};
 use vmux_manifest::RegistryPlugin;
 use vmux_manifest::command::CommandRuntimePlugin;
 use vmux_profile::{Paths, Product};
-use vmux_store::{AutoSave, StorePath};
+use vmux_store::{AutoSave, FilePath};
 use vmux_test::{App, ScheduleAmbiguityPlugin};
 use vmux_window::menu::Selection;
 
@@ -167,7 +167,7 @@ fn bookmark_plugin_without_current_profile_writes_nothing_to_disk() {
     assert_eq!(fixture.count::<With<Folder>>(), 1);
     assert_eq!(fixture.count::<With<Bookmark>>(), 1);
     assert_eq!(fixture.count::<With<AutoSave<BookmarkStore>>>(), 0);
-    assert_eq!(fixture.count::<With<StorePath>>(), 0);
+    assert_eq!(fixture.count::<With<FilePath>>(), 0);
     assert!(!isolated_bookmarks.exists());
 
     let after_personal = personal_bookmarks
