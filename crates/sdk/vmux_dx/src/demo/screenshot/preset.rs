@@ -299,13 +299,12 @@ impl TryFrom<&Path> for ScreenshotCatalog {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(path: &Path) -> Result<Self> {
-        let content =
-            String::try_from(BoundedRegular(path.as_ref(), 4 * 1024 * 1024)).map_err(|error| {
-                format!(
-                    "Failed to read screenshot preset catalog {}: {error}",
-                    path.display()
-                )
-            })?;
+        let content = String::try_from(BoundedRegular(path, 4 * 1024 * 1024)).map_err(|error| {
+            format!(
+                "Failed to read screenshot preset catalog {}: {error}",
+                path.display()
+            )
+        })?;
         Self::try_from(content.as_str())
     }
 }

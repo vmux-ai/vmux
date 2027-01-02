@@ -182,7 +182,7 @@ impl TryFrom<(&Path, &Path, &ReviewCtx<'_>)> for LoadedInputs {
     fn try_from(
         (demos_ron, spec, ctx): (&Path, &Path, &ReviewCtx<'_>),
     ) -> Result<Self, Self::Error> {
-        let raw = String::try_from(BoundedSymlink(demos_ron.as_ref(), MAX_MANIFEST_BYTES))
+        let raw = String::try_from(BoundedSymlink(demos_ron, MAX_MANIFEST_BYTES))
             .map_err(|e| DemoReviewError::Io(demos_ron.to_path_buf(), e.to_string()))?;
         let parsed: ReviewCatalogFile = ron::Options::default()
             .with_default_extension(Extensions::IMPLICIT_SOME)
@@ -198,7 +198,7 @@ impl TryFrom<(&Path, &Path, &ReviewCtx<'_>)> for LoadedInputs {
             .filter(|d| !d.slug.trim().is_empty())
             .collect();
         let catalog = if spec.is_file() {
-            let src = String::try_from(BoundedSymlink(spec.as_ref(), MAX_MANIFEST_BYTES))
+            let src = String::try_from(BoundedSymlink(spec, MAX_MANIFEST_BYTES))
                 .map_err(|e| DemoReviewError::Io(spec.to_path_buf(), e.to_string()))?;
             Some(src.parse().map_err(|e: SpannedError| {
                 DemoReviewError::ParseManifest(spec.to_path_buf(), e.to_string())

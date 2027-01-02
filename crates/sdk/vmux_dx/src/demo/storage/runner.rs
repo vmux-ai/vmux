@@ -39,14 +39,14 @@ impl TryFrom<(&Path, &Path)> for ScenarioCatalog {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((spec, demos_ron): (&Path, &Path)) -> Result<Self> {
-        let raw = String::try_from(BoundedRegular(spec.as_ref(), 4 * 1024 * 1024))
+        let raw = String::try_from(BoundedRegular(spec, 4 * 1024 * 1024))
             .map_err(|error| format!("Failed to read {}: {error}", spec.display()))?;
         let catalog: Self = raw
             .parse()
             .map_err(|error| format!("Failed to parse {}: {error}", spec.display()))?;
         let manifest = if demos_ron.is_file() {
             ManifestSummary::from(
-                String::try_from(BoundedRegular(demos_ron.as_ref(), 4 * 1024 * 1024))?.as_str(),
+                String::try_from(BoundedRegular(demos_ron, 4 * 1024 * 1024))?.as_str(),
             )
         } else {
             ManifestSummary::default()
@@ -311,7 +311,7 @@ impl TryFrom<ConfigSeeder<'_>> for () {
                 b"Respond concisely in clear English.\n".as_slice(),
             ),
         ] {
-            AtomicPublication::from((path.as_ref(), bytes.as_ref(), 0o644)).result?;
+            AtomicPublication::from((path.as_ref(), bytes, 0o644)).result?;
         }
         if let Some(home_dir) = env_config.home_dir.clone() {
             let src_agents = home_dir.join("Library/Application Support/Vmux/agents");

@@ -121,15 +121,13 @@ impl TryFrom<PublishStore<'_>> for () {
             fingerprints,
         }: PublishStore<'_>,
     ) -> Result<Self> {
-        let mut entries: Vec<RecordedDemo> = String::try_from(vmux_path::BoundedRegular(
-            manifest_path.as_ref(),
-            4 * 1024 * 1024,
-        ))
-        .map_err(vmux_path::FileCodecError::Io)
-        .and_then(|text| {
-            let raw: &str = &text;
-            ({ serde_json::from_str(raw) }).map_err(vmux_path::FileCodecError::Decode)
-        })?;
+        let mut entries: Vec<RecordedDemo> =
+            String::try_from(vmux_path::BoundedRegular(manifest_path, 4 * 1024 * 1024))
+                .map_err(vmux_path::FileCodecError::Io)
+                .and_then(|text| {
+                    let raw: &str = &text;
+                    ({ serde_json::from_str(raw) }).map_err(vmux_path::FileCodecError::Decode)
+                })?;
         if entries.is_empty() {
             return Err("manifest contains zero recorded demos".into());
         }
@@ -213,10 +211,7 @@ impl TryFrom<&Path> for DemoCdnManifest {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(demos_ron_path: &Path) -> Result<Self> {
-        let raw = String::try_from(vmux_path::BoundedRegular(
-            demos_ron_path.as_ref(),
-            4 * 1024 * 1024,
-        ))?;
+        let raw = String::try_from(vmux_path::BoundedRegular(demos_ron_path, 4 * 1024 * 1024))?;
         let manifest: Self = raw.parse()?;
         let mut failures = Vec::new();
         for (key, content_type) in &manifest.assets {

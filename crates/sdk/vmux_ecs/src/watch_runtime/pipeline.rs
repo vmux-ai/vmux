@@ -154,10 +154,8 @@ impl SuppressionStore<'_, '_> {
                     break;
                 }
                 Some(expected) => {
-                    match Option::<Vec<u8>>::try_from(BoundedRegular(
-                        path,
-                        MAX_SUPPRESSION_HASH_BYTES,
-                    )) {
+                    let read = BoundedRegular(path, MAX_SUPPRESSION_HASH_BYTES);
+                    match Option::<Vec<u8>>::try_from(read) {
                         Ok(Some(bytes)) if WatchContentHash::from(bytes.as_slice()) == expected => {
                             suppressed = true;
                             break;
