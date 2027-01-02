@@ -8,7 +8,8 @@ use bevy_ecs::query::{QueryData, QueryFilter};
 use bevy_tasks::Task;
 
 use crate::state::{
-    Authorization, Operation, OperationKind, SessionState, Snapshot, StatusSnapshot, WorkflowState,
+    Authorization, Destination, Operation, OperationKind, OperationState, SessionState, Snapshot,
+    StatusSnapshot, WorkflowState,
 };
 
 pub use key::{LockRequest, Namespace};
@@ -23,7 +24,6 @@ pub use requests::{
 };
 pub use undo::{DeleteFileRequest, DeletedFile, RecentTarget};
 
-mod commands;
 mod connect;
 pub(crate) mod key;
 mod operation;
@@ -72,7 +72,7 @@ impl Plugin for VaultPlugin {
             WorkflowPlugin,
             undo::VaultUndoPlugin,
         ))
-        .add_systems(Update, commands::dispatch.in_set(CommandSet));
+        .add_systems(Update, dispatch.in_set(CommandSet));
     }
 }
 
@@ -188,3 +188,56 @@ struct VaultRecoveryState {
 
 #[derive(Component)]
 pub struct StatusProjection(pub StatusSnapshot);
+
+fn dispatch(
+    mut commands: PopulatedMessageReader<CommandInvocation>,
+    sessions: Query<(&Session, &VaultWorkflow)>,
+    mut refresh: MessageWriter<RefreshRequest>,
+    mut sync: MessageWriter<SyncRequest>,
+    mut generate_recovery: MessageWriter<GenerateRecoveryKeyRequest>,
+    mut destination: MessageWriter<DestinationSelectRequest>,
+) {
+    for invocation in commands.read() {
+        let target = invocation.target;
+        let Ok((session, workflow)) = sessions.get(target) else {
+            continue;
+        };
+        let pending = session
+            .state
+            .operation
+            .as_ref()
+            .is_some_and(|op| !matches!(op.state, OperationState::Completed(_)));
+        match invocation.id.as_str() {
+            "vault_refresh" => {
+                refresh.write(RefreshRequest {
+                    target,
+                    load_repositories: false,
+                });
+            }
+            "vault_sync" if workflow.state.connected && !pending => {
+                sync.write(SyncRequest { target });
+            }
+            "vault_generate_recovery_key"
+                if session.state.vault.unlocked
+                    && !session.state.vault.recovery_enabled
+                    && session.state.generated_recovery_key.is_empty()
+                    && !pending =>
+            {
+                generate_recovery.write(GenerateRecoveryKeyRequest { target });
+            }
+            "vault_destination_create" if !workflow.state.connected => {
+                destination.write(DestinationSelectRequest {
+                    target,
+                    destination: Destination::Create,
+                });
+            }
+            "vault_destination_existing" if !workflow.state.connected => {
+                destination.write(DestinationSelectRequest {
+                    target,
+                    destination: Destination::Existing,
+                });
+            }
+            _ => {}
+        }
+    }
+}
