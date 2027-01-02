@@ -665,7 +665,7 @@ fn navigation_and_focus_preserve_shared_layout_until_the_inflight_frame_is_ackno
     let initial = layout.clone();
     let dom = mount_dom(
         StatefulPage,
-        Instance::from(move |scope: crate::PageScope<'_>| {
+        Instance::from(move |scope: crate::Scope<'_>| {
             (&scope).extend([initial.clone()]);
             (&scope).extend(["first".to_string()]);
         }),
@@ -687,7 +687,7 @@ fn navigation_and_focus_preserve_shared_layout_until_the_inflight_frame_is_ackno
     let next = layout.clone();
     let _ = DomInstanceUpdated::from((
         &dom,
-        Instance::from(move |scope: crate::PageScope<'_>| {
+        Instance::from(move |scope: crate::Scope<'_>| {
             (&scope).extend([next.clone()]);
             (&scope).extend(["second".to_string()]);
         }),

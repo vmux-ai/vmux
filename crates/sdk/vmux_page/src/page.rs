@@ -1,6 +1,7 @@
 use std::marker::PhantomData;
 use std::ptr;
 
+use bevy_ecs::prelude::Component;
 #[cfg(native_webview)]
 use vmux_ui::favicon::FaviconUrl;
 #[cfg(native_webview)]
@@ -8,6 +9,23 @@ use wry::http::Response;
 
 #[cfg(native_webview)]
 use crate::platform::PlatformDocumentUrl;
+
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Appearance {
+    Light,
+    #[default]
+    Dark,
+    System,
+}
+
+impl From<Appearance> for (u8, u8, u8, u8) {
+    fn from(appearance: Appearance) -> Self {
+        match appearance {
+            Appearance::Light => (240, 240, 240, 255),
+            Appearance::Dark | Appearance::System => (20, 20, 20, 255),
+        }
+    }
+}
 
 pub struct Page {
     pub url: &'static str,
@@ -91,7 +109,7 @@ impl From<&Page> for vmux_api::UiEventPermissions {
 #[cfg(native_webview)]
 pub(crate) struct PageShell<'a> {
     pub(crate) page: &'a Page,
-    pub(crate) appearance: crate::webview::Appearance,
+    pub(crate) appearance: Appearance,
     pub(crate) initial_frame: Option<crate::webview::InitialFrame>,
 }
 
@@ -104,8 +122,8 @@ impl From<PageShell<'_>> for Response<Vec<u8>> {
             initial_frame,
         } = shell;
         let scheme = match appearance {
-            crate::webview::Appearance::Light => "light",
-            crate::webview::Appearance::Dark | crate::webview::Appearance::System => "dark",
+            Appearance::Light => "light",
+            Appearance::Dark | Appearance::System => "dark",
         };
         let document_url = page.document_url.unwrap_or(page.url);
         let favicon = if page.favicon {

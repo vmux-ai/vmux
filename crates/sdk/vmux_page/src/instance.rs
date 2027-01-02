@@ -1,7 +1,7 @@
 use dioxus_core::VirtualDom;
 use std::cell::RefCell;
 
-type Provide = Box<dyn FnOnce(PageScope<'_>)>;
+type Provide = Box<dyn FnOnce(Scope<'_>)>;
 type Replay = Box<dyn Fn(&VirtualDom)>;
 
 #[derive(Default)]
@@ -9,7 +9,7 @@ pub struct Instance(Option<Provide>);
 
 impl<F> From<F> for Instance
 where
-    F: for<'a> FnOnce(PageScope<'a>) + 'static,
+    F: for<'a> FnOnce(Scope<'a>) + 'static,
 {
     fn from(provide: F) -> Self {
         Self(Some(Box::new(provide)))
@@ -21,9 +21,9 @@ pub struct InstanceContext<T>(pub Instance, pub T);
 impl<T: Clone + 'static> From<InstanceContext<T>> for Instance {
     fn from(InstanceContext(instance, value): InstanceContext<T>) -> Self {
         let previous = instance.0;
-        Self(Some(Box::new(move |scope: PageScope<'_>| {
+        Self(Some(Box::new(move |scope: Scope<'_>| {
             if let Some(provide) = previous {
-                provide(PageScope(scope.0, scope.1));
+                provide(Scope(scope.0, scope.1));
             }
             (&scope).extend([value]);
         })))
@@ -34,7 +34,7 @@ impl From<(Instance, &VirtualDom)> for Contexts {
     fn from((instance, dom): (Instance, &VirtualDom)) -> Self {
         let contexts = Self::default();
         if let Some(provide) = instance.0 {
-            provide(PageScope(dom, &contexts));
+            provide(Scope(dom, &contexts));
         }
         contexts
     }
@@ -43,9 +43,9 @@ impl From<(Instance, &VirtualDom)> for Contexts {
 #[derive(Default)]
 pub(crate) struct Contexts(pub(crate) RefCell<Vec<Replay>>);
 
-pub struct PageScope<'a>(&'a VirtualDom, &'a Contexts);
+pub struct Scope<'a>(&'a VirtualDom, &'a Contexts);
 
-impl<T: Clone + 'static> Extend<T> for &PageScope<'_> {
+impl<T: Clone + 'static> Extend<T> for &Scope<'_> {
     fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
         for value in iter {
             let retained = value.clone();
@@ -65,7 +65,7 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
-    use crate::{PageComponent, PageDom};
+    use crate::{Dom, PageComponent};
 
     #[derive(Clone, Default)]
     struct Seen(Rc<RefCell<Option<String>>>);
@@ -83,9 +83,9 @@ mod tests {
         let capture = Seen::default();
         let provided = capture.clone();
 
-        let mut page = PageDom::from((
+        let mut page = Dom::from((
             Reader as PageComponent,
-            Instance::from(move |scope: PageScope<'_>| {
+            Instance::from(move |scope: Scope<'_>| {
                 (&scope).extend([provided]);
                 (&scope).extend(["the failure".to_string()]);
             }),

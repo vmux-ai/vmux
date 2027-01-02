@@ -32,6 +32,8 @@ use crate::webview::dom::{
 use crate::webview::embed::LifecycleUpdate;
 
 #[cfg(native_webview)]
+pub use crate::Appearance;
+#[cfg(native_webview)]
 pub use crate::platform::{
     PlatformWebView, WebViewAppearance, WebViewCornerRadius, WebViewFocus, WebViewFocusRing,
     WebViewOpacity, WebViewPresentationSettled, WebViewReload, WebViewSiblingOrder,
@@ -160,24 +162,6 @@ impl Plugin for WebviewPlugin {
 
 #[cfg(native_webview)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Appearance {
-    Light,
-    Dark,
-    System,
-}
-
-#[cfg(native_webview)]
-impl From<Appearance> for (u8, u8, u8, u8) {
-    fn from(appearance: Appearance) -> Self {
-        match appearance {
-            Appearance::Light => (240, 240, 240, 255),
-            Appearance::Dark | Appearance::System => (20, 20, 20, 255),
-        }
-    }
-}
-
-#[cfg(native_webview)]
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SiblingOrder {
     Front,
     Back,
@@ -192,7 +176,7 @@ pub enum WebViewLoadEvent {
 
 #[cfg(native_webview)]
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PageRouteState {
+pub struct RouteState {
     pub url: &'static str,
     pub document_url: &'static str,
     pub dom_group: Option<&'static str>,
@@ -200,7 +184,7 @@ pub struct PageRouteState {
 }
 
 #[cfg(native_webview)]
-impl From<&'static Page> for PageRouteState {
+impl From<&'static Page> for RouteState {
     fn from(page: &'static Page) -> Self {
         Self {
             url: page.url,
@@ -213,11 +197,11 @@ impl From<&'static Page> for PageRouteState {
 
 #[cfg(native_webview)]
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PageSurfaceAppearance(pub Appearance);
+pub struct SurfaceAppearance(pub Appearance);
 
 #[cfg(native_webview)]
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PageInteractiveState {
+pub struct InteractiveState {
     pub blocked: bool,
     pub ipc_epoch: u64,
     pub sync_pending: bool,
@@ -225,7 +209,7 @@ pub struct PageInteractiveState {
 }
 
 #[cfg(native_webview)]
-impl From<(bool, u64)> for PageInteractiveState {
+impl From<(bool, u64)> for InteractiveState {
     fn from((interactive, ipc_epoch): (bool, u64)) -> Self {
         Self {
             blocked: !interactive,
@@ -237,8 +221,8 @@ impl From<(bool, u64)> for PageInteractiveState {
 }
 
 #[cfg(native_webview)]
-impl From<(PageInteractiveState, bool)> for PageInteractiveState {
-    fn from((mut state, interactive): (PageInteractiveState, bool)) -> Self {
+impl From<(InteractiveState, bool)> for InteractiveState {
+    fn from((mut state, interactive): (InteractiveState, bool)) -> Self {
         let blocked = !interactive;
         if state.blocked != blocked {
             state.blocked = blocked;
@@ -252,15 +236,15 @@ impl From<(PageInteractiveState, bool)> for PageInteractiveState {
 
 #[cfg(native_webview)]
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct PageNavigationCommitted(pub bool);
+pub struct NavigationCommitted(pub bool);
 
 #[cfg(native_webview)]
 #[derive(Bundle, Clone, Copy)]
 pub struct WryWebViewState {
-    pub route: PageRouteState,
-    pub appearance: PageSurfaceAppearance,
-    pub interactive: PageInteractiveState,
-    pub navigation_committed: PageNavigationCommitted,
+    pub route: RouteState,
+    pub appearance: SurfaceAppearance,
+    pub interactive: InteractiveState,
+    pub navigation_committed: NavigationCommitted,
 }
 
 #[cfg(native_webview)]
@@ -301,7 +285,7 @@ pub struct WebViewNavigation(pub bool);
 impl
     From<(
         &WryWebView,
-        &mut PageRouteState,
+        &mut RouteState,
         &'static Page,
         &str,
         crate::Instance,
@@ -310,7 +294,7 @@ impl
     fn from(
         (view, route, page, url, instance): (
             &WryWebView,
-            &mut PageRouteState,
+            &mut RouteState,
             &'static Page,
             &str,
             crate::Instance,
@@ -320,7 +304,7 @@ impl
         let document_changed =
             previous.document_url.unwrap_or(previous.url) != page.document_url.unwrap_or(page.url);
         let remounted = !crate::DomPreserved::from((previous, page)).0;
-        *route = PageRouteState::from(page);
+        *route = RouteState::from(page);
         view.mirror.page.set(page);
         if remounted {
             let _ = DomRemounted::from((&view.dom, page.component, instance));

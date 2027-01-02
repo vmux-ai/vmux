@@ -17,14 +17,14 @@ use vmux_ecs::{
 use vmux_flex::{ComputedNode, LayoutSystems, WindowViewportPlugin};
 
 pub use components::{
-    AttachHostedPage, HostedPage, PageAppearance, PageBounds, PageFocusRequest, PageHostConfig,
-    PageHostMode, PageHostSet, PageLifecycle, PageRoot, PageScriptRequest, PageStylesheet,
+    Appearance, AttachHostedPage, Bounds, FocusRequest, HostConfig, HostMode, HostedPage,
+    Lifecycle, PageHostSet, Root, ScriptRequest, Stylesheet,
 };
 use components::{BackendMode, RegisteredPermissions};
 use interaction::PageHostInteractionPlugin;
 use present::PageHostPresentPlugin;
 
-use crate::Page;
+use crate::{Catalog, Page};
 
 mod components;
 mod interaction;
@@ -34,9 +34,9 @@ mod present;
 
 #[derive(Default)]
 pub struct HostedPagePlugin {
-    pub mode: PageHostMode,
+    pub mode: HostMode,
     pub startup_page: Option<&'static Page>,
-    pub config: PageHostConfig,
+    pub config: HostConfig,
 }
 
 impl Plugin for HostedPagePlugin {
@@ -44,7 +44,7 @@ impl Plugin for HostedPagePlugin {
         app.add_plugins(WindowViewportPlugin);
         #[cfg(native_host)]
         app.add_plugins(crate::WryWebViewPlugin);
-        let native_enabled = self.mode == PageHostMode::Auto && cfg!(native_host);
+        let native_enabled = self.mode == HostMode::Auto && cfg!(native_host);
         let existing_mode = app
             .world_mut()
             .query_filtered::<Entity, With<BackendMode>>()
@@ -62,11 +62,11 @@ impl Plugin for HostedPagePlugin {
         }
         let existing_config = app
             .world_mut()
-            .query_filtered::<Entity, With<PageHostConfig>>()
+            .query_filtered::<Entity, With<HostConfig>>()
             .iter(app.world())
             .next();
         if let Some(entity) = existing_config {
-            if let Some(mut config) = app.world_mut().get_mut::<PageHostConfig>(entity) {
+            if let Some(mut config) = app.world_mut().get_mut::<HostConfig>(entity) {
                 *config = self.config.clone();
             }
         } else {
@@ -79,7 +79,7 @@ impl Plugin for HostedPagePlugin {
             install(app);
         }
         app.init_resource::<RegisteredPermissions>()
-            .init_non_send::<crate::PageCatalog>()
+            .init_non_send::<Catalog>()
             .add_observer(on_discard)
             .add_plugins((PageHostInteractionPlugin, PageHostPresentPlugin))
             .configure_sets(PreUpdate, PageHostSet::Drain)
@@ -98,7 +98,7 @@ impl Plugin for HostedPagePlugin {
                     .chain()
                     .in_set(PageHostSet::Manage),
             );
-        app.world_mut().non_send_mut::<crate::PageCatalog>().startup = self.startup_page;
+        app.world_mut().non_send_mut::<Catalog>().startup = self.startup_page;
         #[cfg(native_host)]
         app.init_non_send::<native::NativeRenderer>()
             .configure_sets(
@@ -116,8 +116,8 @@ impl Plugin for HostedPagePlugin {
 }
 
 fn attach_startup(
-    catalog: NonSend<crate::PageCatalog>,
-    config: Single<&PageHostConfig>,
+    catalog: NonSend<Catalog>,
+    config: Single<&HostConfig>,
     primary: Query<Entity, With<PrimaryWindow>>,
     mut commands: Commands,
 ) {
@@ -129,12 +129,12 @@ fn attach_startup(
     };
     let mut page_entity = commands.spawn((
         HostedPage::from(page),
-        PageRoot,
+        Root,
         config.appearance,
         ChildOf(window),
     ));
     if let Some(css) = &config.stylesheet {
-        page_entity.insert(PageStylesheet(css.clone()));
+        page_entity.insert(Stylesheet(css.clone()));
     }
     if let Some(directory) = &config.asset_directory {
         page_entity.insert(directory.clone());
@@ -189,7 +189,7 @@ fn sync_permissions(
     }
 }
 
-fn on_discard(trigger: On<Discard<HostedPage>>, mut catalog: NonSendMut<crate::PageCatalog>) {
+fn on_discard(trigger: On<Discard<HostedPage>>, mut catalog: NonSendMut<Catalog>) {
     catalog.hosted.remove(&trigger.event_target());
 }
 
@@ -200,15 +200,15 @@ struct MountPage {
     hosted: &'static HostedPage,
     child_of: Option<&'static ChildOf>,
     computed: Option<&'static ComputedNode>,
-    stylesheet: Option<&'static PageStylesheet>,
+    stylesheet: Option<&'static Stylesheet>,
     asset_dir: Option<&'static FilePath>,
-    appearance: &'static PageAppearance,
+    appearance: &'static Appearance,
     generation: &'static mut UiIpcGeneration,
     revision: &'static mut UiIpcNavigationRevision,
     epoch: &'static mut UiIpcEpoch,
-    bounds: &'static mut PageBounds,
-    lifecycle: &'static mut PageLifecycle,
-    is_root: Has<PageRoot>,
+    bounds: &'static mut Bounds,
+    lifecycle: &'static mut Lifecycle,
+    is_root: Has<Root>,
     blocked: Has<UiIpcBlocked>,
 }
 
@@ -217,7 +217,7 @@ fn mount(
     windows: Query<(Entity, &Window, Has<PrimaryWindow>)>,
     parents: Query<&ChildOf>,
     mode: Single<&BackendMode>,
-    #[cfg(native_host)] catalog: NonSend<crate::PageCatalog>,
+    #[cfg(native_host)] catalog: NonSend<Catalog>,
     #[cfg(native_host)] proxy: Option<Res<bevy_winit::EventLoopProxyWrapper>>,
     #[cfg(native_host)] mut native_pages: native::NativePages,
     mut commands: Commands,
@@ -241,13 +241,13 @@ fn mount(
         let resolved_bounds = page
             .computed
             .filter(|node| !vmux_flex::NodeRect::from(*node).is_empty)
-            .map(PageBounds::from)
+            .map(Bounds::from)
             .or_else(|| {
                 target_window
                     .and_then(|window| windows.get(window).ok())
-                    .map(|(_, window, _)| PageBounds::from(window))
+                    .map(|(_, window, _)| Bounds::from(window))
             })
-            .unwrap_or(PageBounds {
+            .unwrap_or(Bounds {
                 left: 0.0,
                 top: 0.0,
                 width: 800.0,
@@ -318,10 +318,7 @@ fn mount(
 
 #[cfg(native_host)]
 fn unmount_retired(
-    mut live: Query<
-        (Option<&ChildOf>, Has<PageRoot>, Option<&mut PageLifecycle>),
-        With<HostedPage>,
-    >,
+    mut live: Query<(Option<&ChildOf>, Has<Root>, Option<&mut Lifecycle>), With<HostedPage>>,
     windows: Query<(Entity, Has<PrimaryWindow>), With<Window>>,
     parents: Query<&ChildOf>,
     mode: Single<&BackendMode>,
@@ -367,10 +364,10 @@ fn unmount_retired(
             if let Ok(mut entity_commands) = commands.get_entity(entity) {
                 entity_commands.try_remove::<(
                     UiIpcReady,
-                    crate::PageRouteState,
-                    crate::PageSurfaceAppearance,
-                    crate::PageInteractiveState,
-                    crate::PageNavigationCommitted,
+                    crate::RouteState,
+                    crate::SurfaceAppearance,
+                    crate::InteractiveState,
+                    crate::NavigationCommitted,
                 )>();
             }
         }
@@ -384,7 +381,7 @@ fn unmount_retired(_mode: Single<&BackendMode>) {}
 fn drain_events(
     mode: Single<&BackendMode>,
     renderer: NonSendMut<native::NativeRenderer>,
-    mut lifecycles: Query<(&mut PageLifecycle, &mut UiIpcNavigationRevision)>,
+    mut lifecycles: Query<(&mut Lifecycle, &mut UiIpcNavigationRevision)>,
     mut raw_events: MessageWriter<UiReceiveRaw>,
     mut commands: Commands,
 ) {
@@ -443,6 +440,7 @@ fn drain_events(
 
 #[cfg(test)]
 mod tests {
+    use super::Stylesheet;
     use super::*;
     use bevy_ecs::prelude::{Children, On, Resource, children};
     use bevy_window::{PrimaryWindow, Window};
@@ -497,7 +495,7 @@ mod tests {
             vmux_test::TestCorePlugins,
             FlexPlugin,
             HostedPagePlugin {
-                mode: PageHostMode::Headless,
+                mode: HostMode::Headless,
                 ..Default::default()
             },
             PageContractPlugin::for_page(&COUNTER_PAGE),
@@ -514,8 +512,8 @@ mod tests {
                 PrimaryWindow,
                 children![(
                     HostedPage::from(&COUNTER_PAGE),
-                    PageRoot,
-                    PageStylesheet("body{margin:0}".into()),
+                    Root,
+                    Stylesheet("body{margin:0}".into()),
                 )],
             ))
             .id();
@@ -523,7 +521,7 @@ mod tests {
         app.update();
 
         assert!(app.world().get::<UiIpcReady>(page).is_some());
-        let bounds = *app.world().get::<PageBounds>(page).unwrap();
+        let bounds = *app.world().get::<Bounds>(page).unwrap();
         assert_eq!(bounds.width, 900.0);
         assert_eq!(bounds.height, 640.0);
 
@@ -543,19 +541,16 @@ mod tests {
             )
             .unwrap();
         assert_eq!(frame, UiStateFrame::Snapshot(CounterUiState { count: 12 }));
-        assert_eq!(
-            app.world().get::<PageLifecycle>(page).unwrap().host_events,
-            1
-        );
+        assert_eq!(app.world().get::<Lifecycle>(page).unwrap().host_events, 1);
 
-        app.world_mut().trigger(PageScriptRequest {
+        app.world_mut().trigger(ScriptRequest {
             page,
             script: "document.body.dataset.ok = '1'".into(),
         });
         app.world_mut().flush();
         assert_eq!(
             app.world()
-                .get::<PageLifecycle>(page)
+                .get::<Lifecycle>(page)
                 .unwrap()
                 .scripts_evaluated,
             1
@@ -573,7 +568,7 @@ mod tests {
             vmux_test::TestCorePlugins,
             FlexPlugin,
             HostedPagePlugin {
-                mode: PageHostMode::Headless,
+                mode: HostMode::Headless,
                 ..Default::default()
             },
             PageContractPlugin::for_page(&COUNTER_PAGE),
@@ -591,19 +586,13 @@ mod tests {
                 &CounterUiState { count: 3 },
             ));
         app.update();
-        assert_eq!(
-            app.world().get::<PageLifecycle>(page).unwrap().host_events,
-            0
-        );
+        assert_eq!(app.world().get::<Lifecycle>(page).unwrap().host_events, 0);
 
         app.world_mut().entity_mut(page).remove::<UiIpcBlocked>();
         app.update();
         let epoch_after = app.world().get::<UiIpcEpoch>(page).unwrap().0;
         assert!(epoch_after > epoch_before);
-        assert_eq!(
-            app.world().get::<PageLifecycle>(page).unwrap().host_events,
-            1
-        );
+        assert_eq!(app.world().get::<Lifecycle>(page).unwrap().host_events, 1);
     }
 
     #[test]
@@ -613,7 +602,7 @@ mod tests {
             vmux_test::TestCorePlugins,
             FlexPlugin,
             HostedPagePlugin {
-                mode: PageHostMode::Headless,
+                mode: HostMode::Headless,
                 ..Default::default()
             },
         ));
@@ -630,8 +619,8 @@ mod tests {
         let page = app.world().get::<Children>(window).unwrap()[0];
         app.update();
         assert_eq!(
-            *app.world().get::<PageBounds>(page).unwrap(),
-            PageBounds {
+            *app.world().get::<Bounds>(page).unwrap(),
+            Bounds {
                 left: 0.0,
                 top: 0.0,
                 width: 800.0,
@@ -645,8 +634,8 @@ mod tests {
             .resolution = bevy_window::WindowResolution::new(1024, 768);
         app.update();
         assert_eq!(
-            *app.world().get::<PageBounds>(page).unwrap(),
-            PageBounds {
+            *app.world().get::<Bounds>(page).unwrap(),
+            Bounds {
                 left: 0.0,
                 top: 0.0,
                 width: 1024.0,
@@ -662,7 +651,7 @@ mod tests {
             vmux_test::TestCorePlugins,
             FlexPlugin,
             HostedPagePlugin {
-                mode: PageHostMode::Headless,
+                mode: HostMode::Headless,
                 ..Default::default()
             },
         ));
@@ -674,7 +663,7 @@ mod tests {
         app.world_mut().flush();
         assert_eq!(
             app.world()
-                .non_send::<crate::PageCatalog>()
+                .non_send::<Catalog>()
                 .hosted
                 .get(&entity)
                 .map(|page| page.url),
@@ -686,7 +675,7 @@ mod tests {
             .insert(HostedPage::from(&REPLACEMENT_PAGE));
         assert!(
             !app.world()
-                .non_send::<crate::PageCatalog>()
+                .non_send::<Catalog>()
                 .hosted
                 .contains_key(&entity)
         );
@@ -698,7 +687,7 @@ mod tests {
         app.world_mut().flush();
         assert_eq!(
             app.world()
-                .non_send::<crate::PageCatalog>()
+                .non_send::<Catalog>()
                 .hosted
                 .get(&entity)
                 .map(|page| page.url),
@@ -708,7 +697,7 @@ mod tests {
         app.world_mut().entity_mut(entity).despawn();
         assert!(
             !app.world()
-                .non_send::<crate::PageCatalog>()
+                .non_send::<Catalog>()
                 .hosted
                 .contains_key(&entity)
         );
@@ -721,9 +710,9 @@ mod tests {
             vmux_test::TestCorePlugins,
             FlexPlugin,
             HostedPagePlugin {
-                mode: PageHostMode::Headless,
+                mode: HostMode::Headless,
                 startup_page: Some(&COUNTER_PAGE),
-                config: PageHostConfig {
+                config: HostConfig {
                     stylesheet: Some("body{margin:0}".into()),
                     ..Default::default()
                 },
@@ -740,7 +729,7 @@ mod tests {
 
         let world = app.world_mut();
         let (page, bounds, parent) = world
-            .query_filtered::<(Entity, &PageBounds, &ChildOf), With<UiIpcReady>>()
+            .query_filtered::<(Entity, &Bounds, &ChildOf), With<UiIpcReady>>()
             .single(world)
             .unwrap();
         assert_eq!(bounds.width, 1024.0);

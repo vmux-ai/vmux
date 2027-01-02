@@ -222,7 +222,7 @@ fn bundled_manifests_have_unique_ownership() {
     for group in ["product", "sdk", "product/app"] {
         for entry in fs::read_dir(crates.join(group)).unwrap() {
             let crate_dir = entry.unwrap().path();
-            let Some(path) = crate::manifest::ManifestLocation::try_from(crate_dir.as_path())
+            let Some(path) = crate::manifest::Location::try_from(crate_dir.as_path())
                 .unwrap()
                 .0
             else {

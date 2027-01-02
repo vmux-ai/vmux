@@ -75,7 +75,7 @@ mod tests {
 
         let registration = app
             .world_mut()
-            .query::<&vmux_page::PageRegistration>()
+            .query::<&vmux_page::Registration>()
             .iter(app.world())
             .copied()
             .find(|registration| registration.url == ErrorPage::url())

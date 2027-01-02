@@ -21,7 +21,7 @@ use vmux_ecs::page::PageReady;
 use vmux_ecs::time::Clock;
 use vmux_job::worker::{WorkerPool, WorkerTask};
 use vmux_page::{
-    Appearance, PageSurfaceAppearance, PlatformWebView, WebViewDomFlush, WebViewEventDelivered,
+    Appearance, PlatformWebView, SurfaceAppearance, WebViewDomFlush, WebViewEventDelivered,
     WebViewFocus, WebViewReload, WryWebView, WryWebViewSet, WryWebViews,
 };
 
@@ -347,7 +347,7 @@ fn forward_host_emit(
 }
 
 fn sync_appearance(
-    mut surfaces: Query<&mut PageSurfaceAppearance>,
+    mut surfaces: Query<&mut SurfaceAppearance>,
     appearance: Single<Ref<ResolvedColorScheme>>,
 ) {
     if !appearance.is_changed() {

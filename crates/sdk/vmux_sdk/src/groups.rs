@@ -15,7 +15,7 @@ use vmux_ecs::FilePath;
 #[cfg(feature = "ecs")]
 use vmux_ecs::time::TimePlugin;
 #[cfg(feature = "window")]
-use vmux_page::{FlexPlugin, Page, PageAppearance};
+use vmux_page::{Appearance, FlexPlugin, Page};
 #[cfg(all(feature = "transport", not(feature = "http")))]
 use vmux_transport::quic::server::AsyncRuntimePlugin;
 #[cfg(feature = "transport")]
@@ -95,7 +95,7 @@ impl WindowPlugins {
         self
     }
 
-    pub fn appearance(mut self, appearance: PageAppearance) -> Self {
+    pub fn appearance(mut self, appearance: Appearance) -> Self {
         self.config.appearance = appearance;
         self
     }
@@ -178,7 +178,7 @@ mod tests {
     #[cfg(feature = "ecs")]
     use vmux_ecs::time::TimePlugin;
     #[cfg(feature = "window")]
-    use vmux_page::PageHostConfig;
+    use vmux_page::HostConfig as PageHostConfig;
     #[cfg(feature = "window")]
     use vmux_window::HostConfig;
 

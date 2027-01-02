@@ -18,9 +18,8 @@ use super::report::PageMessage;
 use super::route::{PageRoutes, Route};
 use super::shim::{Shim, WRY_HOST_SHIM};
 use super::{
-    Appearance, CallbackMirror, PageInteractiveState, PageNavigationCommitted, PageRouteState,
-    PageSurfaceAppearance, PlatformWebView, WebViewLoadEvent, WebViewPlatformContext, WryWebView,
-    WryWebViewState,
+    Appearance, CallbackMirror, InteractiveState, NavigationCommitted, PlatformWebView, RouteState,
+    SurfaceAppearance, WebViewLoadEvent, WebViewPlatformContext, WryWebView, WryWebViewState,
 };
 
 struct WryProtocolConfig<'a> {
@@ -242,10 +241,10 @@ impl<W: HasWindowHandle>
             mirror,
         };
         let state = WryWebViewState {
-            route: PageRouteState::from(builder.page),
-            appearance: PageSurfaceAppearance(builder.appearance),
-            interactive: PageInteractiveState::from((builder.interactive, initial_epoch)),
-            navigation_committed: PageNavigationCommitted(false),
+            route: RouteState::from(builder.page),
+            appearance: SurfaceAppearance(builder.appearance),
+            interactive: InteractiveState::from((builder.interactive, initial_epoch)),
+            navigation_committed: NavigationCommitted(false),
         };
         Ok(Self(handle, state))
     }

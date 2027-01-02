@@ -24,9 +24,9 @@ use vmux_ecs::page::PageReady;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{PageMetadata, PageTransition};
 use vmux_page::{
-    Appearance, BuiltWebView, CatalogPage, Instance, InstanceContext, LayoutOverlayRenderers,
-    PageCatalog, PageInteractiveState, PagePlacement, PageRegistration, PageRouteState,
-    WebViewNavigation, WryWebView, WryWebViewBuilder, WryWebViewState, WryWebViews,
+    Appearance, BuiltWebView, Catalog, CatalogPage, Instance, InstanceContext, InteractiveState,
+    LayoutOverlayRenderers, Placement, Registration, RouteState, WebViewNavigation, WryWebView,
+    WryWebViewBuilder, WryWebViewState, WryWebViews,
 };
 use wry::dpi::{LogicalPosition, LogicalSize};
 
@@ -66,7 +66,7 @@ pub(super) enum SurfaceOpenPhase {
 #[derive(Message, Clone)]
 struct ResolvedSurface {
     entity: Entity,
-    registration: PageRegistration,
+    registration: Registration,
     window_entity: Entity,
     current: Option<HostedSurface>,
     reactivating: bool,
@@ -80,7 +80,7 @@ struct ResolvedSurface {
 #[derive(Message, Clone)]
 pub(super) struct PendingSurfaceBuild {
     pub(super) entity: Entity,
-    pub(super) registration: PageRegistration,
+    pub(super) registration: Registration,
     pub(super) window_entity: Entity,
     pub(super) replacing: bool,
     pub(super) url: String,
@@ -122,7 +122,7 @@ pub(super) struct SurfaceOpenPlugin;
 impl Plugin for SurfaceOpenPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Clock>()
-            .init_non_send::<PageCatalog>()
+            .init_non_send::<Catalog>()
             .init_non_send::<BuiltSurfaceQueue>()
             .add_message::<ResolvedSurface>()
             .add_message::<PendingSurfaceBuild>()
@@ -177,7 +177,7 @@ fn resolve_wanted(
         ),
     >,
     views: NonSend<WryWebViews>,
-    catalog: NonSend<PageCatalog>,
+    catalog: NonSend<Catalog>,
     ticks: SystemChangeTick,
     mut scratch: Single<&mut OpenScratch>,
     frame_queries: WindowFrameQueries,
@@ -247,7 +247,7 @@ fn resolve_wanted(
             PresentationLayer::Current | PresentationLayer::Incoming
         );
         if !surface.has_surface
-            && registration.placement == PagePlacement::Pane
+            && registration.placement == Placement::Pane
             && !page_active
             && !is_warm_spare
         {
@@ -270,11 +270,11 @@ fn reuse_or_queue_wanted(
         >,
         (
             NonSendMut<WryWebViews>,
-            Query<(&mut PageRouteState, &mut PageInteractiveState)>,
+            Query<(&mut RouteState, &mut InteractiveState)>,
         ),
         Query<&mut SurfaceHandoff>,
     )>,
-    catalog: NonSend<PageCatalog>,
+    catalog: NonSend<Catalog>,
     overlays: Option<NonSend<LayoutOverlayRenderers>>,
     time: Res<Time>,
     mut resolved: PopulatedMessageReader<ResolvedSurface>,
@@ -335,7 +335,7 @@ fn reuse_or_queue_wanted(
                     continue;
                 };
                 if item.blocked {
-                    *interactive = PageInteractiveState::from((*interactive, false));
+                    *interactive = InteractiveState::from((*interactive, false));
                 }
                 let ipc_epoch = interactive.ipc_epoch;
                 let remounted =
@@ -387,7 +387,7 @@ fn build_wanted(
         NonSendMut<BuiltSurfaceQueue>,
     )>,
     embedder: Single<&ReadyPageEmbedder>,
-    catalog: NonSend<PageCatalog>,
+    catalog: NonSend<Catalog>,
     overlays: Option<NonSend<LayoutOverlayRenderers>>,
     appearance: Single<&ResolvedColorScheme>,
     mut scratch: Single<&mut OpenScratch>,

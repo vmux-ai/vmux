@@ -18,7 +18,7 @@ use vmux_ecs::time::{Clock, Deadline, DeadlineScheduler, TimePlugin};
 use vmux_page::webview::mailbox::{
     PageConsoleSender, PageLifecycleReceiver, PageMetadataReceiver, PageMetadataSender,
 };
-use vmux_page::{PagePlacement, SiblingOrder};
+use vmux_page::{Placement, SiblingOrder};
 use wry::dpi::{LogicalPosition, LogicalSize};
 
 use super::MacosBrowserPlugin;
@@ -275,7 +275,7 @@ impl HistoryFixture {
             .world_mut()
             .spawn((
                 HostedSurface {
-                    placement: PagePlacement::Pane,
+                    placement: Placement::Pane,
                     page: &const {
                         const TEST_PAGE: vmux_page::PageComponent = || panic!("unused test page");
                         vmux_page::Page {
@@ -430,51 +430,27 @@ fn an_earlier_target_cannot_complete_a_later_presentation() {
 #[test]
 fn the_layout_is_asked_for_the_pointer_only_while_a_surface_of_its_own_is_up() {
     assert_eq!(
-        PointerOrder::from((
-            PagePlacement::Layout,
-            false,
-            false,
-            PresentationLayer::Current,
-        ))
-        .0,
+        PointerOrder::from((Placement::Layout, false, false, PresentationLayer::Current)).0,
         Some(SiblingOrder::Back)
     );
     assert_eq!(
-        PointerOrder::from((
-            PagePlacement::Layout,
-            true,
-            false,
-            PresentationLayer::Current,
-        ))
-        .0,
+        PointerOrder::from((Placement::Layout, true, false, PresentationLayer::Current)).0,
         Some(SiblingOrder::Front)
     );
     assert_eq!(
-        PointerOrder::from((
-            PagePlacement::Modal,
-            false,
-            false,
-            PresentationLayer::Current,
-        ))
-        .0,
+        PointerOrder::from((Placement::Modal, false, false, PresentationLayer::Current)).0,
         Some(SiblingOrder::Front)
     );
     assert_eq!(
-        PointerOrder::from((
-            PagePlacement::Pane,
-            false,
-            false,
-            PresentationLayer::Current,
-        ))
-        .0,
+        PointerOrder::from((Placement::Pane, false, false, PresentationLayer::Current)).0,
         Some(SiblingOrder::Front)
     );
     assert_eq!(
-        PointerOrder::from((PagePlacement::Pane, false, true, PresentationLayer::Current,)).0,
+        PointerOrder::from((Placement::Pane, false, true, PresentationLayer::Current)).0,
         Some(SiblingOrder::Front)
     );
     assert_eq!(
-        PointerOrder::from((PagePlacement::Pane, true, false, PresentationLayer::Current,)).0,
+        PointerOrder::from((Placement::Pane, true, false, PresentationLayer::Current)).0,
         Some(SiblingOrder::Back)
     );
 }
@@ -482,23 +458,11 @@ fn the_layout_is_asked_for_the_pointer_only_while_a_surface_of_its_own_is_up() {
 #[test]
 fn tab_transition_keeps_the_retained_surface_in_front() {
     assert_eq!(
-        PointerOrder::from((
-            PagePlacement::Pane,
-            false,
-            true,
-            PresentationLayer::Retained,
-        ))
-        .0,
+        PointerOrder::from((Placement::Pane, false, true, PresentationLayer::Retained)).0,
         Some(SiblingOrder::Front)
     );
     assert_eq!(
-        PointerOrder::from((
-            PagePlacement::Pane,
-            false,
-            true,
-            PresentationLayer::Incoming,
-        ))
-        .0,
+        PointerOrder::from((Placement::Pane, false, true, PresentationLayer::Incoming)).0,
         Some(SiblingOrder::Back)
     );
 }

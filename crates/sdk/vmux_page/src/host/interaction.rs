@@ -2,7 +2,7 @@
 use std::any::Any;
 
 #[cfg(native_host)]
-use crate::{PageInteractiveState, WebViewDomFlush, WebViewEventDelivered, WryWebViews};
+use crate::{InteractiveState, WebViewDomFlush, WebViewEventDelivered, WryWebViews};
 use bevy_app::{App, Plugin};
 #[cfg(native_host)]
 use bevy_ecs::prelude::NonSend;
@@ -16,9 +16,7 @@ use vmux_ecs::{
     UiIpcReady,
 };
 
-use super::components::{
-    BackendMode, HostedPage, PageFocusRequest, PageLifecycle, PageScriptRequest,
-};
+use super::components::{BackendMode, FocusRequest, HostedPage, Lifecycle, ScriptRequest};
 
 pub(super) struct PageHostInteractionPlugin;
 
@@ -40,7 +38,7 @@ fn deliver(
             &UiIpcNavigationRevision,
             &UiIpcEpoch,
             &PageMetadata,
-            &mut PageLifecycle,
+            &mut Lifecycle,
         ),
         (With<HostedPage>, With<UiIpcReady>),
     >,
@@ -114,8 +112,8 @@ fn deliver(
 }
 
 fn evaluate_script(
-    trigger: On<PageScriptRequest>,
-    mut lifecycles: Query<&mut PageLifecycle, (With<HostedPage>, With<UiIpcReady>)>,
+    trigger: On<ScriptRequest>,
+    mut lifecycles: Query<&mut Lifecycle, (With<HostedPage>, With<UiIpcReady>)>,
     mode: Single<&BackendMode>,
     #[cfg(native_host)] views: NonSend<WryWebViews>,
 ) {
@@ -147,7 +145,7 @@ fn evaluate_script(
 }
 
 fn focus(
-    trigger: On<PageFocusRequest>,
+    trigger: On<FocusRequest>,
     pages: Query<(), (With<HostedPage>, With<UiIpcReady>)>,
     mode: Single<&BackendMode>,
     #[cfg(native_host)] views: NonSend<WryWebViews>,
@@ -171,7 +169,7 @@ fn focus(
 fn block(
     trigger: On<Add<UiIpcBlocked>>,
     mut epochs: Query<&mut UiIpcEpoch, With<HostedPage>>,
-    #[cfg(native_host)] mut states: Query<&mut PageInteractiveState, With<HostedPage>>,
+    #[cfg(native_host)] mut states: Query<&mut InteractiveState, With<HostedPage>>,
     mode: Single<&BackendMode>,
 ) {
     let entity = trigger.event_target();
@@ -181,7 +179,7 @@ fn block(
     #[cfg(native_host)]
     if mode.0 {
         if let Ok(mut state) = states.get_mut(entity) {
-            *state = PageInteractiveState::from((*state, false));
+            *state = InteractiveState::from((*state, false));
             epoch.0 = state.ipc_epoch;
         }
         return;
@@ -193,7 +191,7 @@ fn block(
 fn restore(
     trigger: On<Remove<UiIpcBlocked>>,
     mut epochs: Query<&mut UiIpcEpoch, With<HostedPage>>,
-    #[cfg(native_host)] mut states: Query<&mut PageInteractiveState, With<HostedPage>>,
+    #[cfg(native_host)] mut states: Query<&mut InteractiveState, With<HostedPage>>,
     mode: Single<&BackendMode>,
 ) {
     let entity = trigger.event_target();
@@ -203,7 +201,7 @@ fn restore(
     #[cfg(native_host)]
     if mode.0 {
         if let Ok(mut state) = states.get_mut(entity) {
-            *state = PageInteractiveState::from((*state, true));
+            *state = InteractiveState::from((*state, true));
             epoch.0 = state.ipc_epoch;
         }
         return;

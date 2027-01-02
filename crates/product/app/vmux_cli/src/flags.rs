@@ -11,7 +11,7 @@ use vmux_flag::{
     ENV_VAR, EnvOverrides, FlagError, FlagType, Key, Kind, LocalOverrides, ManifestFlagDefinition,
     Source, Spec, Value,
 };
-use vmux_manifest::manifest::{FeatureManifest, ManifestLocation};
+use vmux_manifest::manifest::{FeatureManifest, Location};
 use vmux_path::{AtomicFile, BoundedFile, DirectoryEntries};
 use vmux_profile::{Paths, Profile, Storage};
 
@@ -240,8 +240,7 @@ impl TryFrom<(&Query<'_, '_, &FeatureManifest>, Option<&str>)> for LoadedFlagDec
                     if !crate_dir.is_dir() {
                         continue;
                     }
-                    let Ok(ManifestLocation(Some(manifest_path))) =
-                        ManifestLocation::try_from(crate_dir.as_path())
+                    let Ok(Location(Some(manifest_path))) = Location::try_from(crate_dir.as_path())
                     else {
                         continue;
                     };

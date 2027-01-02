@@ -12,7 +12,7 @@ use vmux_contract::layout::window::WindowHierarchy;
 use vmux_contract::layout::{LayoutOverlayDismissRequest, LayoutOverlayOpened};
 use vmux_ecs::PageMetadata;
 use vmux_ecs::page::PageActivated;
-use vmux_page::{LifecycleUpdate, PageInteractiveState};
+use vmux_page::{InteractiveState, LifecycleUpdate};
 
 use super::native_focus::{HostedSurface, HostedSurfaceGeneration};
 use crate::native_history::{HistoryClaimRequest, HistoryInvalidate};
@@ -422,12 +422,12 @@ fn sync_interaction(
             Without<vmux_ecs::PageTransition>,
         ),
     >,
-    mut states: Query<&mut PageInteractiveState>,
+    mut states: Query<&mut InteractiveState>,
     mut commands: Commands,
 ) {
     for entity in &blocked {
         if let Ok(mut state) = states.get_mut(entity) {
-            *state = PageInteractiveState::from((*state, false));
+            *state = InteractiveState::from((*state, false));
             commands
                 .entity(entity)
                 .try_insert(BinIpcEpoch(state.ipc_epoch));
@@ -436,7 +436,7 @@ fn sync_interaction(
     for entity in &restore {
         let mut entity_commands = commands.entity(entity);
         if let Ok(mut state) = states.get_mut(entity) {
-            *state = PageInteractiveState::from((*state, true));
+            *state = InteractiveState::from((*state, true));
             entity_commands.try_insert(BinIpcEpoch(state.ipc_epoch));
         }
         entity_commands.try_remove::<SurfaceInteractionRestore>();

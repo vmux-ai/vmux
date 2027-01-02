@@ -10,11 +10,9 @@ use vmux_flex::ComputedNode;
 
 #[cfg(native_host)]
 use super::native;
-use super::{
-    BackendMode, HostedPage, PageAppearance, PageBounds, PageHostSet, PageLifecycle, PageRoot,
-};
+use super::{Appearance, BackendMode, Bounds, HostedPage, Lifecycle, PageHostSet, Root};
 #[cfg(native_host)]
-use crate::WebViewDomFlush;
+use crate::{SurfaceAppearance, WebViewDomFlush};
 
 pub(super) struct PageHostPresentPlugin;
 
@@ -40,8 +38,8 @@ fn sync_bounds(
             Entity,
             Option<&ChildOf>,
             Option<&ComputedNode>,
-            Has<PageRoot>,
-            &mut PageBounds,
+            Has<Root>,
+            &mut Bounds,
         ),
         (With<HostedPage>, With<UiIpcReady>),
     >,
@@ -54,7 +52,7 @@ fn sync_bounds(
         let next = if let Some(node) =
             computed.filter(|node| !vmux_flex::NodeRect::from(*node).is_empty)
         {
-            PageBounds::from(node)
+            Bounds::from(node)
         } else {
             let mut target = None;
             let mut current = child_of.map(ChildOf::parent);
@@ -73,7 +71,7 @@ fn sync_bounds(
             let Some((_, window, _)) = target.and_then(|id| windows.get(id).ok()) else {
                 continue;
             };
-            PageBounds::from(window)
+            Bounds::from(window)
         };
         if *bounds != next {
             *bounds = next;
@@ -89,8 +87,8 @@ fn sync_bounds(
 #[cfg(native_host)]
 fn sync_appearance(
     mut pages: Populated<
-        (&PageAppearance, &mut crate::PageSurfaceAppearance),
-        (With<HostedPage>, With<UiIpcReady>, Changed<PageAppearance>),
+        (&Appearance, &mut SurfaceAppearance),
+        (With<HostedPage>, With<UiIpcReady>, Changed<Appearance>),
     >,
     mode: Single<&BackendMode>,
 ) {
@@ -98,9 +96,8 @@ fn sync_appearance(
         return;
     }
     for (appearance, mut surface_appearance) in &mut pages {
-        let next = crate::Appearance::from(*appearance);
-        if surface_appearance.0 != next {
-            surface_appearance.0 = next;
+        if surface_appearance.0 != *appearance {
+            surface_appearance.0 = *appearance;
         }
     }
 }
@@ -108,8 +105,8 @@ fn sync_appearance(
 #[cfg(not(native_host))]
 fn sync_appearance(
     pages: Populated<
-        (Entity, &PageAppearance),
-        (With<HostedPage>, With<UiIpcReady>, Changed<PageAppearance>),
+        (Entity, &Appearance),
+        (With<HostedPage>, With<UiIpcReady>, Changed<Appearance>),
     >,
     mode: Single<&BackendMode>,
 ) {
@@ -119,7 +116,7 @@ fn sync_appearance(
 }
 
 fn render(
-    mut lifecycles: Query<&mut PageLifecycle, (With<HostedPage>, With<UiIpcReady>)>,
+    mut lifecycles: Query<&mut Lifecycle, (With<HostedPage>, With<UiIpcReady>)>,
     mode: Single<&BackendMode>,
     #[cfg(native_host)] views: NonSend<crate::WryWebViews>,
 ) {

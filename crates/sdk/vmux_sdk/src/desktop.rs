@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin};
 use vmux_ecs::FilePath;
-use vmux_page::{HostedPagePlugin, Page, PageAppearance, PageHostConfig, PageHostMode};
+use vmux_page::{Appearance, HostConfig as PageHostConfig, HostMode, HostedPagePlugin, Page};
 use vmux_window::{HostConfig, WindowPlugin};
 
 #[derive(Clone)]
@@ -12,7 +12,7 @@ pub struct DesktopConfig {
     pub ime_enabled: bool,
     pub exit_on_last_window_close: bool,
     pub startup_page: Option<&'static Page>,
-    pub appearance: PageAppearance,
+    pub appearance: Appearance,
     pub stylesheet: Option<String>,
     pub asset_directory: Option<FilePath>,
     pub headless: bool,
@@ -28,7 +28,7 @@ impl Default for DesktopConfig {
             ime_enabled: true,
             exit_on_last_window_close: true,
             startup_page: None,
-            appearance: PageAppearance::Dark,
+            appearance: Appearance::Dark,
             stylesheet: None,
             asset_directory: None,
             headless: false,
@@ -110,7 +110,7 @@ impl DesktopPlugin {
         self
     }
 
-    pub fn appearance(mut self, appearance: PageAppearance) -> Self {
+    pub fn appearance(mut self, appearance: Appearance) -> Self {
         self.config.appearance = appearance;
         self
     }
@@ -129,9 +129,9 @@ impl DesktopPlugin {
 impl Plugin for DesktopPlugin {
     fn build(&self, app: &mut App) {
         let mode = if self.config.headless {
-            PageHostMode::Headless
+            HostMode::Headless
         } else {
-            PageHostMode::Auto
+            HostMode::Auto
         };
         app.add_plugins((
             WindowPlugin::from(HostConfig::from(&self.config)),

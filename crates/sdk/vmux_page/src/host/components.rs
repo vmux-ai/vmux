@@ -6,7 +6,8 @@ use bevy_window::Window;
 use vmux_ecs::{FilePath, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision};
 use vmux_flex::{ComputedNode, LogicalComputedNode};
 
-use crate::Page;
+pub use crate::Appearance;
+use crate::{Catalog, Page};
 
 #[vmux_macro::system_set]
 pub enum PageHostSet {
@@ -16,15 +17,15 @@ pub enum PageHostSet {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum PageHostMode {
+pub enum HostMode {
     #[default]
     Auto,
     Headless,
 }
 
 #[derive(Component, Clone, Default)]
-pub struct PageHostConfig {
-    pub appearance: PageAppearance,
+pub struct HostConfig {
+    pub appearance: Appearance,
     pub stylesheet: Option<String>,
     pub asset_directory: Option<FilePath>,
 }
@@ -42,9 +43,9 @@ pub(super) struct RegisteredPermissions(
     UiIpcGeneration,
     UiIpcNavigationRevision,
     UiIpcEpoch,
-    PageLifecycle,
-    PageAppearance,
-    PageBounds
+    Lifecycle,
+    Appearance,
+    Bounds
 )]
 pub struct HostedPage {
     pub url: &'static str,
@@ -77,11 +78,11 @@ impl Command for AttachHostedPage {
     fn apply(self, world: &mut World) {
         if let Ok(mut entity) = world.get_entity_mut(self.entity) {
             entity.insert(HostedPage::from(self.page));
-            if !world.contains_non_send::<crate::PageCatalog>() {
-                world.init_non_send::<crate::PageCatalog>();
+            if !world.contains_non_send::<Catalog>() {
+                world.init_non_send::<Catalog>();
             }
             world
-                .non_send_mut::<crate::PageCatalog>()
+                .non_send_mut::<Catalog>()
                 .hosted
                 .insert(self.entity, self.page);
         }
@@ -89,20 +90,20 @@ impl Command for AttachHostedPage {
 }
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
-pub struct PageStylesheet(pub String);
+pub struct Stylesheet(pub String);
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct PageRoot;
+pub struct Root;
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
-pub struct PageBounds {
+pub struct Bounds {
     pub left: f32,
     pub top: f32,
     pub width: f32,
     pub height: f32,
 }
 
-impl From<&Window> for PageBounds {
+impl From<&Window> for Bounds {
     fn from(window: &Window) -> Self {
         Self {
             left: 0.0,
@@ -113,7 +114,7 @@ impl From<&Window> for PageBounds {
     }
 }
 
-impl From<&ComputedNode> for PageBounds {
+impl From<&ComputedNode> for Bounds {
     fn from(node: &ComputedNode) -> Self {
         let logical = LogicalComputedNode::from(node).0;
         let min = vmux_flex::NodeRect::from(logical).min;
@@ -126,16 +127,8 @@ impl From<&ComputedNode> for PageBounds {
     }
 }
 
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum PageAppearance {
-    Light,
-    #[default]
-    Dark,
-    System,
-}
-
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
-pub struct PageLifecycle {
+pub struct Lifecycle {
     pub mounted: bool,
     pub mount_generation: u64,
     pub navigation_revision: u64,
@@ -147,14 +140,14 @@ pub struct PageLifecycle {
 }
 
 #[derive(EntityEvent, Clone, Debug)]
-pub struct PageScriptRequest {
+pub struct ScriptRequest {
     #[event_target]
     pub page: Entity,
     pub script: String,
 }
 
 #[derive(EntityEvent, Clone, Copy, Debug)]
-pub struct PageFocusRequest {
+pub struct FocusRequest {
     #[event_target]
     pub page: Entity,
 }

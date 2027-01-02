@@ -6,7 +6,7 @@ use bevy_app::{App, PreStartup};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Active, Order};
 use vmux_manifest::cli::CliArgumentManifest;
-use vmux_manifest::manifest::{FeatureManifest, ManifestLocation};
+use vmux_manifest::manifest::{FeatureManifest, Location};
 
 pub use metadata::Executable;
 use metadata::{CargoDeclaration, LoadedFeatureManifest, MetadataFile};
@@ -380,9 +380,9 @@ fn resolve(
             }
         };
         let path = if path.is_dir() {
-            match ManifestLocation::try_from(path.as_path()) {
-                Ok(ManifestLocation(Some(discovered))) => discovered,
-                Ok(ManifestLocation(None)) => {
+            match Location::try_from(path.as_path()) {
+                Ok(Location(Some(discovered))) => discovered,
+                Ok(Location(None)) => {
                     failure.0 = Some("Workspace provider directory has no crate manifest".into());
                     return;
                 }

@@ -20,7 +20,7 @@ use crate::page_dom_converter::{LiveElements, MountedBacking};
 
 pub type PageComponent = fn() -> Element;
 
-pub struct PageDom {
+pub struct Dom {
     dom: VirtualDom,
     component: PageComponent,
     contexts: crate::instance::Contexts,
@@ -32,7 +32,7 @@ pub struct PageDom {
     pub(crate) waker: Waker,
 }
 
-impl From<(PageComponent, Instance)> for PageDom {
+impl From<(PageComponent, Instance)> for Dom {
     fn from((app, instance): (PageComponent, Instance)) -> Self {
         static ONCE: Once = Once::new();
         ONCE.call_once(|| dioxus_html::set_event_converter(Box::new(LiveElements::default())));
@@ -58,7 +58,7 @@ impl From<(PageComponent, Instance)> for PageDom {
     }
 }
 
-impl From<(PageComponent, Instance, HostBinding)> for PageDom {
+impl From<(PageComponent, Instance, HostBinding)> for Dom {
     fn from((app, instance, host): (PageComponent, Instance, HostBinding)) -> Self {
         let mut page = Self::from((app, instance));
         page.dom.provide_root_context(host.clone());
@@ -67,8 +67,8 @@ impl From<(PageComponent, Instance, HostBinding)> for PageDom {
     }
 }
 
-impl From<&mut PageDom> for Vec<u8> {
-    fn from(page: &mut PageDom) -> Self {
+impl From<&mut Dom> for Vec<u8> {
+    fn from(page: &mut Dom) -> Self {
         if page.rebuilt {
             let readers = mem::take(&mut page.snapshots.0.borrow_mut().readers);
             let mut values = HashMap::new();
@@ -96,8 +96,8 @@ impl From<&mut PageDom> for Vec<u8> {
     }
 }
 
-impl From<&mut PageDom> for Option<Vec<u8>> {
-    fn from(page: &mut PageDom) -> Self {
+impl From<&mut Dom> for Option<Vec<u8>> {
+    fn from(page: &mut Dom) -> Self {
         if page.unflushed {
             return None;
         }
@@ -117,20 +117,20 @@ impl From<&mut PageDom> for Option<Vec<u8>> {
     }
 }
 
-pub struct PageDomRebound;
+#[cfg(any(native_webview, test))]
+pub(crate) struct DomRebound;
 
-impl From<(&mut PageDom, Instance)> for PageDomRebound {
-    fn from((page, instance): (&mut PageDom, Instance)) -> Self {
+#[cfg(any(native_webview, test))]
+impl From<(&mut Dom, Instance)> for DomRebound {
+    fn from((page, instance): (&mut Dom, Instance)) -> Self {
         page.contexts = crate::instance::Contexts::from((instance, &page.dom));
         page.dom.mark_all_dirty();
         Self
     }
 }
 
-impl<B: RenderedElementBacking + Clone + 'static> From<(&mut PageDom, HtmlEvent, B)>
-    for EventOutcome
-{
-    fn from((page, event, backing): (&mut PageDom, HtmlEvent, B)) -> Self {
+impl<B: RenderedElementBacking + Clone + 'static> From<(&mut Dom, HtmlEvent, B)> for EventOutcome {
+    fn from((page, event, backing): (&mut Dom, HtmlEvent, B)) -> Self {
         let data: Rc<dyn Any> = match event.data {
             EventData::Mounted => Rc::new(PlatformEventData::new(Box::new(MountedBacking::from(
                 backing,

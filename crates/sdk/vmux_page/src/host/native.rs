@@ -13,7 +13,7 @@ use tracing::error;
 use vmux_ecs::{UiReceiveRaw, UiWireFormat};
 use wry::dpi::{LogicalPosition, LogicalSize};
 
-use crate::host::{PageAppearance, PageBounds};
+use crate::host::Bounds;
 use crate::platform::DirectoryFile;
 use crate::{
     Appearance, AssetResponse, Assets, BuiltWebView, Embedding, Instance, LifecycleSink,
@@ -35,7 +35,7 @@ pub(super) enum NativeUpdate {
 
 pub(super) struct MountedPageMeta {
     pub(super) window: Entity,
-    pub(super) bounds: PageBounds,
+    pub(super) bounds: Bounds,
     pub(super) generation: u64,
 }
 
@@ -56,22 +56,12 @@ impl Default for NativeRenderer {
     }
 }
 
-impl From<PageBounds> for wry::Rect {
-    fn from(bounds: PageBounds) -> Self {
+impl From<Bounds> for wry::Rect {
+    fn from(bounds: Bounds) -> Self {
         Self {
             position: LogicalPosition::new(bounds.left as f64, bounds.top as f64).into(),
             size: LogicalSize::new(bounds.width.max(1.0) as f64, bounds.height.max(1.0) as f64)
                 .into(),
-        }
-    }
-}
-
-impl From<PageAppearance> for Appearance {
-    fn from(appearance: PageAppearance) -> Self {
-        match appearance {
-            PageAppearance::Light => Self::Light,
-            PageAppearance::Dark => Self::Dark,
-            PageAppearance::System => Self::System,
         }
     }
 }
@@ -87,8 +77,8 @@ pub(super) struct NativePageMount {
     pub(super) entity: Entity,
     pub(super) window: Entity,
     pub(super) page: &'static Page,
-    pub(super) bounds: PageBounds,
-    pub(super) appearance: PageAppearance,
+    pub(super) bounds: Bounds,
+    pub(super) appearance: Appearance,
     pub(super) interactive: bool,
     pub(super) generation: u64,
     pub(super) stylesheet: Option<String>,
@@ -132,7 +122,6 @@ impl NativePages<'_> {
             ipc_epoch,
         };
         let rect = wry::Rect::from(mount.bounds);
-        let native_appearance = Appearance::from(mount.appearance);
         let BuiltWebView(webview, state) = WINIT_WINDOWS.with_borrow(|windows| {
             let Some(window) = windows.get_window(mount.window) else {
                 return Err("target winit window is not ready".to_string());
@@ -143,7 +132,7 @@ impl NativePages<'_> {
                     bounds: rect,
                     embed,
                     instance: Instance::default(),
-                    appearance: native_appearance,
+                    appearance: mount.appearance,
                     interactive: mount.interactive,
                 },
                 &**window,
@@ -181,7 +170,7 @@ impl NativePages<'_> {
         removed_meta
     }
 
-    pub(super) fn set_page_bounds(&mut self, entity: Entity, bounds: PageBounds) {
+    pub(super) fn set_page_bounds(&mut self, entity: Entity, bounds: Bounds) {
         let Some(mounted) = self.renderer.pages.get_mut(&entity) else {
             return;
         };

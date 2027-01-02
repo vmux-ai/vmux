@@ -77,11 +77,15 @@ pub use vmux_lsp::LspPlugin;
 pub use vmux_macro::{command, contract, host_event, ui_event, ui_state, ui_state_patch};
 #[cfg(feature = "page-host")]
 pub use vmux_page::{
-    HostedPage, HostedPagePlugin, PageAppearance, PageBounds, PageFocusRequest, PageHostConfig,
-    PageHostMode, PageHostSet, PageLifecycle, PageRoot, PageScriptRequest, PageStylesheet,
+    Appearance as PageAppearance, Bounds as PageBounds, FocusRequest as PageFocusRequest,
+    HostConfig as PageHostConfig, HostMode as PageHostMode, HostedPage, HostedPagePlugin,
+    Lifecycle as PageLifecycle, PageHostSet, Root as PageRoot, ScriptRequest as PageScriptRequest,
+    Stylesheet as PageStylesheet,
 };
 #[cfg(feature = "page")]
-pub use vmux_page::{Page, PagePlacement, PagePlugin, PageRegistration, page};
+pub use vmux_page::{
+    Page, PagePlugin, Placement as PagePlacement, Registration as PageRegistration, page,
+};
 #[cfg(feature = "project")]
 pub use vmux_project::ProjectPlugin;
 #[cfg(feature = "service")]

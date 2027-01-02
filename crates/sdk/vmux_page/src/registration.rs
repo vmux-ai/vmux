@@ -8,16 +8,16 @@ use vmux_ui::page::{PageComponentCatalog, PageRegistration as UiPageRegistration
 
 use dependency::{PageDependencyPlugin, ReactivePageDependency};
 use entry::ReadInstance;
-pub use entry::{CatalogPage, PageCatalog, PagePlacement, PageRegistration, PageRegistrationId};
+pub use entry::{Catalog, CatalogPage, Placement, Registration, RegistrationId};
 
-use crate::{Instance, Page, PageScope};
+use crate::{Instance, Page, Scope};
 
 mod dependency;
 mod entry;
 
 pub struct PagePlugin {
     page: &'static Page,
-    placement: PagePlacement,
+    placement: Placement,
     instance: Option<ReadInstance>,
     instance_component: Option<fn(&mut World) -> ComponentId>,
     instance_reactive: bool,
@@ -40,7 +40,7 @@ impl Plugin for PagePlugin {
         for dependency in &self.dependencies {
             dependency(app);
         }
-        app.init_non_send::<PageCatalog>();
+        app.init_non_send::<Catalog>();
         app.init_non_send::<PageComponentCatalog>();
         let claim = self
             .claim_component
@@ -51,8 +51,8 @@ impl Plugin for PagePlugin {
         let mut entries = Vec::with_capacity(1 + self.aliases.len());
         let mut register_page = |page: &'static Page| {
             let id = {
-                let mut catalog = app.world_mut().non_send_mut::<PageCatalog>();
-                let id = PageRegistrationId(catalog.registrations.len());
+                let mut catalog = app.world_mut().non_send_mut::<Catalog>();
+                let id = RegistrationId(catalog.registrations.len());
                 catalog.registrations.push((page, self.instance));
                 id
             };
@@ -65,7 +65,7 @@ impl Plugin for PagePlugin {
             (
                 page,
                 slot,
-                PageRegistration {
+                Registration {
                     id,
                     url: page.url,
                     document_url: page.document_url.unwrap_or(page.url),
@@ -132,15 +132,15 @@ impl Plugin for PagePlugin {
 
 impl PagePlugin {
     pub fn in_pane(page: &'static Page) -> Self {
-        Self::new(page, PagePlacement::Pane)
+        Self::new(page, Placement::Pane)
     }
 
     pub fn as_layout(page: &'static Page) -> Self {
-        Self::new(page, PagePlacement::Layout)
+        Self::new(page, Placement::Layout)
     }
 
     pub fn as_modal(page: &'static Page) -> Self {
-        Self::new(page, PagePlacement::Modal)
+        Self::new(page, Placement::Modal)
     }
 
     pub fn takes<C: Component + Clone>(mut self) -> Self {
@@ -182,7 +182,7 @@ impl PagePlugin {
         self
     }
 
-    fn new(page: &'static Page, placement: PagePlacement) -> Self {
+    fn new(page: &'static Page, placement: Placement) -> Self {
         Self {
             page,
             placement,
@@ -218,7 +218,7 @@ impl PagePlugin {
         let Some(value) = entity.get::<C>().cloned() else {
             return Instance::default();
         };
-        Instance::from(move |scope: PageScope<'_>| (&scope).extend([value]))
+        Instance::from(move |scope: Scope<'_>| (&scope).extend([value]))
     }
 }
 
@@ -229,7 +229,7 @@ mod tests {
     use super::*;
 
     fn instance_changed(
-        registration: PageRegistration,
+        registration: Registration,
         entity: EntityRef<'_>,
         last_run: Tick,
         this_run: Tick,
@@ -241,13 +241,13 @@ mod tests {
                 .is_some_and(|ticks| ticks.is_changed(last_run, this_run))
     }
 
-    fn instance_present(registration: PageRegistration, entity: EntityRef<'_>) -> bool {
+    fn instance_present(registration: Registration, entity: EntityRef<'_>) -> bool {
         registration
             .instance_component
             .is_some_and(|component| entity.contains_id(component))
     }
 
-    fn archetype_sensitive(registration: PageRegistration) -> bool {
+    fn archetype_sensitive(registration: Registration) -> bool {
         registration.instance_component.is_some() || registration.claim.is_some()
     }
 
@@ -277,7 +277,7 @@ mod tests {
         app.update();
         let registration = *app
             .world_mut()
-            .query::<&PageRegistration>()
+            .query::<&Registration>()
             .single(app.world())
             .unwrap();
         let world = app.world_mut();
@@ -335,7 +335,7 @@ mod tests {
             app.add_plugins(plugin);
             app.update();
             *app.world_mut()
-                .query::<&PageRegistration>()
+                .query::<&Registration>()
                 .single(app.world())
                 .unwrap()
         };
@@ -359,19 +359,19 @@ mod tests {
         app.update();
         assert!(
             app.world()
-                .get::<vmux_ecs::Dirty<PageRegistration>>(entity)
+                .get::<vmux_ecs::Dirty<Registration>>(entity)
                 .is_some()
         );
         app.world_mut()
             .entity_mut(entity)
-            .remove::<vmux_ecs::Dirty<PageRegistration>>();
+            .remove::<vmux_ecs::Dirty<Registration>>();
         app.world_mut().get_mut::<Context>(entity).unwrap().0 = 2;
 
         app.update();
 
         assert!(
             app.world()
-                .get::<vmux_ecs::Dirty<PageRegistration>>(entity)
+                .get::<vmux_ecs::Dirty<Registration>>(entity)
                 .is_some()
         );
     }
@@ -410,7 +410,7 @@ mod tests {
         app.update();
         let registrations: Vec<_> = app
             .world_mut()
-            .query::<&PageRegistration>()
+            .query::<&Registration>()
             .iter(app.world())
             .copied()
             .collect();

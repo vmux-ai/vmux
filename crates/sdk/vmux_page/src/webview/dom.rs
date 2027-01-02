@@ -9,13 +9,14 @@ use tracing::warn;
 use wry::RequestAsyncResponder;
 use wry::http::HeaderMap;
 
+use crate::page_dom::DomRebound;
 use crate::webview::dom_request::{DomRequest, QueuedDomRequest, RequestQueue, TakenDomRequests};
 use crate::webview::element::Element;
 use crate::webview::embed::{Embedding, LifecycleSink, LifecycleUpdate, Outbox};
 use crate::webview::event_selection::EventSelection;
 use crate::webview::frame::{InitialFrame, PageFrame};
 use crate::webview::measurement::{PendingReads, Slot};
-use crate::{EventOutcome, EventRequest, PageDom, PageDomRebound};
+use crate::{Dom as PageDom, EventOutcome, EventRequest};
 
 use protocol::DeliveredFrame;
 pub(crate) use protocol::{EventAdmission, FrameResponse};
@@ -246,7 +247,7 @@ impl From<(&Dom, crate::Instance)> for DomInstanceUpdated {
         let _reactor = dom.reactor.enter();
         if let Ok(mut page) = dom.page.try_borrow_mut() {
             dom.pending_instance.borrow_mut().take();
-            let _ = PageDomRebound::from((&mut *page, instance));
+            let _ = DomRebound::from((&mut *page, instance));
         } else {
             dom.pending_instance.borrow_mut().replace(instance);
         }
@@ -308,7 +309,7 @@ impl From<&Dom> for NextBatch {
             return Self(None);
         };
         if let Some(instance) = dom.pending_instance.borrow_mut().take() {
-            let _ = PageDomRebound::from((&mut *page, instance));
+            let _ = DomRebound::from((&mut *page, instance));
         }
         let batch = if dom.mounted.get() {
             Option::<Vec<u8>>::from(&mut *page)
