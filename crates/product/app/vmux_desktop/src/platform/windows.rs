@@ -12,7 +12,7 @@ use vmux_window::dialog::{DialogButtons, DialogLevel, MessageDialogOutcome, Mess
 use crate::launch::{AppIdentityConfig, CefLayoutQuery, CefRuntimeLayout, DesktopRuntimeConfig};
 use crate::platform::{
     AfterPanicHook, BeforePanicHook, DesktopEnvConfig, MediaPermissionPromptOutcome,
-    MediaPermissionPromptRequest, ProcessDesktopEnv, WindowAppId, WindowFocused,
+    MediaPermissionPromptRequest, WindowAppId, WindowFocused,
 };
 
 pub(crate) use menu::WindowsMenuPlugin;
@@ -59,12 +59,6 @@ impl From<()> for AfterPanicHook {
     fn from((): ()) -> Self {
         early_exit_if_subprocess();
         Self
-    }
-}
-
-impl From<()> for DesktopEnvConfig {
-    fn from((): ()) -> Self {
-        Self::from(ProcessDesktopEnv(env::vars().collect()))
     }
 }
 

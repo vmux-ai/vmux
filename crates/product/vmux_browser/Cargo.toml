@@ -11,7 +11,7 @@ categories = ["gui", "web-programming"]
 
 [features]
 default = ["host"]
-tool = ["dep:bevy_app", "dep:bevy_ecs", "dep:rkyv", "dep:url", "dep:vmux_tool"]
+tool = ["dep:bevy_app", "dep:bevy_ecs", "dep:rkyv", "dep:url", "dep:vmux_path", "dep:vmux_tool"]
 host = [
     "tool",
     "dep:bevy_input",

@@ -1,4 +1,3 @@
-use std::env;
 use std::future::IntoFuture;
 use std::time::Duration;
 
@@ -10,6 +9,7 @@ use vmux_api::target::TargetSpec;
 use vmux_api::terminal_keys::SendKeysInput;
 use vmux_ecs::cli::{CliInvocation, CliToolSet, CliWake};
 use vmux_ecs::{AsyncRuntime, HostShell, JsonArguments, ProcessAnchor};
+use vmux_path::EnvText;
 use vmux_tool::{
     AsyncToolExecution, CliEnvAnchor, CliFail, CliPreparedCall, CliRenderedOutput, CliToolCall,
     CliToolCompleted, CliToolSpawn, CompletedCliTool, ExecutionContext, Invocation,
@@ -27,8 +27,8 @@ pub(crate) struct ProcessTerminalEnv;
 
 impl From<ProcessTerminalEnv> for TerminalEnvConfig {
     fn from(_: ProcessTerminalEnv) -> Self {
-        let shell = env::var("SHELL")
-            .ok()
+        let shell = EnvText::from("SHELL")
+            .0
             .filter(|value| !value.trim().is_empty());
         Self { shell }
     }

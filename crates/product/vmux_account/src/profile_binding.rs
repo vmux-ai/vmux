@@ -1,10 +1,10 @@
-use std::env;
 use std::net::IpAddr;
 
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
 use vmux_contract::ProfileId;
 use vmux_ecs::{Active, Ready};
+use vmux_path::EnvText;
 use vmux_profile::{ActiveProfile, ProfileDirectories};
 
 use crate::{Account, Owner, Profile, Root, RootBundle, Server, Set};
@@ -19,15 +19,10 @@ struct ProcessAccountEnv;
 
 impl From<ProcessAccountEnv> for AccountEnvConfig {
     fn from(_: ProcessAccountEnv) -> Self {
-        let mut config = Self::default();
-        for (key, value) in env::vars() {
-            match key.as_str() {
-                "VMUX_ACCOUNT_HOST" => config.account_host = Some(value),
-                "VMUX_ACCOUNT_PORT" => config.account_port = Some(value),
-                _ => {}
-            }
+        Self {
+            account_host: EnvText::from("VMUX_ACCOUNT_HOST").0,
+            account_port: EnvText::from("VMUX_ACCOUNT_PORT").0,
         }
-        config
     }
 }
 

@@ -1,4 +1,3 @@
-use std::env;
 use std::fs::{File, TryLockError};
 use std::io::{self, Read};
 use std::os::unix::process::{CommandExt, parent_id};
@@ -10,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::{Component, Resource};
 use vmux_job::process::{Descriptors, ProcessGroup};
-use vmux_path::FileLock;
+use vmux_path::{EnvText, FileLock};
 
 use crate::control::GuestControl;
 use crate::storage::fs::LocalCommand;
@@ -28,15 +27,10 @@ pub(crate) struct ProcessVmEnv;
 
 impl From<ProcessVmEnv> for EnvConfig {
     fn from(_: ProcessVmEnv) -> Self {
-        let mut config = Self::default();
-        for (key, value) in env::vars_os() {
-            if key == "VMUX_ENGINE_OWNER" {
-                config.engine_owner = Some(PathBuf::from(value));
-            } else if key == "VMUX_ENGINE_PARENT" {
-                config.engine_parent = Some(value.to_string_lossy().into_owned());
-            }
+        Self {
+            engine_owner: EnvText::from("VMUX_ENGINE_OWNER").0.map(PathBuf::from),
+            engine_parent: EnvText::from("VMUX_ENGINE_PARENT").0,
         }
-        config
     }
 }
 

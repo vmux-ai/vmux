@@ -8,6 +8,7 @@ use std::process::Command;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::{Browsers, CefPlugin, has_browser, is_windowed};
+use vmux_path::EnvText;
 
 pub(crate) use host_focus::HostFocusPlatformPlugin;
 
@@ -56,48 +57,22 @@ pub(super) struct LinuxEnvProbe;
 
 impl From<LinuxEnvProbe> for LinuxCefEnvironment {
     fn from(_probe: LinuxEnvProbe) -> Self {
-        let mut wayland_display = None;
-        let mut x11_display = None;
-        let mut xdg_session_type = None;
-        let mut ozone_override = None;
-        let mut force_software_osr = false;
-        let mut disable_sandbox_override = false;
-        let mut vk_icd_filenames_present = false;
-        let mut current_desktop = String::new();
-        let mut dbus_session_address_present = false;
-        let mut is_test_session = false;
-        let mut override_store = None;
-        for (key, value) in env::vars_os() {
-            let Some(name) = key.to_str() else {
-                continue;
-            };
-            match name {
-                "WAYLAND_DISPLAY" => wayland_display = value.into_string().ok(),
-                "DISPLAY" => x11_display = value.into_string().ok(),
-                "XDG_SESSION_TYPE" => xdg_session_type = value.into_string().ok(),
-                "VMUX_CEF_OZONE_PLATFORM" => ozone_override = value.into_string().ok(),
-                "VMUX_CEF_SOFTWARE_OSR" => {
-                    force_software_osr = value
-                        .to_str()
-                        .is_some_and(|v| matches!(v.trim(), "1" | "true" | "TRUE"));
-                }
-                "VMUX_CEF_NO_SANDBOX" => {
-                    disable_sandbox_override = value
-                        .to_str()
-                        .is_some_and(|v| matches!(v.trim(), "1" | "true" | "TRUE"));
-                }
-                "VK_ICD_FILENAMES" => vk_icd_filenames_present = true,
-                "XDG_CURRENT_DESKTOP" => {
-                    if let Ok(desktop) = value.into_string() {
-                        current_desktop = desktop;
-                    }
-                }
-                "DBUS_SESSION_BUS_ADDRESS" => dbus_session_address_present = !value.is_empty(),
-                "VMUX_TEST" => is_test_session = true,
-                "VMUX_CEF_PASSWORD_STORE" => override_store = value.into_string().ok(),
-                _ => {}
-            }
-        }
+        let flag = |key: &str| {
+            EnvText::from(key)
+                .0
+                .is_some_and(|v| matches!(v.trim(), "1" | "true" | "TRUE"))
+        };
+        let wayland_display = EnvText::from("WAYLAND_DISPLAY").0;
+        let x11_display = EnvText::from("DISPLAY").0;
+        let xdg_session_type = EnvText::from("XDG_SESSION_TYPE").0;
+        let ozone_override = EnvText::from("VMUX_CEF_OZONE_PLATFORM").0;
+        let force_software_osr = flag("VMUX_CEF_SOFTWARE_OSR");
+        let disable_sandbox_override = flag("VMUX_CEF_NO_SANDBOX");
+        let vk_icd_filenames_present = EnvText::from("VK_ICD_FILENAMES").0.is_some();
+        let current_desktop = EnvText::from("XDG_CURRENT_DESKTOP").0.unwrap_or_default();
+        let dbus_session_address_present = EnvText::from("DBUS_SESSION_BUS_ADDRESS").0.is_some();
+        let is_test_session = EnvText::from("VMUX_TEST").0.is_some();
+        let override_store = EnvText::from("VMUX_CEF_PASSWORD_STORE").0;
         let unprivileged_userns_clone =
             BoundedSysctlText::from(Path::new("/proc/sys/kernel/unprivileged_userns_clone"))
                 .0

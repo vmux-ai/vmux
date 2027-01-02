@@ -2,6 +2,9 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::Resource;
+use vmux_path::{EnvText, UserHome};
+
+use crate::window::BackgroundLaunch;
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 pub use fallback::DesktopPlatformPlugin;
@@ -63,37 +66,22 @@ pub struct DesktopEnvConfig {
     pub test_env_present: bool,
 }
 
-pub(crate) struct ProcessDesktopEnv(pub(crate) Vec<(String, String)>);
-
-impl From<ProcessDesktopEnv> for DesktopEnvConfig {
-    fn from(raw: ProcessDesktopEnv) -> Self {
-        let mut config = Self {
-            home_dir: vmux_path::UserHome::current()
+impl From<()> for DesktopEnvConfig {
+    fn from((): ()) -> Self {
+        let background_raw = EnvText::from("VMUX_BACKGROUND").0;
+        Self {
+            background: BackgroundLaunch::from(background_raw.as_deref()).0,
+            app_id: EnvText::from("VMUX_APP_ID").0,
+            cef_path: EnvText::from("CEF_PATH").0,
+            ld_library_path: EnvText::from("LD_LIBRARY_PATH").0,
+            xdg_data_home: EnvText::from("XDG_DATA_HOME").0,
+            local_app_data: EnvText::from("LOCALAPPDATA").0,
+            home_dir: UserHome::current()
                 .map(|home| PathBuf::from(home).to_string_lossy().into_owned()),
-            ..Self::default()
-        };
-        for (key, value) in raw.0 {
-            match key.as_str() {
-                "VMUX_BACKGROUND" => {
-                    config.background =
-                        crate::window::BackgroundLaunch::from(Some(value.as_str())).0;
-                }
-                "VMUX_APP_ID" => config.app_id = Some(value),
-                "CEF_PATH" => config.cef_path = Some(value),
-                "LD_LIBRARY_PATH" => config.ld_library_path = Some(value),
-                "XDG_DATA_HOME" => config.xdg_data_home = Some(value),
-                "LOCALAPPDATA" => config.local_app_data = Some(value),
-                "VMUX_BACKGROUND_WALLPAPER" => {
-                    if !value.is_empty() {
-                        config.background_wallpaper = Some(value);
-                    }
-                }
-                "VMUX_UPDATE_PUBLIC_KEY" => config.update_public_key = Some(value),
-                "VMUX_TEST" => config.test_env_present = true,
-                _ => {}
-            }
+            background_wallpaper: EnvText::from("VMUX_BACKGROUND_WALLPAPER").0,
+            update_public_key: EnvText::from("VMUX_UPDATE_PUBLIC_KEY").0,
+            test_env_present: EnvText::from("VMUX_TEST").0.is_some(),
         }
-        config
     }
 }
 

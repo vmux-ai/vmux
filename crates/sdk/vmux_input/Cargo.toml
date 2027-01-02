@@ -28,6 +28,7 @@ host = [
     "dep:vmux_api",
     "dep:vmux_ecs",
     "dep:vmux_manifest",
+    "dep:vmux_path",
 ]
 
 [lib]
@@ -45,6 +46,9 @@ tokio = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["host"], optional = true }
 vmux_manifest = { version = "=0.0.35", path = "../vmux_manifest", default-features = false, features = ["ecs", "command"], optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+vmux_path = { version = "=0.0.35", path = "../vmux_path", optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = { workspace = true, optional = true }

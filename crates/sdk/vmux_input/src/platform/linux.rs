@@ -1,4 +1,3 @@
-use std::env;
 use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void};
 use std::mem::transmute;
 use std::ptr::null;
@@ -13,6 +12,7 @@ use bevy_input::keyboard::KeyboardInput;
 use vmux_api::input::KeyModifiers;
 use vmux_ecs::UnixMillis;
 use vmux_ecs::time::{Clock, Instant};
+use vmux_path::EnvText;
 
 use super::codec::{
     ClampedDoubleClickMs, KeyboardLayout, LinuxDoubleClickEnv, LinuxInputEnv, LinuxModifierMask,
@@ -113,31 +113,23 @@ struct LinuxEnvSnapshot {
 
 impl Default for LinuxEnvSnapshot {
     fn default() -> Self {
-        let mut input = LinuxInputEnv::default();
-        let mut lc_all = None;
-        let mut lang = None;
-        let mut double_click_time = None;
-        for (key, value) in env::vars() {
-            match key.as_str() {
-                "WAYLAND_DISPLAY" => input.wayland_display = Some(value),
-                "DISPLAY" => input.display = Some(value),
-                "XDG_SESSION_TYPE" => input.xdg_session_type = Some(value),
-                "XKB_DEFAULT_LAYOUT" => input.xkb_default_layout = Some(value),
-                "XKB_DEFAULT_VARIANT" => input.xkb_default_variant = Some(value),
-                "XKB_DEFAULT_OPTIONS" => input.xkb_default_options = Some(value),
-                "GTK_IM_MODULE" => input.gtk_im_module = Some(value),
-                "QT_IM_MODULE" => input.qt_im_module = Some(value),
-                "XMODIFIERS" => input.xmodifiers = Some(value),
-                "LC_ALL" => lc_all = Some(value),
-                "LANG" => lang = Some(value),
-                "GTK_DOUBLE_CLICK_TIME" => double_click_time = Some(value),
-                _ => {}
-            }
-        }
-        input.lang = lc_all.filter(|value| !value.is_empty()).or(lang);
+        let input = LinuxInputEnv {
+            wayland_display: EnvText::from("WAYLAND_DISPLAY").0,
+            display: EnvText::from("DISPLAY").0,
+            xdg_session_type: EnvText::from("XDG_SESSION_TYPE").0,
+            xkb_default_layout: EnvText::from("XKB_DEFAULT_LAYOUT").0,
+            xkb_default_variant: EnvText::from("XKB_DEFAULT_VARIANT").0,
+            xkb_default_options: EnvText::from("XKB_DEFAULT_OPTIONS").0,
+            gtk_im_module: EnvText::from("GTK_IM_MODULE").0,
+            qt_im_module: EnvText::from("QT_IM_MODULE").0,
+            xmodifiers: EnvText::from("XMODIFIERS").0,
+            lang: EnvText::from("LC_ALL")
+                .0
+                .or_else(|| EnvText::from("LANG").0),
+        };
         Self {
             input,
-            double_click_time,
+            double_click_time: EnvText::from("GTK_DOUBLE_CLICK_TIME").0,
         }
     }
 }

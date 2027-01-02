@@ -1,9 +1,9 @@
-use std::env;
 use std::path::Path;
 use std::process::Command;
 
 use bevy_app::{App, Plugin};
 use vmux_lsp::EnvConfig;
+use vmux_path::EnvText;
 
 use super::{ExternalOpenCommand, NativeVideoSupport, VimDesktopShortcut, VscodePlatformChord};
 use crate::host::edit::command::{EditCommand, Motion};
@@ -15,7 +15,7 @@ impl Plugin for PlatformEditorPlugin {
     fn build(&self, app: &mut App) {
         if !app.world().contains_resource::<EnvConfig>() {
             app.insert_resource(EnvConfig {
-                pathext: env::var("PATHEXT").ok(),
+                pathext: EnvText::from("PATHEXT").0,
             });
         }
     }

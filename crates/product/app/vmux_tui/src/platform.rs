@@ -1,4 +1,3 @@
-use std::env;
 use std::ffi::OsString;
 #[cfg(feature = "runtime")]
 use std::fs;
@@ -16,6 +15,7 @@ use std::path::PathBuf;
 use bevy_ecs::prelude::Entity;
 #[cfg(feature = "framework")]
 use bevy_ecs::prelude::Resource;
+use vmux_path::EnvText;
 #[cfg(feature = "runtime")]
 use vmux_path::UserHome;
 #[cfg(feature = "runtime")]
@@ -71,60 +71,45 @@ pub(crate) struct ProcessTuiEnv;
 
 impl From<ProcessTuiEnv> for TuiEnvConfig {
     fn from(_: ProcessTuiEnv) -> Self {
-        let mut config = Self::default();
-        for (key, value) in env::vars_os() {
-            let Some(name) = key.to_str() else {
-                continue;
-            };
-            match name {
-                "HOME" => config.home = Some(value),
-                "VMUX_CLI_TUI_CONFIG" if !value.is_empty() => {
-                    config.cli_tui_config = Some(PathBuf::from(value));
-                }
-                "VMUX_SETTINGS_PATH" if !value.is_empty() => {
-                    config.settings_path = Some(PathBuf::from(value));
-                }
-                "VMUX_TUI_BAR" => config.tui_bar = value.into_string().ok(),
-                "VMUX_TUI_THEME" => config.tui_theme = value.into_string().ok(),
-                #[cfg(feature = "framework")]
-                "CI" => config.ci = !value.is_empty(),
-                #[cfg(feature = "framework")]
-                "TERM" => config.term = value.into_string().ok(),
-                #[cfg(feature = "framework")]
-                "COLORTERM" => config.colorterm = value.into_string().ok(),
-                #[cfg(feature = "framework")]
-                "SSH_CONNECTION" => config.ssh_connection = value.into_string().ok(),
-                #[cfg(feature = "framework")]
-                "SSH_TTY" => config.ssh_tty = value.into_string().ok(),
-                #[cfg(feature = "framework")]
-                "XDG_VTNR" => config.xdg_vtnr = value.into_string().ok(),
-                #[cfg(feature = "framework")]
-                "NO_COLOR" => config.no_color = true,
-                #[cfg(feature = "framework")]
-                "VMUX_NO_TUI" => {
-                    config.no_tui = value == "1" || value.eq_ignore_ascii_case("true");
-                }
-                #[cfg(feature = "framework")]
-                "VMUX_LOGIN_SESSION" => {
-                    config.login_session = value == "1" || value.eq_ignore_ascii_case("true");
-                }
-                #[cfg(feature = "framework")]
-                "VMUX_ASCII_BOX" => {
-                    config.ascii_box = value == "1" || value.eq_ignore_ascii_case("true");
-                }
-                #[cfg(feature = "runtime")]
-                "VMUX_PROCESS_ID" => config.process_id = value.into_string().ok(),
-                #[cfg(feature = "runtime")]
-                "VMUX_SHELL" => {
-                    config.shell_override = value
-                        .into_string()
-                        .ok()
-                        .filter(|shell| !shell.trim().is_empty());
-                }
-                _ => {}
-            }
+        #[cfg(feature = "framework")]
+        let flag = |key: &str| {
+            EnvText::from(key)
+                .0
+                .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+        };
+        Self {
+            home: EnvText::from("HOME").0.map(OsString::from),
+            cli_tui_config: EnvText::from("VMUX_CLI_TUI_CONFIG").0.map(PathBuf::from),
+            settings_path: EnvText::from("VMUX_SETTINGS_PATH").0.map(PathBuf::from),
+            tui_bar: EnvText::from("VMUX_TUI_BAR").0,
+            tui_theme: EnvText::from("VMUX_TUI_THEME").0,
+            #[cfg(feature = "framework")]
+            ci: EnvText::from("CI").0.is_some(),
+            #[cfg(feature = "framework")]
+            term: EnvText::from("TERM").0,
+            #[cfg(feature = "framework")]
+            colorterm: EnvText::from("COLORTERM").0,
+            #[cfg(feature = "framework")]
+            ssh_connection: EnvText::from("SSH_CONNECTION").0,
+            #[cfg(feature = "framework")]
+            ssh_tty: EnvText::from("SSH_TTY").0,
+            #[cfg(feature = "framework")]
+            xdg_vtnr: EnvText::from("XDG_VTNR").0,
+            #[cfg(feature = "framework")]
+            no_color: EnvText::from("NO_COLOR").0.is_some(),
+            #[cfg(feature = "framework")]
+            no_tui: flag("VMUX_NO_TUI"),
+            #[cfg(feature = "framework")]
+            login_session: flag("VMUX_LOGIN_SESSION"),
+            #[cfg(feature = "framework")]
+            ascii_box: flag("VMUX_ASCII_BOX"),
+            #[cfg(feature = "runtime")]
+            process_id: EnvText::from("VMUX_PROCESS_ID").0,
+            #[cfg(feature = "runtime")]
+            shell_override: EnvText::from("VMUX_SHELL")
+                .0
+                .filter(|shell| !shell.trim().is_empty()),
         }
-        config
     }
 }
 
