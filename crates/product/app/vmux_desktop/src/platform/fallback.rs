@@ -1,6 +1,4 @@
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-use std::env;
-#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 use std::time::Duration;
 
 #[cfg(not(target_os = "windows"))]
@@ -16,8 +14,8 @@ use vmux_window::dialog::{DialogButtons, DialogLevel, MessageDialogOutcome, Mess
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 use crate::platform::{
-    AfterPanicHook, BeforePanicHook, DesktopEnvConfig, MediaPermissionPromptOutcome,
-    MediaPermissionPromptRequest, ProcessDesktopEnv, WindowAppId, WindowFocused,
+    AfterPanicHook, BeforePanicHook, MediaPermissionPromptOutcome, MediaPermissionPromptRequest,
+    WindowAppId, WindowFocused,
 };
 
 pub(crate) use deep_link::FallbackDeepLinkPlugin;
@@ -52,13 +50,6 @@ impl From<()> for AfterPanicHook {
     fn from((): ()) -> Self {
         early_exit_if_subprocess();
         Self
-    }
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-impl From<()> for DesktopEnvConfig {
-    fn from((): ()) -> Self {
-        Self::from(ProcessDesktopEnv(env::vars().collect()))
     }
 }
 

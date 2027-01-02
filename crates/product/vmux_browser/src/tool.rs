@@ -1,4 +1,3 @@
-use std::env;
 use std::path::PathBuf;
 
 use bevy_app::prelude::{App, Plugin, Startup, Update};
@@ -12,6 +11,7 @@ use vmux_contract::agent::{AgentDisabledSkillRoot, AgentPromptContribution};
 use vmux_ecs::cli::{CliArgValue, CliInvocation, CliOutcome, CliToolSet};
 use vmux_ecs::{ProcessAnchor, ToolCallSet};
 use vmux_manifest::manifest::ManifestPlugin;
+use vmux_path::{EnvText, UserHome};
 use vmux_tool::{
     AddedTool, CliRenderedOutput, CliToolCall, CommandCall, CompletedCliTool, ToolInputPlugin,
 };
@@ -81,17 +81,13 @@ struct ProcessBrowserToolEnv;
 
 impl From<ProcessBrowserToolEnv> for BrowserToolEnvConfig {
     fn from(_: ProcessBrowserToolEnv) -> Self {
-        let mut home = None;
-        let mut codex_home = None;
-        for (key, value) in env::vars_os() {
-            if key == "HOME" {
-                home = Some(PathBuf::from(value));
-            } else if key == "CODEX_HOME" {
-                codex_home = Some(PathBuf::from(value));
-            }
-        }
-        let home = home.unwrap_or_else(|| PathBuf::from("/"));
-        let codex_home = codex_home.unwrap_or_else(|| home.join(".codex"));
+        let home = UserHome::current()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/"));
+        let codex_home = EnvText::from("CODEX_HOME")
+            .0
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".codex"));
         Self { codex_home }
     }
 }

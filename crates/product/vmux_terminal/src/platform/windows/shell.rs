@@ -1,6 +1,7 @@
-#[cfg(target_os = "windows")]
-use std::env;
 use std::path::{Path, PathBuf};
+
+#[cfg(target_os = "windows")]
+use vmux_path::EnvText;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum WindowsShellKind {
@@ -64,29 +65,16 @@ pub(super) struct ProcessWindowsShellEnv;
 #[cfg(target_os = "windows")]
 impl From<ProcessWindowsShellEnv> for WindowsShellEnv {
     fn from(_: ProcessWindowsShellEnv) -> Self {
-        let mut env = Self::default();
-        let mut windir = None;
-        for (key, value) in env::vars() {
-            if key.eq_ignore_ascii_case("COMSPEC") {
-                env.comspec = Some(value);
-            } else if key.eq_ignore_ascii_case("PATH") {
-                env.path = Some(value);
-            } else if key.eq_ignore_ascii_case("ProgramFiles") {
-                env.program_files = Some(value);
-            } else if key.eq_ignore_ascii_case("ProgramFiles(x86)") {
-                env.program_files_x86 = Some(value);
-            } else if key.eq_ignore_ascii_case("LOCALAPPDATA") {
-                env.local_app_data = Some(value);
-            } else if key.eq_ignore_ascii_case("SystemRoot") {
-                env.system_root = Some(value);
-            } else if key.eq_ignore_ascii_case("WINDIR") {
-                windir = Some(value);
-            }
+        Self {
+            comspec: EnvText::from("COMSPEC").0,
+            path: EnvText::from("PATH").0,
+            program_files: EnvText::from("ProgramFiles").0,
+            program_files_x86: EnvText::from("ProgramFiles(x86)").0,
+            local_app_data: EnvText::from("LOCALAPPDATA").0,
+            system_root: EnvText::from("SystemRoot")
+                .0
+                .or_else(|| EnvText::from("WINDIR").0),
         }
-        if env.system_root.is_none() {
-            env.system_root = windir;
-        }
-        env
     }
 }
 

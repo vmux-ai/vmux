@@ -37,6 +37,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["tokio"] }
+vmux_path = { version = "=0.0.35", path = "../vmux_path" }
 vmux_time = { version = "=0.0.35", path = "../vmux_time", optional = true }
 libc = { workspace = true, optional = true }
 zeroize = { workspace = true, optional = true }

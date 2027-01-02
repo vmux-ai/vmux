@@ -1,10 +1,10 @@
-use std::env;
 use std::ffi::c_void;
 use std::process::Command;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::{Browsers, CefPlugin, has_browser, is_windowed};
+use vmux_path::EnvText;
 
 pub(crate) use host_focus::HostFocusPlatformPlugin;
 
@@ -45,23 +45,15 @@ pub(super) struct Win32EnvProbe;
 
 impl From<Win32EnvProbe> for WindowsCefEnvironment {
     fn from(_probe: Win32EnvProbe) -> Self {
-        let mut disable_gpu_sandbox = true;
-        let mut force_software_osr = false;
-        let mut headless = false;
-        for (key, value) in env::vars() {
-            match key.as_str() {
-                "VMUX_CEF_DISABLE_GPU_SANDBOX" => {
-                    disable_gpu_sandbox = !matches!(value.trim(), "0" | "false" | "FALSE");
-                }
-                "VMUX_CEF_SOFTWARE_OSR" => {
-                    force_software_osr = matches!(value.trim(), "1" | "true" | "TRUE");
-                }
-                "VMUX_HEADLESS" => {
-                    headless = matches!(value.trim(), "1" | "true" | "TRUE");
-                }
-                _ => {}
-            }
-        }
+        let disable_gpu_sandbox = EnvText::from("VMUX_CEF_DISABLE_GPU_SANDBOX")
+            .0
+            .is_none_or(|value| !matches!(value.trim(), "0" | "false" | "FALSE"));
+        let force_software_osr = EnvText::from("VMUX_CEF_SOFTWARE_OSR")
+            .0
+            .is_some_and(|value| matches!(value.trim(), "1" | "true" | "TRUE"));
+        let headless = EnvText::from("VMUX_HEADLESS")
+            .0
+            .is_some_and(|value| matches!(value.trim(), "1" | "true" | "TRUE"));
         let remote_desktop = unsafe { GetSystemMetrics(SM_REMOTESESSION) != 0 };
         Self {
             disable_gpu_sandbox,

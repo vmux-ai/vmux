@@ -1,4 +1,3 @@
-use std::env;
 use std::ptr::NonNull;
 use std::time::{Duration, Instant};
 
@@ -32,8 +31,7 @@ use vmux_shell::window::WindowHierarchy;
 
 use crate::boot_status::SplashStatus;
 use crate::platform::{
-    AfterPanicHook, BeforePanicHook, DesktopEnvConfig, ProcessDesktopEnv, WindowAppId,
-    WindowFocused,
+    AfterPanicHook, BeforePanicHook, DesktopEnvConfig, WindowAppId, WindowFocused,
 };
 
 pub use desktop::DesktopPlatformPlugin;
@@ -75,12 +73,6 @@ impl From<()> for BeforePanicHook {
 impl From<()> for AfterPanicHook {
     fn from((): ()) -> Self {
         Self
-    }
-}
-
-impl From<()> for DesktopEnvConfig {
-    fn from((): ()) -> Self {
-        Self::from(ProcessDesktopEnv(env::vars().collect()))
     }
 }
 

@@ -10,7 +10,7 @@ use std::path::Path;
 #[cfg(feature = "runtime")]
 use bevy_ecs::prelude::Resource;
 #[cfg(feature = "runtime")]
-use vmux_path::{AtomicFile, FileUrl};
+use vmux_path::{AtomicFile, EnvText, FileUrl};
 
 #[cfg(all(feature = "runtime", target_os = "linux"))]
 pub(crate) use linux::PlatformCliPlugin;
@@ -54,25 +54,21 @@ pub(crate) struct ProcessCliEnv;
 #[cfg(feature = "runtime")]
 impl From<ProcessCliEnv> for CliEnvConfig {
     fn from(_: ProcessCliEnv) -> Self {
-        let mut config = Self::default();
-        for (key, value) in env::vars() {
-            let trimmed = value.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            if key == vmux_flag::ENV_VAR {
-                config.flag_overrides_raw = Some(value);
-            } else {
-                match key.as_str() {
-                    "VMUX_ANCHOR" => config.anchor = Some(trimmed.to_string()),
-                    "SHELL" => config.shell = Some(trimmed.to_string()),
-                    "VMUX_DESKTOP_APP" => config.desktop_app = Some(trimmed.to_string()),
-                    "LOCALAPPDATA" => config.local_app_data = Some(trimmed.to_string()),
-                    _ => {}
-                }
-            }
+        let read_trimmed = |key: &str| {
+            EnvText::from(key)
+                .0
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty())
+        };
+        Self {
+            anchor: read_trimmed("VMUX_ANCHOR"),
+            shell: read_trimmed("SHELL"),
+            desktop_app: read_trimmed("VMUX_DESKTOP_APP"),
+            local_app_data: read_trimmed("LOCALAPPDATA"),
+            flag_overrides_raw: EnvText::from(vmux_flag::ENV_VAR)
+                .0
+                .filter(|value| !value.trim().is_empty()),
         }
-        config
     }
 }
 

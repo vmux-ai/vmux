@@ -1,4 +1,3 @@
-use std::env;
 use std::fmt::Write;
 use std::future::{Future, IntoFuture};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -20,6 +19,7 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
 use rustls::version::TLS13;
 use rustls::{DigitallySignedStruct, SignatureScheme};
 use tokio::net::lookup_host;
+use vmux_path::EnvText;
 
 pub use super::QuicEndpointError;
 use super::{ALPN, PROBE_ALPN};
@@ -158,7 +158,7 @@ impl TryFrom<(&Trust, SocketAddr)> for QuicClientEndpoint {
         if matches!(trust, Trust::Relay)
             && remote.ip().is_loopback()
             && matches!(option_env!("VMUX_BUILD_PROFILE"), Some("dev" | "local"))
-            && let Ok(fingerprint) = env::var("VMUX_LOCAL_QUIC_FINGERPRINT")
+            && let Some(fingerprint) = EnvText::from("VMUX_LOCAL_QUIC_FINGERPRINT").0
         {
             effective = Trust::Desktop { fingerprint };
         }

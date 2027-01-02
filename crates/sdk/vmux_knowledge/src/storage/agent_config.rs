@@ -1,9 +1,9 @@
-use std::env;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::Resource;
+use vmux_path::{AtomicFile, BoundedFile, EnvText};
 
 use super::memories::ExternalMemories;
 use super::vault::{SkillsDir, Vault};
@@ -26,17 +26,11 @@ pub(crate) struct ProcessAgentEnv;
 
 impl From<ProcessAgentEnv> for AgentEnvConfig {
     fn from(_: ProcessAgentEnv) -> Self {
-        let mut config = Self::default();
-        for (key, value) in env::vars_os() {
-            if key == "CLAUDE_CONFIG_DIR" {
-                config.claude_config_dir = Some(PathBuf::from(value));
-            } else if key == "CODEX_HOME" {
-                config.codex_home = Some(PathBuf::from(value));
-            } else if key == "VIBE_HOME" {
-                config.vibe_home = Some(PathBuf::from(value));
-            }
+        Self {
+            claude_config_dir: EnvText::from("CLAUDE_CONFIG_DIR").0.map(PathBuf::from),
+            codex_home: EnvText::from("CODEX_HOME").0.map(PathBuf::from),
+            vibe_home: EnvText::from("VIBE_HOME").0.map(PathBuf::from),
         }
-        config
     }
 }
 
@@ -172,11 +166,8 @@ impl From<&AgentConfigPaths> for ReadConfigFn {
     fn from(_: &AgentConfigPaths) -> Self {
         Box::new(|path| {
             const MAX_CONFIG_BYTES: u64 = 4 * 1024 * 1024;
-            vmux_path::BoundedFile::read_optional_following_symlinks_to_string(
-                path,
-                MAX_CONFIG_BYTES,
-            )
-            .map(Option::unwrap_or_default)
+            BoundedFile::read_optional_following_symlinks_to_string(path, MAX_CONFIG_BYTES)
+                .map(Option::unwrap_or_default)
         })
     }
 }
@@ -193,7 +184,7 @@ impl From<&AgentConfigPaths> for WriteConfigFn {
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent)?;
             }
-            vmux_path::AtomicFile::write(&target, updated.as_bytes())
+            AtomicFile::write(&target, updated.as_bytes())
         })
     }
 }

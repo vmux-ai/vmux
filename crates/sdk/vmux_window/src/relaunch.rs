@@ -1,8 +1,8 @@
-use std::env;
 use std::ffi::OsString;
 use std::path::Path;
 
 use bevy_ecs::prelude::{Message, Resource};
+use vmux_path::EnvText;
 
 pub use crate::platform::{RelaunchRequest, SpawnedRelaunch};
 
@@ -16,15 +16,10 @@ pub struct ProcessRelaunchEnv;
 
 impl From<ProcessRelaunchEnv> for RelaunchEnvConfig {
     fn from(_: ProcessRelaunchEnv) -> Self {
-        let mut config = Self::default();
-        for (key, value) in env::vars() {
-            match key.as_str() {
-                "VMUX_DATA_DIR" => config.data_dir = Some(value),
-                "DYLD_LIBRARY_PATH" => config.dyld_library_path = Some(value),
-                _ => {}
-            }
+        Self {
+            data_dir: EnvText::from("VMUX_DATA_DIR").0,
+            dyld_library_path: EnvText::from("DYLD_LIBRARY_PATH").0,
         }
-        config
     }
 }
 

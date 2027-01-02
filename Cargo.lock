@@ -9697,6 +9697,7 @@ dependencies = [
  "vmux_api",
  "vmux_ecs",
  "vmux_manifest",
+ "vmux_path",
 ]
 
 [[package]]
@@ -10598,6 +10599,7 @@ dependencies = [
  "url",
  "vmux_api",
  "vmux_ecs",
+ "vmux_path",
  "vmux_time",
  "webpki-roots",
  "zeroize",

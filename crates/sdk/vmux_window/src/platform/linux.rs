@@ -1,6 +1,4 @@
 #[cfg(all(target_os = "linux", feature = "native"))]
-use std::env;
-#[cfg(all(target_os = "linux", feature = "native"))]
 use std::fs::OpenOptions;
 #[cfg(all(target_os = "linux", feature = "native"))]
 use std::io::Read;
@@ -14,7 +12,7 @@ use bevy_ecs::entity::Entity;
 #[cfg(all(target_os = "linux", feature = "native"))]
 use bevy_winit::WINIT_WINDOWS;
 #[cfg(all(target_os = "linux", feature = "native"))]
-use vmux_path::UserHome;
+use vmux_path::{EnvText, UserHome};
 
 #[cfg(all(target_os = "linux", any(feature = "native", feature = "notify")))]
 use super::PlatformQuery;
@@ -170,32 +168,13 @@ impl From<Entity> for NativeMenuWindowHandle {
 #[cfg(all(target_os = "linux", feature = "native"))]
 impl From<PlatformQuery> for BackdropEnvConfig {
     fn from(_: PlatformQuery) -> Self {
-        let mut config = Self::default();
-        let mut xdg_config_home = None;
-        for (key, value) in env::vars() {
-            match key.as_str() {
-                "XDG_CONFIG_HOME" if !value.trim().is_empty() => {
-                    xdg_config_home = Some(PathBuf::from(value));
-                }
-                "WAYLAND_DISPLAY" => config.wayland_display = Some(value),
-                "DISPLAY" => config.display = Some(value),
-                "XDG_SESSION_TYPE" => config.xdg_session_type = Some(value),
-                "XDG_CURRENT_DESKTOP" => config.xdg_current_desktop = Some(value),
-                "DESKTOP_SESSION" => config.desktop_session = Some(value),
-                "HYPRLAND_INSTANCE_SIGNATURE" => {
-                    config.hyprland_instance_signature = Some(value);
-                }
-                "SWAYSOCK" => config.swaysock = Some(value),
-                "KDE_FULL_SESSION" => config.kde_full_session = Some(value),
-                "GTK_THEME" => config.gtk_theme = Some(value),
-                "QT_STYLE_OVERRIDE" => config.qt_style_override = Some(value),
-                "COLORFGBG" => config.colorfgbg = Some(value),
-                _ => {}
-            }
-        }
+        let xdg_config_home = EnvText::from("XDG_CONFIG_HOME")
+            .0
+            .filter(|value| !value.trim().is_empty())
+            .map(PathBuf::from);
         let config_dir = xdg_config_home
             .or_else(|| UserHome::current().map(|home| PathBuf::from(home).join(".config")));
-        config.config_appearance = config_dir.map_or(SystemAppearance::Unknown, |dir| {
+        let config_appearance = config_dir.map_or(SystemAppearance::Unknown, |dir| {
             let gtk_path = dir.join("gtk-3.0").join("settings.ini");
             let gtk_appearance = Option::<String>::from(LinuxConfigFile(&gtk_path))
                 .map_or(SystemAppearance::Unknown, |contents| {
@@ -210,7 +189,20 @@ impl From<PlatformQuery> for BackdropEnvConfig {
                     SystemAppearance::from(KdeGlobalsIni(&contents))
                 })
         });
-        config
+        Self {
+            wayland_display: EnvText::from("WAYLAND_DISPLAY").0,
+            display: EnvText::from("DISPLAY").0,
+            xdg_session_type: EnvText::from("XDG_SESSION_TYPE").0,
+            xdg_current_desktop: EnvText::from("XDG_CURRENT_DESKTOP").0,
+            desktop_session: EnvText::from("DESKTOP_SESSION").0,
+            hyprland_instance_signature: EnvText::from("HYPRLAND_INSTANCE_SIGNATURE").0,
+            swaysock: EnvText::from("SWAYSOCK").0,
+            kde_full_session: EnvText::from("KDE_FULL_SESSION").0,
+            gtk_theme: EnvText::from("GTK_THEME").0,
+            qt_style_override: EnvText::from("QT_STYLE_OVERRIDE").0,
+            colorfgbg: EnvText::from("COLORFGBG").0,
+            config_appearance,
+        }
     }
 }
 

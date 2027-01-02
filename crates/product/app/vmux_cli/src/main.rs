@@ -19,6 +19,8 @@ use vmux_dx::package::updates::AutoUpdateSession;
 use vmux_ecs::time::TimePlugin;
 #[cfg(feature = "dx")]
 use vmux_manifest::manifest::FeatureManifest;
+#[cfg(feature = "runtime")]
+use vmux_path::EnvText;
 
 fn main() -> AppExit {
     #[cfg(feature = "runtime")]
@@ -102,7 +104,7 @@ struct CliEntrypoint {
 #[cfg(feature = "runtime")]
 impl Default for CliEntrypoint {
     fn default() -> Self {
-        if let Ok(raw) = env::var("VMUX_INSPECT_SNAPSHOT")
+        if let Some(raw) = EnvText::from("VMUX_INSPECT_SNAPSHOT").0
             && !raw.trim().is_empty()
         {
             return Self {
