@@ -23,11 +23,11 @@ mod schema;
 mod tests;
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
-pub struct DxConfiguredProject(pub DxProjectConfig);
+pub struct ConfiguredProject(pub ProjectConfig);
 
 #[derive(Component, Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-pub struct DxProjectConfig {
+pub struct ProjectConfig {
     pub project: ProjectInfo,
     #[serde(default)]
     pub targets: TargetsConfig,
@@ -47,7 +47,7 @@ pub struct DxProjectConfig {
     pub publish: PublishConfig,
 }
 
-impl TryFrom<&Path> for DxProjectConfig {
+impl TryFrom<&Path> for ProjectConfig {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(root: &Path) -> Result<Self> {
@@ -55,7 +55,7 @@ impl TryFrom<&Path> for DxProjectConfig {
     }
 }
 
-impl TryFrom<&PathBuf> for DxProjectConfig {
+impl TryFrom<&PathBuf> for ProjectConfig {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(root: &PathBuf) -> Result<Self> {
@@ -63,7 +63,7 @@ impl TryFrom<&PathBuf> for DxProjectConfig {
     }
 }
 
-impl<S: AsRef<str>, P: AsRef<Path>> TryFrom<(S, P)> for DxProjectConfig {
+impl<S: AsRef<str>, P: AsRef<Path>> TryFrom<(S, P)> for ProjectConfig {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((source, origin): (S, P)) -> Result<Self> {
@@ -74,8 +74,8 @@ impl<S: AsRef<str>, P: AsRef<Path>> TryFrom<(S, P)> for DxProjectConfig {
     }
 }
 
-impl<'a> From<&'a DxProjectConfig> for (&'a str, &'a str) {
-    fn from(config: &'a DxProjectConfig) -> Self {
+impl<'a> From<&'a ProjectConfig> for (&'a str, &'a str) {
+    fn from(config: &'a ProjectConfig) -> Self {
         let package = config
             .targets
             .desktop
@@ -94,12 +94,12 @@ impl<'a> From<&'a DxProjectConfig> for (&'a str, &'a str) {
     }
 }
 
-pub(super) struct ValidatedProjectConfig(pub(super) DxProjectConfig);
+pub(super) struct ValidatedProjectConfig(pub(super) ProjectConfig);
 
-impl TryFrom<(DxProjectConfig, &Path)> for ValidatedProjectConfig {
+impl TryFrom<(ProjectConfig, &Path)> for ValidatedProjectConfig {
     type Error = Box<dyn Error + Send + Sync>;
 
-    fn try_from((config, origin): (DxProjectConfig, &Path)) -> Result<Self> {
+    fn try_from((config, origin): (ProjectConfig, &Path)) -> Result<Self> {
         if config.project.name.trim().is_empty() {
             return Err(format!(
                 "Invalid project manifest {}: missing required field 'project.name'",

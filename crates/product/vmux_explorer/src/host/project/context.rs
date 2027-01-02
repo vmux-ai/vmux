@@ -12,10 +12,9 @@ use vmux_ecs::{CollectionView, PageMetadata, UiEvent, UiStateWrite};
 use vmux_git::{RepoInfoCache, RepoInfoCached};
 use vmux_profile::{ProjectsRootError, ProjectsRootFilter, ProjectsRootQuery};
 use vmux_project::contract::{
-    ProjectCatalogView, ProjectCollectionViewRequest, ProjectDetailView, ProjectUiState,
-    ProjectView,
+    CatalogView, CollectionViewRequest, DetailView, ProjectsUiState, View,
 };
-use vmux_project::{ProjectId, RecordLookup, RegistrationData, RegistrationFilter, UrlLookup};
+use vmux_project::{Id, RecordLookup, RegistrationData, RegistrationFilter, UrlLookup};
 
 use super::{Choices, ProjectCatalogTask, ProjectPageCatalog};
 use crate::host::project_store::{ProjectRegistrations, ProjectResolveFn, ProjectSnapshotFn};
@@ -90,12 +89,12 @@ fn open(
 }
 
 fn collection_view(
-    trigger: On<UiEvent<ProjectCollectionViewRequest>>,
+    trigger: On<UiEvent<CollectionViewRequest>>,
     hierarchy: SpaceHierarchy,
     mut collection_views: Query<&mut CollectionView, With<Space>>,
     pages: Query<(
         &PageMetadata,
-        Option<&ProjectId>,
+        Option<&Id>,
         Option<&ProjectPageCatalog>,
         Option<&Choices>,
         Has<ProjectCatalogTask>,
@@ -113,8 +112,8 @@ fn collection_view(
         *current = view;
     }
     let mut state = match pages.get(webview) {
-        Ok((_, _, Some(catalog), _, _)) => ProjectUiState {
-            view: ProjectView::Catalog(ProjectCatalogView {
+        Ok((_, _, Some(catalog), _, _)) => ProjectsUiState {
+            view: View::Catalog(CatalogView {
                 entries: catalog.entries.clone(),
                 operation_pending: catalog.operation_pending,
             }),
@@ -144,8 +143,8 @@ fn collection_view(
                         choice.archived = archived.contains(&choice.url);
                     }
                     let name = registered.as_ref().map_or(&page.title, |r| &r.name).clone();
-                    Some(ProjectUiState {
-                        view: ProjectView::Detail(ProjectDetailView {
+                    Some(ProjectsUiState {
+                        view: View::Detail(DetailView {
                             id: id.clone(),
                             identity: id.0.clone(),
                             name,
@@ -160,8 +159,8 @@ fn collection_view(
                 })
                 .unwrap_or_default()
         }
-        _ => ProjectUiState::default(),
+        _ => ProjectsUiState::default(),
     };
     state.collection_view = view;
-    commands.trigger(UiStateWrite::<ProjectUiState>::from_event(webview, &state));
+    commands.trigger(UiStateWrite::<ProjectsUiState>::from_event(webview, &state));
 }

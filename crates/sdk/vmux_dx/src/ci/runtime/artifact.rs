@@ -232,7 +232,7 @@ impl TryFrom<(&Context, &str)> for DependencyDirectories {
                 relative.to_str().ok_or("CLI path must be UTF-8")?
             ));
         }
-        let config = crate::project_config::DxProjectConfig::try_from(&context.root).ok();
+        let config = crate::project_config::ProjectConfig::try_from(&context.root).ok();
         let expected_cli = config
             .as_ref()
             .and_then(|cfg| cfg.workspace.cli_dir.as_deref())

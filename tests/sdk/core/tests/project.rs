@@ -5,11 +5,11 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemState;
 use vmux_app::ecs::{Operation, OperationBundle, OperationState};
-use vmux_app::project::contract::ProjectArchiveRequest;
+use vmux_app::project::contract::ArchiveRequest;
 use vmux_app::project::{
-    AliasCompleted, AliasRequest, Error, LoadCompleted, LoadRequest, PendingProjectArchive,
-    PendingProjectRemoval, PendingProjectSave, ProjectId, ProjectSaved, RegistrationData,
-    RegistrationFilter, Root, Snapshot, WriteCompleted, WriteResult, WriteTaskRequest,
+    AliasCompleted, AliasRequest, Error, Id, LoadCompleted, LoadRequest, PendingProjectArchive,
+    PendingProjectRemoval, PendingProjectSave, RegistrationData, RegistrationFilter, Root, Saved,
+    Snapshot, WriteCompleted, WriteResult, WriteTaskRequest,
 };
 
 struct Consumer(App);
@@ -57,9 +57,9 @@ impl Consumer {
         self.submit(PendingProjectSave {
             root: root.into(),
             expected: revision,
-            project: ProjectSaved {
+            project: Saved {
                 root: root.into(),
-                id: ProjectId("shared-id".into()),
+                id: Id("shared-id".into()),
                 directory: Path::new(root).join("checkout"),
                 name: name.into(),
                 repository: None,
@@ -77,7 +77,7 @@ impl Consumer {
     }
 
     fn archive(&mut self, root: &str, payload: &str) -> Entity {
-        let request: ProjectArchiveRequest = serde_json::from_str(payload).unwrap();
+        let request: ArchiveRequest = serde_json::from_str(payload).unwrap();
         self.submit(PendingProjectArchive {
             root: root.into(),
             url: request.url,
@@ -308,11 +308,11 @@ fn replayed_write_completion_commits_one_identity_and_one_result() {
     let index = consumer
         .0
         .world()
-        .resource::<vmux_app::ecs::IdentityIndex<ProjectId>>();
+        .resource::<vmux_app::ecs::IdentityIndex<Id>>();
     assert!(
         index
             .identities
-            .entity(&ProjectId("shared-id".into()))
+            .entity(&Id("shared-id".into()))
             .unwrap()
             .is_some()
     );
@@ -324,7 +324,7 @@ fn replayed_write_completion_commits_one_identity_and_one_result() {
         .collect();
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].requester, requester);
-    assert_eq!(results[0].result, Ok(Some(ProjectId("shared-id".into()))));
+    assert_eq!(results[0].result, Ok(Some(Id("shared-id".into()))));
 }
 
 #[test]

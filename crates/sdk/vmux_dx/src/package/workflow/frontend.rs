@@ -118,7 +118,7 @@ fn prepare_web(
                     continue;
                 }
                 commands.entity(entity).insert(Bundle(request.app.clone()));
-                let web_dir = crate::project_config::DxProjectConfig::try_from(&checkout.root)
+                let web_dir = crate::project_config::ProjectConfig::try_from(&checkout.root)
                     .ok()
                     .and_then(|config| config.packaging.and_then(|pkg| pkg.web_bundle_dir))
                     .unwrap_or_else(|| "dist".into());
@@ -130,7 +130,7 @@ fn prepare_web(
             let Ok(checkout) = contexts.get(scope.context) else {
                 continue;
             };
-            let web_dir = crate::project_config::DxProjectConfig::try_from(&checkout.root)
+            let web_dir = crate::project_config::ProjectConfig::try_from(&checkout.root)
                 .ok()
                 .and_then(|config| config.packaging.and_then(|pkg| pkg.web_bundle_dir))
                 .unwrap_or_else(|| "dist".into());
@@ -393,7 +393,7 @@ fn copy_binaries(
             else {
                 continue;
             };
-            let project = match crate::project_config::DxProjectConfig::try_from(&checkout.root) {
+            let project = match crate::project_config::ProjectConfig::try_from(&checkout.root) {
                 Ok(project) => project,
                 Err(error) => {
                     commands.entity(entity).insert(Failed(Failure::from(error)));

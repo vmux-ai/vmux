@@ -38,10 +38,10 @@ fn a_late_catalog_result_cannot_revert_committed_archive_state() {
     let state = page
         .app
         .world()
-        .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
+        .get::<vmux_ecs::UiState<ProjectsUiState>>(page.view)
         .and_then(|state| state.retained.as_ref())
         .unwrap();
-    let ProjectView::Catalog(catalog) = &state.view else {
+    let View::Catalog(catalog) = &state.view else {
         panic!("expected project catalog");
     };
     assert!(
@@ -70,9 +70,9 @@ fn a_saved_project_cannot_retarget_a_page_that_moved_to_the_collection() {
         .get_mut::<vmux_ecs::PageMetadata>(page.view)
         .unwrap()
         .url = crate::PROJECTS_ROOT.into();
-    page.app.world_mut().write_message(ProjectSaved {
+    page.app.world_mut().write_message(Saved {
         root: root.path().to_path_buf(),
-        id: ProjectId("vmux://projects/repo".into()),
+        id: Id("vmux://projects/repo".into()),
         directory,
         name: "Repo".into(),
         repository: None,
@@ -82,10 +82,10 @@ fn a_saved_project_cannot_retarget_a_page_that_moved_to_the_collection() {
     let state = page
         .app
         .world()
-        .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
+        .get::<vmux_ecs::UiState<ProjectsUiState>>(page.view)
         .and_then(|state| state.retained.as_ref())
         .unwrap();
-    assert!(!matches!(state.view, ProjectView::Detail(_)));
+    assert!(!matches!(state.view, View::Detail(_)));
 }
 
 #[test]
@@ -101,10 +101,10 @@ fn the_project_catalog_runs_without_session_contributions() {
     let state = page
         .app
         .world()
-        .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
+        .get::<vmux_ecs::UiState<ProjectsUiState>>(page.view)
         .and_then(|state| state.retained.as_ref())
         .unwrap();
-    let ProjectView::Catalog(catalog) = &state.view else {
+    let View::Catalog(catalog) = &state.view else {
         panic!("expected project catalog");
     };
     assert_eq!(catalog.entries.len(), 1);
@@ -129,10 +129,10 @@ fn project_detail_loads_switch_choices_without_replacing_its_target() {
     let state = page
         .app
         .world()
-        .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
+        .get::<vmux_ecs::UiState<ProjectsUiState>>(page.view)
         .and_then(|state| state.retained.as_ref())
         .unwrap();
-    let ProjectView::Detail(detail) = &state.view else {
+    let View::Detail(detail) = &state.view else {
         panic!("catalog completion must retain the selected project");
     };
     assert_eq!(detail.id.0, "vmux://projects/one");
@@ -191,10 +191,10 @@ fn catalog_completion_before_the_initial_detail_state_is_retained() {
     let state = page
         .app
         .world()
-        .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
+        .get::<vmux_ecs::UiState<ProjectsUiState>>(page.view)
         .and_then(|state| state.retained.as_ref())
         .unwrap();
-    let ProjectView::Detail(detail) = &state.view else {
+    let View::Detail(detail) = &state.view else {
         panic!("catalog completion must retain the selected project");
     };
     assert_eq!(detail.id.0, "vmux://projects/one");
@@ -218,10 +218,10 @@ fn project_detail_resolves_identity_without_opening_an_editor() {
     let state = page
         .app
         .world()
-        .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
+        .get::<vmux_ecs::UiState<ProjectsUiState>>(page.view)
         .and_then(|state| state.retained.as_ref())
         .expect("project detail must be published");
-    let ProjectView::Detail(detail) = &state.view else {
+    let View::Detail(detail) = &state.view else {
         panic!("expected project detail");
     };
     assert_eq!(detail.id.0, "vmux://projects/empty");
@@ -279,13 +279,13 @@ fn catalog_uses_registered_projects_instead_of_directory_names() {
     let state = (page
         .app
         .world()
-        .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
+        .get::<vmux_ecs::UiState<ProjectsUiState>>(page.view)
         .unwrap())
     .retained
     .as_ref()
     .unwrap();
 
-    let ProjectView::Catalog(catalog) = &state.view else {
+    let View::Catalog(catalog) = &state.view else {
         panic!("expected project catalog");
     };
     assert_eq!(
@@ -320,9 +320,9 @@ fn catalog_marks_archived_projects_without_removing_their_files() {
     };
     snapshot.archived.insert(url.to_string());
 
-    let state = ProjectUiState::from(ProjectPageCatalog::from((&snapshot, &HashMap::new())));
+    let state = ProjectsUiState::from(ProjectPageCatalog::from((&snapshot, &HashMap::new())));
 
-    let ProjectView::Catalog(catalog) = state.view else {
+    let View::Catalog(catalog) = state.view else {
         panic!("expected project catalog");
     };
     assert_eq!(catalog.entries.len(), 1);
@@ -348,8 +348,8 @@ fn project_identity_survives_directory_changes() {
         )]),
         ..Default::default()
     };
-    let initial = ProjectUiState::from(ProjectPageCatalog::from((&snapshot, &HashMap::new())));
-    let ProjectView::Catalog(initial) = initial.view else {
+    let initial = ProjectsUiState::from(ProjectPageCatalog::from((&snapshot, &HashMap::new())));
+    let View::Catalog(initial) = initial.view else {
         panic!("expected project catalog");
     };
     assert_eq!(initial.entries[0].id.0, initial.entries[0].url);
@@ -360,8 +360,8 @@ fn project_identity_survives_directory_changes() {
 
     let id = initial.entries[0].id.0.clone();
     snapshot.projects.get_mut(&id).unwrap().directory = linked.canonicalize().unwrap();
-    let moved = ProjectUiState::from(ProjectPageCatalog::from((&snapshot, &HashMap::new())));
-    let ProjectView::Catalog(moved) = moved.view else {
+    let moved = ProjectsUiState::from(ProjectPageCatalog::from((&snapshot, &HashMap::new())));
+    let View::Catalog(moved) = moved.view else {
         panic!("expected project catalog");
     };
     assert_eq!(moved.entries[0].id.0, moved.entries[0].url);
@@ -378,7 +378,7 @@ fn catalog_counts_current_and_stale_sessions_separately() {
     let project = root.path().join("github.com/vmux-ai/vmux");
     fs::create_dir_all(&project).unwrap();
     let catalog = ProjectPageCatalog {
-        entries: vec![ProjectEntry {
+        entries: vec![Entry {
             path: project.display().to_string(),
             ..Default::default()
         }],
@@ -405,8 +405,8 @@ fn catalog_counts_current_and_stale_sessions_separately() {
         },
     ];
 
-    let ProjectView::Catalog(view) =
-        ProjectUiState::from(ProjectPageCatalog::from((catalog, &sessions))).view
+    let View::Catalog(view) =
+        ProjectsUiState::from(ProjectPageCatalog::from((catalog, &sessions))).view
     else {
         panic!("expected project catalog");
     };
@@ -445,12 +445,12 @@ fn catalog_opens_an_imported_repository_without_moving_it() {
     let state = (page
         .app
         .world()
-        .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
+        .get::<vmux_ecs::UiState<ProjectsUiState>>(page.view)
         .unwrap())
     .retained
     .as_ref()
     .unwrap();
-    let ProjectView::Detail(detail) = &state.view else {
+    let View::Detail(detail) = &state.view else {
         panic!("expected project detail");
     };
     assert_eq!(detail.id.0, id);
@@ -492,12 +492,12 @@ fn project_metadata_opens_even_when_its_local_directory_is_missing() {
     let state = (page
         .app
         .world()
-        .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
+        .get::<vmux_ecs::UiState<ProjectsUiState>>(page.view)
         .unwrap())
     .retained
     .as_ref()
     .unwrap();
-    let ProjectView::Detail(detail) = &state.view else {
+    let View::Detail(detail) = &state.view else {
         panic!("expected project metadata");
     };
     assert_eq!(detail.id.0, id);
@@ -516,11 +516,11 @@ fn catalog_excludes_unmanaged_external_symlinks() {
     fs::create_dir(external.path().join(".git")).unwrap();
     unix_fs::symlink(external.path(), root.path().join("external")).unwrap();
 
-    let state = ProjectUiState::from(ProjectPageCatalog::from((
+    let state = ProjectsUiState::from(ProjectPageCatalog::from((
         &Snapshot::try_from(FileStore(root.path())).unwrap(),
         &HashMap::new(),
     )));
-    let ProjectView::Catalog(catalog) = state.view else {
+    let View::Catalog(catalog) = state.view else {
         panic!("expected project catalog");
     };
 

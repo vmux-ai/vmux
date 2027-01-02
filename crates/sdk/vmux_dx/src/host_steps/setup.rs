@@ -199,7 +199,7 @@ fn run_auto_tailwind(
             "Build Tailwind stylesheet",
             move |checkout, env, tool_paths, _, entity| {
                 let mut plans = Vec::new();
-                if let Ok(config) = crate::project_config::DxProjectConfig::try_from(&checkout.root)
+                if let Ok(config) = crate::project_config::ProjectConfig::try_from(&checkout.root)
                     && !config.assets.tailwind.is_empty()
                 {
                     for entry in &config.assets.tailwind {
@@ -291,7 +291,7 @@ fn run_release_ios(
             "Sign and package iOS",
             |checkout, env, _, artifacts, entity| {
                 PackagedIosRelease::try_from(&Native::from((checkout, env)))?;
-                let config = crate::project_config::DxProjectConfig::try_from(&checkout.root)
+                let config = crate::project_config::ProjectConfig::try_from(&checkout.root)
                     .unwrap_or_default();
                 let mobile_pkg = config
                     .targets

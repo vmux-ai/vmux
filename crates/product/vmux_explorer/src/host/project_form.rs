@@ -10,12 +10,11 @@ use vmux_git::{
     RepositoryProvisionCompleted, RepositoryProvisionOperation, RepositoryProvisionRequest,
 };
 use vmux_project::contract::{
-    ProjectActionMenuRequest, ProjectDeleteConfirmRequest, ProjectFolderPickRequest,
-    ProjectFormCloseRequest, ProjectFormNameRequest, ProjectFormOpenRequest,
-    ProjectFormRepositoryRequest, ProjectFormSourceRequest, ProjectFormUiState, ProjectSaveRequest,
-    ProjectSessionsViewRequest, ProjectSource,
+    ActionMenuRequest, DeleteConfirmRequest, FolderPickRequest, FormCloseRequest, FormNameRequest,
+    FormOpenRequest, FormRepositoryRequest, FormSourceRequest, FormUiState, SaveRequest,
+    SessionsViewRequest, Source,
 };
-use vmux_project::{AttachedProjectRoute, ProjectId, ProjectRoute, RoutePath};
+use vmux_project::{AttachedProjectRoute, Id, Route, RoutePath};
 use vmux_window::dialog::NativeDialogPlugin;
 
 use super::project::{GitHubRepository, ProjectName};
@@ -31,19 +30,19 @@ impl Plugin for ProjectFormPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             NativeDialogPlugin,
-            vmux_ecs::UiStatePlugin::<ProjectFormUiState>::default(),
+            vmux_ecs::UiStatePlugin::<FormUiState>::default(),
         ))
         .add_plugins((
-            UiEventPlugin::<ProjectFormOpenRequest>::default(),
-            UiEventPlugin::<ProjectFormCloseRequest>::default(),
-            UiEventPlugin::<ProjectFormNameRequest>::default(),
-            UiEventPlugin::<ProjectFormSourceRequest>::default(),
-            UiEventPlugin::<ProjectFormRepositoryRequest>::default(),
-            UiEventPlugin::<ProjectActionMenuRequest>::default(),
-            UiEventPlugin::<ProjectDeleteConfirmRequest>::default(),
-            UiEventPlugin::<ProjectSessionsViewRequest>::default(),
-            UiEventPlugin::<ProjectSaveRequest>::default(),
-            UiEventPlugin::<ProjectFolderPickRequest>::default(),
+            UiEventPlugin::<FormOpenRequest>::default(),
+            UiEventPlugin::<FormCloseRequest>::default(),
+            UiEventPlugin::<FormNameRequest>::default(),
+            UiEventPlugin::<FormSourceRequest>::default(),
+            UiEventPlugin::<FormRepositoryRequest>::default(),
+            UiEventPlugin::<ActionMenuRequest>::default(),
+            UiEventPlugin::<DeleteConfirmRequest>::default(),
+            UiEventPlugin::<SessionsViewRequest>::default(),
+            UiEventPlugin::<SaveRequest>::default(),
+            UiEventPlugin::<FolderPickRequest>::default(),
         ))
         .add_message::<RepositoryProvisionRequest>()
         .add_message::<RepositoryProvisionCompleted>()
@@ -71,7 +70,7 @@ struct FolderTask {
 struct SaveDraft {
     root: PathBuf,
     webview: Entity,
-    request: ProjectSaveRequest,
+    request: SaveRequest,
     selected: Option<PathBuf>,
 }
 
@@ -104,27 +103,20 @@ struct PendingCommit {
 #[derive(Clone)]
 struct SavePlan {
     root: PathBuf,
-    request: ProjectSaveRequest,
+    request: SaveRequest,
     directory: PathBuf,
-    id: ProjectId,
+    id: Id,
     repository: Option<String>,
     provision: Option<RepositoryProvisionOperation>,
 }
 
-impl
-    TryFrom<(
-        PathBuf,
-        ProjectSaveRequest,
-        Option<PathBuf>,
-        Option<PathBuf>,
-    )> for SavePlan
-{
+impl TryFrom<(PathBuf, SaveRequest, Option<PathBuf>, Option<PathBuf>)> for SavePlan {
     type Error = String;
 
     fn try_from(
         (root, request, selected, current): (
             PathBuf,
-            ProjectSaveRequest,
+            SaveRequest,
             Option<PathBuf>,
             Option<PathBuf>,
         ),
@@ -135,7 +127,7 @@ impl
         }
         let root = root.canonicalize().map_err(|error| error.to_string())?;
         let (directory, repository, provision) = match &request.source {
-            ProjectSource::New => {
+            Source::New => {
                 if current.is_some() {
                     return Err(vmux_i18n::translate("project-name-invalid"));
                 }
@@ -150,7 +142,7 @@ impl
                 };
                 (destination, None, Some(operation))
             }
-            ProjectSource::Local(path) => {
+            Source::Local(path) => {
                 let directory = PathBuf::from(path);
                 if selected.as_ref() != Some(&directory) && current.as_ref() != Some(&directory) {
                     return Err(vmux_i18n::translate("agent-project-choose"));
@@ -169,7 +161,7 @@ impl
                     ))
                     .map(|route| route.0)
                     .map_err(ProjectErrorFormatter::from(ProjectStorePlugin))?;
-                    RoutePath::from((ProjectRoute(&url), root.as_path()))
+                    RoutePath::from((Route(&url), root.as_path()))
                         .0
                         .ok_or_else(|| vmux_i18n::translate("project-name-invalid"))??
                 } else {
@@ -177,7 +169,7 @@ impl
                 };
                 (alias, None, None)
             }
-            ProjectSource::Github(value) => {
+            Source::Github(value) => {
                 let repository = GitHubRepository::try_from(value.as_str())?;
                 let directory = root
                     .join("github.com")
@@ -206,7 +198,7 @@ impl
         };
         let id = match &request.project {
             Some(id) => id.clone(),
-            None => ProjectId(format!("{}{}", crate::PROJECTS_ROOT, uuid::Uuid::new_v4())),
+            None => Id(format!("{}{}", crate::PROJECTS_ROOT, uuid::Uuid::new_v4())),
         };
         Ok(Self {
             root,
@@ -222,14 +214,14 @@ impl
 #[derive(Component, Default)]
 struct ProjectFormSession {
     url: String,
-    state: ProjectFormUiState,
+    state: FormUiState,
 }
 
 struct FinishFormFeedback {
     webview: Entity,
     request_id: String,
     result: Result<Option<PathBuf>, String>,
-    saved: Option<ProjectId>,
+    saved: Option<Id>,
 }
 
 impl Command for FinishFormFeedback {
@@ -260,7 +252,7 @@ impl Command for FinishFormFeedback {
             session.state.saved = self.saved;
             session.state.clone()
         } else {
-            ProjectFormUiState {
+            FormUiState {
                 request_id: self.request_id,
                 folder: self
                     .result
@@ -273,7 +265,7 @@ impl Command for FinishFormFeedback {
                 ..Default::default()
             }
         };
-        world.trigger(vmux_ecs::UiStateWrite::<ProjectFormUiState>::from_event(
+        world.trigger(vmux_ecs::UiStateWrite::<FormUiState>::from_event(
             self.webview,
             &published,
         ));
@@ -289,7 +281,7 @@ mod tests {
 
     use bevy_ecs::system::SystemState;
     use vmux_cef::prelude::{Browsers, set_externally_hosted};
-    use vmux_project::contract::{ProjectUiState, ProjectView};
+    use vmux_project::contract::{ProjectsUiState, View};
 
     use super::*;
     use crate::host::project_store::{ProjectRegistrations, ProjectResolveFn, ProjectSnapshotFn};
@@ -332,7 +324,7 @@ mod tests {
             app.world_mut().spawn(vmux_api::UiEventPermissions {
                 url: crate::PROJECTS_ROOT,
                 owns_subtree: true,
-                permissions: &["ProjectUiState", "ProjectFormUiState"],
+                permissions: &["ProjectsUiState", "FormUiState"],
             });
             Self { app, view }
         }
@@ -359,10 +351,10 @@ mod tests {
                 .unwrap()
         }
 
-        fn submit(&mut self, project: Option<ProjectId>, source: ProjectSource) {
+        fn submit(&mut self, project: Option<Id>, source: Source) {
             self.app.world_mut().trigger(UiEvent {
                 page: self.view,
-                payload: ProjectSaveRequest {
+                payload: SaveRequest {
                     request_id: "form".into(),
                     project,
                     revision: 0,
@@ -400,14 +392,14 @@ mod tests {
                 });
         }
 
-        fn outcome(&mut self) -> ProjectFormUiState {
+        fn outcome(&mut self) -> FormUiState {
             let deadline = Instant::now() + Duration::from_secs(3);
             loop {
                 self.app.update();
                 if let Some(state) = self
                     .app
                     .world()
-                    .get::<vmux_ecs::UiState<ProjectFormUiState>>(self.view)
+                    .get::<vmux_ecs::UiState<FormUiState>>(self.view)
                     .and_then(|state| state.retained.as_ref())
                     && state.request_id == "form"
                     && !state.pending
@@ -424,7 +416,7 @@ mod tests {
     fn accepted_save_completes_after_its_webview_is_removed() {
         let root = vmux_test::TempDir::new("vmux-exp-src-host-project-form").unwrap();
         let mut form = Form::at(root.path(), crate::PROJECTS_ROOT);
-        form.submit(None, ProjectSource::Github("example/repository".into()));
+        form.submit(None, Source::Github("example/repository".into()));
         let request = form.next_provision();
         let operation = request.requester;
         let RepositoryProvisionOperation::Clone { destination, .. } = &request.operation else {
@@ -457,7 +449,7 @@ mod tests {
     fn github_clone_registers_only_after_provisioning_succeeds() {
         let root = vmux_test::TempDir::new("vmux-exp-src-host-project-form").unwrap();
         let mut form = Form::at(root.path(), crate::PROJECTS_ROOT);
-        form.submit(None, ProjectSource::Github("example/repository".into()));
+        form.submit(None, Source::Github("example/repository".into()));
         let request = form.next_provision();
         let RepositoryProvisionOperation::Clone {
             remote,
@@ -494,11 +486,11 @@ mod tests {
         let old = root.path().join("old");
         fs::create_dir_all(old.join(".git")).unwrap();
         fs::write(old.join("work.txt"), "keep").unwrap();
-        let id = ProjectId("vmux://projects/old".into());
+        let id = Id("vmux://projects/old".into());
         let mut form = Form::at(root.path(), crate::PROJECTS_ROOT);
         form.submit(
             Some(id.clone()),
-            ProjectSource::Github("example/repository".into()),
+            Source::Github("example/repository".into()),
         );
         let request = form.next_provision();
         form.complete(request, Err("clone refused".into()));
@@ -521,7 +513,7 @@ mod tests {
         fs::create_dir_all(old.join(".git")).unwrap();
         fs::create_dir_all(next.path().join(".git")).unwrap();
         fs::write(old.join("work.txt"), "keep").unwrap();
-        let id = ProjectId("vmux://projects/old".into());
+        let id = Id("vmux://projects/old".into());
         let mut form = Form::at(root.path(), &id.0);
         form.app
             .world_mut()
@@ -532,7 +524,7 @@ mod tests {
             });
         form.submit(
             Some(id.clone()),
-            ProjectSource::Local(next.path().to_string_lossy().into_owned()),
+            Source::Local(next.path().to_string_lossy().into_owned()),
         );
         let outcome = form.outcome();
         assert_eq!(outcome.saved, Some(id.clone()));
@@ -545,12 +537,12 @@ mod tests {
         let state = (form
             .app
             .world()
-            .get::<vmux_ecs::UiState<ProjectUiState>>(form.view)
+            .get::<vmux_ecs::UiState<ProjectsUiState>>(form.view)
             .unwrap())
         .retained
         .as_ref()
         .unwrap();
-        let ProjectView::Detail(detail) = &state.view else {
+        let View::Detail(detail) = &state.view else {
             panic!("project detail must stay open");
         };
         assert_eq!(detail.id, id);

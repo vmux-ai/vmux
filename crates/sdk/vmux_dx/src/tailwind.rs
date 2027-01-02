@@ -115,7 +115,7 @@ impl<P: AsRef<Path>> TryFrom<(P, &str, bool)> for TailwindPlan {
 
     fn try_from((root, platform, minify): (P, &str, bool)) -> Result<Self, ()> {
         let root = root.as_ref();
-        if let Ok(config) = crate::project_config::DxProjectConfig::try_from(root)
+        if let Ok(config) = crate::project_config::ProjectConfig::try_from(root)
             && !config.assets.tailwind.is_empty()
         {
             for entry in &config.assets.tailwind {

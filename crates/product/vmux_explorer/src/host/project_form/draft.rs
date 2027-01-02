@@ -1,11 +1,10 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{PageMetadata, UiEvent, UiStateWrite};
-use vmux_project::ProjectRoute;
+use vmux_project::Route;
 use vmux_project::contract::{
-    ProjectActionMenuRequest, ProjectDeleteConfirmRequest, ProjectFormCloseRequest,
-    ProjectFormNameRequest, ProjectFormOpenRequest, ProjectFormRepositoryRequest,
-    ProjectFormSourceRequest, ProjectFormUiState, ProjectSessionsViewRequest, ProjectSourceKind,
+    ActionMenuRequest, DeleteConfirmRequest, FormCloseRequest, FormNameRequest, FormOpenRequest,
+    FormRepositoryRequest, FormSourceRequest, FormUiState, SessionsViewRequest, SourceKind,
 };
 
 use super::ProjectFormSession;
@@ -27,7 +26,7 @@ impl Plugin for DraftPlugin {
 }
 
 fn open_form(
-    trigger: On<UiEvent<ProjectFormOpenRequest>>,
+    trigger: On<UiEvent<FormOpenRequest>>,
     pages: Query<&PageMetadata>,
     mut sessions: Query<&mut ProjectFormSession>,
     mut commands: Commands,
@@ -37,13 +36,13 @@ fn open_form(
     let Ok(page) = pages.get(webview) else {
         return;
     };
-    if <&str>::try_from(ProjectRoute(&page.url)).is_err() {
+    if <&str>::try_from(Route(&page.url)).is_err() {
         return;
     }
     let url = page.url.clone();
     let mut state = sessions
         .get(webview)
-        .map_or_else(|_| ProjectFormUiState::default(), |s| s.state.clone());
+        .map_or_else(|_| FormUiState::default(), |s| s.state.clone());
     state.request_id = uuid::Uuid::new_v4().to_string();
     state.folder = None;
     state.pending = false;
@@ -59,9 +58,9 @@ fn open_form(
             state.name = entry.name;
             state.directory = entry.path;
             state.source = if entry.repository.is_some() {
-                ProjectSourceKind::Github
+                SourceKind::Github
             } else {
-                ProjectSourceKind::Local
+                SourceKind::Local
             };
             state.repository = entry.repository.unwrap_or_default();
             state.name_edited = true;
@@ -72,7 +71,7 @@ fn open_form(
             state.name.clear();
             state.directory.clear();
             state.repository.clear();
-            state.source = ProjectSourceKind::New;
+            state.source = SourceKind::New;
             state.name_edited = false;
         }
     }
@@ -85,13 +84,11 @@ fn open_form(
             state: state.clone(),
         });
     }
-    commands.trigger(UiStateWrite::<ProjectFormUiState>::from_event(
-        webview, &state,
-    ));
+    commands.trigger(UiStateWrite::<FormUiState>::from_event(webview, &state));
 }
 
 fn close_form(
-    trigger: On<UiEvent<ProjectFormCloseRequest>>,
+    trigger: On<UiEvent<FormCloseRequest>>,
     pages: Query<&PageMetadata>,
     mut sessions: Query<&mut ProjectFormSession>,
     mut commands: Commands,
@@ -107,7 +104,7 @@ fn close_form(
         session.state.error = None;
         session.state.clone()
     } else {
-        let state = ProjectFormUiState {
+        let state = FormUiState {
             open: false,
             error: None,
             ..Default::default()
@@ -118,13 +115,11 @@ fn close_form(
         });
         state
     };
-    commands.trigger(UiStateWrite::<ProjectFormUiState>::from_event(
-        webview, &state,
-    ));
+    commands.trigger(UiStateWrite::<FormUiState>::from_event(webview, &state));
 }
 
 fn set_name(
-    trigger: On<UiEvent<ProjectFormNameRequest>>,
+    trigger: On<UiEvent<FormNameRequest>>,
     pages: Query<&PageMetadata>,
     mut sessions: Query<&mut ProjectFormSession>,
     mut commands: Commands,
@@ -142,7 +137,7 @@ fn set_name(
         session.state.name_edited = true;
         session.state.clone()
     } else {
-        let state = ProjectFormUiState {
+        let state = FormUiState {
             name,
             name_edited: true,
             ..Default::default()
@@ -153,13 +148,11 @@ fn set_name(
         });
         state
     };
-    commands.trigger(UiStateWrite::<ProjectFormUiState>::from_event(
-        webview, &state,
-    ));
+    commands.trigger(UiStateWrite::<FormUiState>::from_event(webview, &state));
 }
 
 fn set_source(
-    trigger: On<UiEvent<ProjectFormSourceRequest>>,
+    trigger: On<UiEvent<FormSourceRequest>>,
     pages: Query<&PageMetadata>,
     mut sessions: Query<&mut ProjectFormSession>,
     mut commands: Commands,
@@ -176,7 +169,7 @@ fn set_source(
         session.state.source = source;
         session.state.clone()
     } else {
-        let state = ProjectFormUiState {
+        let state = FormUiState {
             source,
             ..Default::default()
         };
@@ -186,13 +179,11 @@ fn set_source(
         });
         state
     };
-    commands.trigger(UiStateWrite::<ProjectFormUiState>::from_event(
-        webview, &state,
-    ));
+    commands.trigger(UiStateWrite::<FormUiState>::from_event(webview, &state));
 }
 
 fn set_repository(
-    trigger: On<UiEvent<ProjectFormRepositoryRequest>>,
+    trigger: On<UiEvent<FormRepositoryRequest>>,
     pages: Query<&PageMetadata>,
     mut sessions: Query<&mut ProjectFormSession>,
     mut commands: Commands,
@@ -206,7 +197,7 @@ fn set_repository(
     let repository = event.payload.repository.clone();
     let mut state = sessions
         .get(webview)
-        .map_or_else(|_| ProjectFormUiState::default(), |s| s.state.clone());
+        .map_or_else(|_| FormUiState::default(), |s| s.state.clone());
     if !state.name_edited
         && let Some(label) = repository.trim().trim_end_matches('/').rsplit('/').next()
     {
@@ -222,13 +213,11 @@ fn set_repository(
             state: state.clone(),
         });
     }
-    commands.trigger(UiStateWrite::<ProjectFormUiState>::from_event(
-        webview, &state,
-    ));
+    commands.trigger(UiStateWrite::<FormUiState>::from_event(webview, &state));
 }
 
 fn set_action_menu(
-    trigger: On<UiEvent<ProjectActionMenuRequest>>,
+    trigger: On<UiEvent<ActionMenuRequest>>,
     pages: Query<&PageMetadata>,
     mut sessions: Query<&mut ProjectFormSession>,
     mut commands: Commands,
@@ -245,7 +234,7 @@ fn set_action_menu(
         session.state.menu_open = menu_open;
         session.state.clone()
     } else {
-        let state = ProjectFormUiState {
+        let state = FormUiState {
             menu_open,
             ..Default::default()
         };
@@ -255,13 +244,11 @@ fn set_action_menu(
         });
         state
     };
-    commands.trigger(UiStateWrite::<ProjectFormUiState>::from_event(
-        webview, &state,
-    ));
+    commands.trigger(UiStateWrite::<FormUiState>::from_event(webview, &state));
 }
 
 fn set_delete_confirm(
-    trigger: On<UiEvent<ProjectDeleteConfirmRequest>>,
+    trigger: On<UiEvent<DeleteConfirmRequest>>,
     pages: Query<&PageMetadata>,
     mut sessions: Query<&mut ProjectFormSession>,
     mut commands: Commands,
@@ -279,7 +266,7 @@ fn set_delete_confirm(
         session.state.confirm_delete = confirm_delete;
         session.state.clone()
     } else {
-        let state = ProjectFormUiState {
+        let state = FormUiState {
             menu_open: None,
             confirm_delete,
             ..Default::default()
@@ -290,13 +277,11 @@ fn set_delete_confirm(
         });
         state
     };
-    commands.trigger(UiStateWrite::<ProjectFormUiState>::from_event(
-        webview, &state,
-    ));
+    commands.trigger(UiStateWrite::<FormUiState>::from_event(webview, &state));
 }
 
 fn set_sessions_view(
-    trigger: On<UiEvent<ProjectSessionsViewRequest>>,
+    trigger: On<UiEvent<SessionsViewRequest>>,
     pages: Query<&PageMetadata>,
     mut sessions: Query<&mut ProjectFormSession>,
     mut commands: Commands,
@@ -313,7 +298,7 @@ fn set_sessions_view(
         session.state.sessions_view = view;
         session.state.clone()
     } else {
-        let state = ProjectFormUiState {
+        let state = FormUiState {
             sessions_view: view,
             ..Default::default()
         };
@@ -323,9 +308,7 @@ fn set_sessions_view(
         });
         state
     };
-    commands.trigger(UiStateWrite::<ProjectFormUiState>::from_event(
-        webview, &state,
-    ));
+    commands.trigger(UiStateWrite::<FormUiState>::from_event(webview, &state));
 }
 
 fn reset_on_navigate(
@@ -343,8 +326,6 @@ fn reset_on_navigate(
         session.state.error = None;
         session.state.saved = None;
         let state = session.state.clone();
-        commands.trigger(UiStateWrite::<ProjectFormUiState>::from_event(
-            entity, &state,
-        ));
+        commands.trigger(UiStateWrite::<FormUiState>::from_event(entity, &state));
     }
 }

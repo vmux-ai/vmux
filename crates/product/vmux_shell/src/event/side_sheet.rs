@@ -132,7 +132,7 @@ pub struct SideSheetProjectOpenRequest {
 #[vmux_api::ui_event(Eq)]
 pub struct SideSheetProjectPageOpenRequest {
     pub pane_id: u64,
-    pub project: Option<vmux_project::ProjectId>,
+    pub project: Option<vmux_project::Id>,
 }
 
 #[vmux_api::ui_event(Eq)]

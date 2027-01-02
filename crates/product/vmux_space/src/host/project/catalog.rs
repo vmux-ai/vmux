@@ -11,8 +11,8 @@ use vmux_ecs::{OperationBundle, OperationState, OperationTarget};
 use vmux_manifest::settings::SettingsSaveRequest;
 use vmux_profile::{ProjectsRootFilter, ProjectsRootQuery};
 use vmux_project::{
-    PendingProjectRemoval, PendingProjectSave, ProjectChanged, ProjectId, ProjectSaved,
-    RecordLookup, RegistrationData, RegistrationFilter, RootReady, StoreSet, UrlLookup,
+    Changed, Id, PendingProjectRemoval, PendingProjectSave, RecordLookup, RegistrationData,
+    RegistrationFilter, RootReady, Saved, StoreSet, UrlLookup,
 };
 
 use crate::settings::SpaceConfig;
@@ -23,7 +23,7 @@ pub(super) struct ProjectCatalogPlugin;
 
 impl Plugin for ProjectCatalogPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<ProjectChanged>()
+        app.add_message::<Changed>()
             .add_plugins((
                 NativeDialogPlugin,
                 UiIpcEventPlugin::<(ProjectRenameRequest, ProjectRemoveRequest)>::default(),
@@ -67,9 +67,9 @@ fn rename(
         PendingProjectSave {
             root: root.to_path_buf(),
             expected: record.revision,
-            project: ProjectSaved {
+            project: Saved {
                 root: root.to_path_buf(),
-                id: ProjectId(request.id.clone()),
+                id: Id(request.id.clone()),
                 directory: record.directory,
                 name: request.name.clone(),
                 repository: record.repository,
@@ -115,7 +115,7 @@ fn remove(
 fn associate(
     projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
     registrations: Query<RegistrationData, RegistrationFilter>,
-    mut changed: MessageReader<ProjectChanged>,
+    mut changed: MessageReader<Changed>,
     mut config: Query<&mut SpaceConfig>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
@@ -293,9 +293,9 @@ fn finish_picks(
                         PendingProjectSave {
                             root: root.to_path_buf(),
                             expected: 0,
-                            project: ProjectSaved {
+                            project: Saved {
                                 root: root.to_path_buf(),
-                                id: ProjectId(id.clone()),
+                                id: Id(id.clone()),
                                 directory: path.clone(),
                                 name,
                                 repository: None,

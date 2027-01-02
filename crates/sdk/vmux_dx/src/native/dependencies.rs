@@ -16,7 +16,7 @@ use crate::environment::{CommandSpec, EnvPresent, EnvVar, Environment};
 use crate::execution::Execution;
 use crate::fs_jobs::{CreateDirAll, OpenAppend, Rename};
 use crate::platform::Host;
-use crate::project_config::DxProjectConfig;
+use crate::project_config::ProjectConfig;
 use crate::temporary::Temporary;
 
 mod doctor;
@@ -197,7 +197,7 @@ impl TryFrom<&Native> for EnsuredNativeTools {
             .unwrap_or_else(|| OsString::from("rustup"));
         NativeText::try_from((native, cargo_bin.as_os_str(), flag.as_slice()))?;
         NativeText::try_from((native, rustup_bin.as_os_str(), flag.as_slice()))?;
-        let config = DxProjectConfig::try_from(&native.checkout.root).ok();
+        let config = ProjectConfig::try_from(&native.checkout.root).ok();
         let has_cef = config
             .as_ref()
             .and_then(|c| c.packaging.as_ref())
@@ -244,7 +244,7 @@ impl TryFrom<&Native> for InstalledPackageTools {
                 .args(["--locked", "--force"]);
             <()>::try_from(Execution::from(command))?;
         }
-        let config = DxProjectConfig::try_from(&native.checkout.root).ok();
+        let config = ProjectConfig::try_from(&native.checkout.root).ok();
         if let Some(cef) = config
             .as_ref()
             .and_then(|c| c.packaging.as_ref())

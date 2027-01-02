@@ -9,10 +9,10 @@ use vmux_ecs::{Cwd, OperationCompleted, OperationState, Revision};
 
 use super::WritePhase;
 use super::model::{
-    Accepted, Archived, Error, Hidden, Persisting, Prepared, Project, ProjectChanged, ProjectSaved,
-    Proposal, ProposalData, Registered, Repository, Root, WriteCompleted, WriteResult, Writing,
+    Accepted, Archived, Changed, Error, Hidden, Persisting, Prepared, Project, Proposal,
+    ProposalData, Registered, Repository, Root, Saved, WriteCompleted, WriteResult, Writing,
 };
-use crate::ProjectId;
+use crate::Id;
 
 pub(super) struct RegistrationCommitPlugin;
 
@@ -102,7 +102,7 @@ struct CommitWriteResult {
     proposal: Entity,
     operation: Entity,
     requester: Entity,
-    id: ProjectId,
+    id: Id,
     target: Option<Entity>,
     save: Option<(Name, Cwd, Repository, Revision)>,
     remove: bool,
@@ -119,10 +119,9 @@ impl Command for CommitWriteResult {
         }
         let mut outcome = self.result.clone().map(|_| None);
         if let Ok(hidden) = &self.result {
-            let mut projects = world
-                .query_filtered::<(Entity, &ChildOf, &ProjectId), (With<Project>, Allow<Disabled>)>(
-                );
-            let matches = |(_, parent, current): &(Entity, &ChildOf, &ProjectId)| {
+            let mut projects =
+                world.query_filtered::<(Entity, &ChildOf, &Id), (With<Project>, Allow<Disabled>)>();
+            let matches = |(_, parent, current): &(Entity, &ChildOf, &Id)| {
                 parent.parent() == self.owner && *current == &self.id
             };
             let existing = self
@@ -147,7 +146,7 @@ impl Command for CommitWriteResult {
                         revision,
                     ))
                     .remove::<Hidden>();
-                world.write_message(ProjectSaved {
+                world.write_message(Saved {
                     root: self.root.clone(),
                     id: self.id.clone(),
                     directory: directory.0,
@@ -182,10 +181,10 @@ impl Command for CommitWriteResult {
                 if let Some(target) = target {
                     world.entity_mut(target).insert(Hidden);
                 } else {
-                    world.spawn((Project, Hidden, ProjectId(url.clone()), ChildOf(self.owner)));
+                    world.spawn((Project, Hidden, Id(url.clone()), ChildOf(self.owner)));
                 }
             }
-            world.write_message(ProjectChanged { root: self.root });
+            world.write_message(Changed { root: self.root });
         }
         let operation_result = outcome
             .clone()

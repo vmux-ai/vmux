@@ -7,13 +7,13 @@ use super::{PushRequest, PushStep};
 use crate::cargo;
 use crate::debug;
 use crate::platform::Host;
-use crate::project_config::DxProjectConfig;
+use crate::project_config::ProjectConfig;
 use crate::steps::{AutoTailwindStep, HelperStep, NativeToolsStep};
 
 pub(super) struct PushDesktopDevPlan {
     pub(super) entity: Entity,
     pub(super) invocation: CliInvocation,
-    pub(super) config: DxProjectConfig,
+    pub(super) config: ProjectConfig,
     pub(super) forwarded: Vec<OsString>,
 }
 

@@ -18,7 +18,7 @@ use crate::Result;
 use crate::environment::EnvVar;
 use crate::fs_jobs::{CreateDir, CreateDirAll, ReadMetadata, ReadSymlinkMetadata, Rename};
 use crate::platform::Host;
-use crate::project_config::DxProjectConfig;
+use crate::project_config::ProjectConfig;
 use crate::target_lock::TargetLock;
 use crate::temporary::Temporary;
 
@@ -32,7 +32,7 @@ impl TryFrom<(&Native, &str)> for CefManifestValue {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((native, key): (&Native, &str)) -> Result<Self> {
-        let manifest_path = DxProjectConfig::try_from(&native.checkout.root)
+        let manifest_path = ProjectConfig::try_from(&native.checkout.root)
             .ok()
             .and_then(|config| {
                 config
@@ -279,7 +279,7 @@ impl TryFrom<&Native> for CefHelper {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(native: &Native) -> Result<Self> {
-        let config = DxProjectConfig::try_from(&native.checkout.root)?;
+        let config = ProjectConfig::try_from(&native.checkout.root)?;
         let Some(cef) = config.packaging.and_then(|pkg| pkg.cef) else {
             return Ok(Self);
         };

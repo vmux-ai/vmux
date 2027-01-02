@@ -71,8 +71,8 @@ mod tests {
             .find(|page| page.url == "vmux://projects/")
             .expect("projects page in feature manifest");
         for permission in [
-            "ProjectUiState",
-            "ProjectFormUiState",
+            "ProjectsUiState",
+            "FormUiState",
             "ProjectCreateRequest",
             "ProjectImportRequest",
             "ProjectCloneRequest",

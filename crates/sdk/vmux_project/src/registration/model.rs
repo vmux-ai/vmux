@@ -10,7 +10,7 @@ use bevy_ecs::world::DeferredWorld;
 pub use vmux_ecs::Archived;
 use vmux_ecs::{Cwd, EntityTarget, Revision};
 
-use crate::{ProjectId, Snapshot};
+use crate::{Id, Snapshot};
 
 #[vmux_ecs::system_set]
 pub enum StoreSet {
@@ -117,7 +117,7 @@ pub(super) struct Prepared {
 pub(super) struct Proposal;
 
 #[derive(Component)]
-pub(super) struct RequestedProject(pub(super) ProjectId);
+pub(super) struct RequestedProject(pub(super) Id);
 
 #[derive(Component)]
 pub(super) struct SaveIntent;
@@ -154,7 +154,7 @@ pub struct LoadCompleted {
 #[derive(Component, Clone)]
 pub struct PendingProjectSave {
     pub root: PathBuf,
-    pub project: ProjectSaved,
+    pub project: Saved,
     pub expected: u64,
 }
 
@@ -172,9 +172,9 @@ pub struct PendingProjectArchive {
 }
 
 #[derive(Message, Clone)]
-pub struct ProjectSaved {
+pub struct Saved {
     pub root: PathBuf,
-    pub id: ProjectId,
+    pub id: Id,
     pub directory: PathBuf,
     pub name: String,
     pub repository: Option<String>,
@@ -182,14 +182,14 @@ pub struct ProjectSaved {
 }
 
 #[derive(Message)]
-pub struct ProjectChanged {
+pub struct Changed {
     pub root: PathBuf,
 }
 
 #[derive(Message)]
 pub struct WriteCompleted {
     pub requester: Entity,
-    pub result: Result<Option<ProjectId>, Error>,
+    pub result: Result<Option<Id>, Error>,
 }
 
 #[derive(Message)]

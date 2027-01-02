@@ -9,7 +9,7 @@ use crate::debug::jobs::{HashFile, InspectPath, PathMetadata, ReadFile};
 use crate::execution::Failure;
 use crate::platform::Host;
 use crate::product::ProductMetadata;
-use crate::project_config::DxProjectConfig;
+use crate::project_config::ProjectConfig;
 use crate::repository::Checkout;
 
 use super::requests::{Run, RunPhase};
@@ -45,7 +45,7 @@ impl TryFrom<(&Checkout, &crate::environment::Environment)> for ReadinessTarget 
     fn try_from(
         (checkout, environment): (&Checkout, &crate::environment::Environment),
     ) -> Result<Self, Failure> {
-        let config = DxProjectConfig::try_from(&checkout.root)
+        let config = ProjectConfig::try_from(&checkout.root)
             .map_err(|error| Failure::from(error.to_string()))?;
         let product = if bool::from(&config.targets) {
             Some(
@@ -59,11 +59,11 @@ impl TryFrom<(&Checkout, &crate::environment::Environment)> for ReadinessTarget 
     }
 }
 
-impl TryFrom<(&Checkout, &DxProjectConfig, Option<&ProductMetadata>)> for ReadinessTarget {
+impl TryFrom<(&Checkout, &ProjectConfig, Option<&ProductMetadata>)> for ReadinessTarget {
     type Error = Failure;
 
     fn try_from(
-        (checkout, config, product): (&Checkout, &DxProjectConfig, Option<&ProductMetadata>),
+        (checkout, config, product): (&Checkout, &ProjectConfig, Option<&ProductMetadata>),
     ) -> Result<Self, Failure> {
         let debug = crate::repository::CheckoutDirectory::from((checkout, "debug")).0;
         let desktop_bin = <(&str, &str)>::from(config).1;
@@ -222,7 +222,7 @@ fn inspect(
             continue;
         }
         let previous_phase = *phase;
-        let config = match DxProjectConfig::try_from(&checkout.root) {
+        let config = match ProjectConfig::try_from(&checkout.root) {
             Ok(config) => config,
             Err(error) => {
                 commands

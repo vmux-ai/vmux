@@ -301,7 +301,7 @@ fn compile(
         let Ok(CheckoutSettingsItem { checkout, settings }) = contexts.get(scope.context) else {
             continue;
         };
-        let config = match crate::project_config::DxProjectConfig::try_from(&checkout.root) {
+        let config = match crate::project_config::ProjectConfig::try_from(&checkout.root) {
             Ok(config) => config,
             Err(error) => {
                 commands

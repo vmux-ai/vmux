@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_ecs::prelude::*;
 
-use super::DxProjectConfig;
+use super::ProjectConfig;
 
 #[derive(Clone, Debug)]
 pub struct PackagingContext {
@@ -10,7 +10,7 @@ pub struct PackagingContext {
     pub target_dir: PathBuf,
     pub profile: String,
     pub platform: String,
-    pub config: DxProjectConfig,
+    pub config: ProjectConfig,
 }
 
 #[derive(EntityEvent, Clone, Debug)]

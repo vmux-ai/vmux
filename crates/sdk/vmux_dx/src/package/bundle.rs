@@ -13,7 +13,7 @@ use crate::fs_jobs::ReadSymlinkMetadata;
 use crate::native::Native;
 use crate::native::tailwind::NativeTailwind;
 use crate::platform::Host;
-use crate::project_config::DxProjectConfig;
+use crate::project_config::ProjectConfig;
 use crate::project_kind::{PackagerConfigPresent, ProjectKind};
 use crate::repository::Checkout;
 use crate::tailwind::TailwindPlan;
@@ -81,10 +81,10 @@ impl TryFrom<&str> for BundlePlatform {
 
 struct WorkspacePackage(String);
 
-impl TryFrom<(BundlePlatform, &DxProjectConfig)> for WorkspacePackage {
+impl TryFrom<(BundlePlatform, &ProjectConfig)> for WorkspacePackage {
     type Error = Box<dyn Error + Send + Sync>;
 
-    fn try_from((platform, config): (BundlePlatform, &DxProjectConfig)) -> Result<Self> {
+    fn try_from((platform, config): (BundlePlatform, &ProjectConfig)) -> Result<Self> {
         let package = match platform {
             BundlePlatform::Web => config
                 .targets
@@ -193,7 +193,7 @@ impl TryFrom<(&Path, Option<BundlePlatform>, bool)> for BundlePlan {
         let platform = platform.unwrap_or_default();
         let (tailwind, frontend, cargo_args, summary_binary_name) = match &project {
             ProjectKind::VmuxMonorepo { root } => {
-                let config = DxProjectConfig::try_from(root)?;
+                let config = ProjectConfig::try_from(root)?;
                 let tailwind_scope = match platform {
                     BundlePlatform::Web => "web",
                     BundlePlatform::Ios => "ios",
@@ -221,7 +221,7 @@ impl TryFrom<(&Path, Option<BundlePlatform>, bool)> for BundlePlan {
             ProjectKind::ExternalVmuxApp {
                 root, package, bin, ..
             } => {
-                let frontend = DxProjectConfig::try_from(root)
+                let frontend = ProjectConfig::try_from(root)
                     .ok()
                     .and_then(|config| config.targets.frontend)
                     .map(|fe| FrontendBuildPlan::try_from(&FrontendPlanner { root, config: &fe }))

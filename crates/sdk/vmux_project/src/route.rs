@@ -35,13 +35,13 @@ impl TryFrom<CustomScheme<'_>> for String {
 
 struct ProjectTail<'a>(&'a str);
 
-impl<'a> TryFrom<ProjectRoute<'a>> for ProjectTail<'a> {
+impl<'a> TryFrom<Route<'a>> for ProjectTail<'a> {
     type Error = ();
 
-    fn try_from(route: ProjectRoute<'a>) -> Result<Self, Self::Error> {
+    fn try_from(route: Route<'a>) -> Result<Self, Self::Error> {
         let (scheme, rest) = route.0.split_once("://").ok_or(())?;
         String::try_from(CustomScheme(scheme))?;
-        let tail = rest.strip_prefix(ProjectRoute::HOST).ok_or(())?;
+        let tail = rest.strip_prefix(Route::HOST).ok_or(())?;
         if tail.is_empty() || tail.starts_with('/') {
             Ok(Self(tail.strip_prefix('/').unwrap_or_default()))
         } else {
@@ -82,24 +82,24 @@ impl TryFrom<(&str, &Path, &Path)> for AttachedProjectRoute {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ProjectRoute<'a>(pub &'a str);
+pub struct Route<'a>(pub &'a str);
 
-impl ProjectRoute<'_> {
+impl Route<'_> {
     pub const HOST: &'static str = "projects";
 }
 
-impl<'a> TryFrom<ProjectRoute<'a>> for &'a str {
+impl<'a> TryFrom<Route<'a>> for &'a str {
     type Error = ();
 
-    fn try_from(route: ProjectRoute<'a>) -> Result<Self, Self::Error> {
+    fn try_from(route: Route<'a>) -> Result<Self, Self::Error> {
         ProjectTail::try_from(route).map(|tail| tail.0)
     }
 }
 
 pub struct RoutePath(pub Option<Result<PathBuf, String>>);
 
-impl From<(ProjectRoute<'_>, &Path)> for RoutePath {
-    fn from((route, root): (ProjectRoute<'_>, &Path)) -> Self {
+impl From<(Route<'_>, &Path)> for RoutePath {
+    fn from((route, root): (Route<'_>, &Path)) -> Self {
         let root = root.to_path_buf();
         let Some(tail) = ProjectTail::try_from(route).ok() else {
             return Self(None);
@@ -137,10 +137,10 @@ impl From<(ProjectRoute<'_>, &Path)> for RoutePath {
 pub struct ResolvedRoute(pub Option<PathBuf>);
 
 #[cfg(feature = "filesystem")]
-impl TryFrom<(ProjectRoute<'_>, &Path)> for ResolvedRoute {
+impl TryFrom<(Route<'_>, &Path)> for ResolvedRoute {
     type Error = String;
 
-    fn try_from((route, root): (ProjectRoute<'_>, &Path)) -> Result<Self, Self::Error> {
+    fn try_from((route, root): (Route<'_>, &Path)) -> Result<Self, Self::Error> {
         let root = root
             .canonicalize()
             .map_err(|error| format!("projects directory is unavailable: {error}"))?;
@@ -168,8 +168,7 @@ impl TryFrom<(&str, &Path, &Path)> for FormattedRoute {
     fn try_from((scheme, root, path): (&str, &Path, &Path)) -> Result<Self, Self::Error> {
         let scheme = String::try_from(CustomScheme(scheme))?;
         let relative = path.strip_prefix(root).map_err(|_| ())?;
-        let mut url =
-            url::Url::parse(&format!("{scheme}://{}/", ProjectRoute::HOST)).map_err(|_| ())?;
+        let mut url = url::Url::parse(&format!("{scheme}://{}/", Route::HOST)).map_err(|_| ())?;
         let mut segments = url.path_segments_mut().map_err(|_| ())?;
         segments.pop_if_empty();
         for component in relative.components() {
@@ -208,7 +207,7 @@ mod tests {
                 .unwrap()
                 .0;
             assert_eq!(
-                ResolvedRoute::try_from((ProjectRoute(&url), root.path()))
+                ResolvedRoute::try_from((Route(&url), root.path()))
                     .unwrap()
                     .0
                     .unwrap(),
@@ -236,23 +235,23 @@ mod tests {
         let url = FormattedRoute::try_from(("app", root.path(), project.as_path()))
             .unwrap()
             .0;
-        let resolved = ResolvedRoute::try_from((ProjectRoute(&url), root.path()))
+        let resolved = ResolvedRoute::try_from((Route(&url), root.path()))
             .unwrap()
             .0
             .unwrap();
 
         assert_eq!(url, "app://projects/github.com/example/a%20project");
         assert_eq!(resolved, project.canonicalize().unwrap());
-        assert!(<&str>::try_from(ProjectRoute("https://projects/example")).is_err());
-        assert!(<&str>::try_from(ProjectRoute("https://projects/")).is_err());
+        assert!(<&str>::try_from(Route("https://projects/example")).is_err());
+        assert!(<&str>::try_from(Route("https://projects/")).is_err());
     }
 
     #[test]
     fn route_rejects_parent_directory_segments() {
         let root = tempfile::tempdir().unwrap();
 
-        let result = ResolvedRoute::try_from((ProjectRoute("vmux://projects/%2E%2E"), root.path()))
-            .unwrap_err();
+        let result =
+            ResolvedRoute::try_from((Route("vmux://projects/%2E%2E"), root.path())).unwrap_err();
 
         assert_eq!(result, "project URL contains an invalid path");
     }
@@ -264,8 +263,7 @@ mod tests {
         symlink(external.path(), root.path().join("external")).unwrap();
 
         let result =
-            ResolvedRoute::try_from((ProjectRoute("vmux://projects/external"), root.path()))
-                .unwrap_err();
+            ResolvedRoute::try_from((Route("vmux://projects/external"), root.path())).unwrap_err();
 
         assert_eq!(result, "project is unavailable");
     }

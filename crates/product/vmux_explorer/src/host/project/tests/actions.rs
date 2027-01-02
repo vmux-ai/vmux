@@ -39,12 +39,12 @@ fn catalog_shows_registered_project_name_and_ignores_unregistered_directories() 
     let state = (page
         .app
         .world()
-        .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
+        .get::<vmux_ecs::UiState<ProjectsUiState>>(page.view)
         .unwrap())
     .retained
     .as_ref()
     .unwrap();
-    let ProjectView::Catalog(catalog) = &state.view else {
+    let View::Catalog(catalog) = &state.view else {
         panic!("expected catalog");
     };
     assert_eq!(catalog.entries.len(), 1);
@@ -89,12 +89,12 @@ fn legacy_project_removal_keeps_files_and_refreshes_the_catalog() {
     let state = (page
         .app
         .world()
-        .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
+        .get::<vmux_ecs::UiState<ProjectsUiState>>(page.view)
         .unwrap())
     .retained
     .as_ref()
     .unwrap();
-    let ProjectView::Catalog(catalog) = &state.view else {
+    let View::Catalog(catalog) = &state.view else {
         panic!("expected catalog after deletion");
     };
     assert!(catalog.entries.is_empty());
@@ -202,12 +202,12 @@ fn registered_removal_preserves_checkout_and_records_write_outcome() {
             let state = (page
                 .app
                 .world()
-                .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
+                .get::<vmux_ecs::UiState<ProjectsUiState>>(page.view)
                 .unwrap())
             .retained
             .as_ref()
             .unwrap();
-            let ProjectView::Catalog(catalog) = &state.view else {
+            let View::Catalog(catalog) = &state.view else {
                 panic!("expected catalog after removal");
             };
             let urls: Vec<_> = catalog
@@ -230,7 +230,7 @@ fn project_failure_retains_the_operation_result_and_ignores_late_completion() {
     page.wait_for_catalog();
     page.app.world_mut().trigger(UiEvent {
         page: page.view,
-        payload: ProjectCreateRequest {
+        payload: CreateRequest {
             name: "example".into(),
         },
     });
@@ -276,7 +276,7 @@ fn project_failure_retains_the_operation_result_and_ignores_late_completion() {
     let previous = (page
         .app
         .world()
-        .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
+        .get::<vmux_ecs::UiState<ProjectsUiState>>(page.view)
         .unwrap())
     .retained
     .as_ref()
@@ -292,7 +292,7 @@ fn project_failure_retains_the_operation_result_and_ignores_late_completion() {
     let current = (page
         .app
         .world()
-        .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
+        .get::<vmux_ecs::UiState<ProjectsUiState>>(page.view)
         .unwrap())
     .retained
     .as_ref()
@@ -312,7 +312,7 @@ fn closing_the_requesting_project_page_releases_its_operation_entity() {
     page.wait_for_catalog();
     page.app.world_mut().trigger(UiEvent {
         page: page.view,
-        payload: ProjectCreateRequest {
+        payload: CreateRequest {
             name: "example".into(),
         },
     });

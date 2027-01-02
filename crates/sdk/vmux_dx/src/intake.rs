@@ -8,7 +8,7 @@ use vmux_ecs::{CreatedAt, Cwd, OperationBundle, OperationState};
 
 use crate::environment::{EnvFileLoaded, EnvPresent, EnvVar};
 use crate::product::ProductMetadata;
-use crate::project_config::{DxConfiguredProject, DxProjectConfig, HasProjectManifest};
+use crate::project_config::{ConfiguredProject, HasProjectManifest, ProjectConfig};
 use crate::repository::{Checkout, ConfiguredTarget};
 use crate::{
     Accepted, Admission, Admitting, Attempt, Completion, ExecuteStep, IncomingFilter, IncomingRow,
@@ -268,7 +268,7 @@ fn resolve(
 
 fn load_settings(
     mut requests: Query<PrepData, Prep<Without<SettingsLoaded>>>,
-    configured: Query<&DxConfiguredProject>,
+    configured: Query<&ConfiguredProject>,
     mut commands: Commands,
 ) {
     for mut row in &mut requests {
@@ -282,13 +282,13 @@ fn load_settings(
             continue;
         }
         let config = if row.dispatch.is_some() {
-            Ok(DxProjectConfig::try_from(&row.checkout.root).unwrap_or_default())
+            Ok(ProjectConfig::try_from(&row.checkout.root).unwrap_or_default())
         } else if HasProjectManifest::from(row.checkout.root.as_path()).0 {
-            DxProjectConfig::try_from(&row.checkout.root)
+            ProjectConfig::try_from(&row.checkout.root)
         } else if let Some(configured) = configured.iter().next() {
             Ok(configured.0.clone())
         } else {
-            DxProjectConfig::try_from(&row.checkout.root)
+            ProjectConfig::try_from(&row.checkout.root)
         };
         let config = match config {
             Ok(config) => config,

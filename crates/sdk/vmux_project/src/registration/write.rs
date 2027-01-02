@@ -17,7 +17,7 @@ use super::model::{
 use super::{
     RegistrationData, RegistrationFilter, SpawnedProposal, ValidatedEntity, ValidatedSave,
 };
-use crate::{ProjectId, Record, Snapshot};
+use crate::{Id, Record, Snapshot};
 
 pub(super) struct RegistrationWritePlugin;
 
@@ -217,7 +217,7 @@ fn aliases(
             }
             commands.spawn((
                 HideAlias,
-                RequestedProject(ProjectId(url)),
+                RequestedProject(Id(url)),
                 ChildOf(writing.proposal),
             ));
         }

@@ -1,19 +1,19 @@
 use dioxus::prelude::*;
-use vmux_project::contract::{ProjectCollectionViewRequest, ProjectEntry};
+use vmux_project::contract::{CollectionViewRequest, Entry};
 use vmux_ui::components::filter::{FilterMenu, FilterOption};
 use vmux_ui::components::manager::ManagerView;
 use vmux_ui::i18n::translate;
 
 #[derive(Clone, PartialEq)]
 pub(super) struct ProjectPresentation {
-    pub entries: Vec<ProjectEntry>,
+    pub entries: Vec<Entry>,
     pub selected_filters: Vec<ProjectFilterPresentation>,
     pub filter_requested: bool,
     pub filter_needle: String,
 }
 
-impl From<(&[ProjectEntry], &str, &[ProjectFilter])> for ProjectPresentation {
-    fn from((entries, query, filters): (&[ProjectEntry], &str, &[ProjectFilter])) -> Self {
+impl From<(&[Entry], &str, &[ProjectFilter])> for ProjectPresentation {
+    fn from((entries, query, filters): (&[Entry], &str, &[ProjectFilter])) -> Self {
         let filter_requested = query.starts_with('#');
         let filter_needle = query
             .strip_prefix('#')
@@ -70,7 +70,7 @@ impl From<ProjectFilter> for String {
     }
 }
 
-pub(super) type ProjectFilterCountFn = fn(&[ProjectEntry]) -> usize;
+pub(super) type ProjectFilterCountFn = fn(&[Entry]) -> usize;
 
 impl From<ProjectFilter> for ProjectFilterCountFn {
     fn from(filter: ProjectFilter) -> Self {
@@ -112,7 +112,7 @@ impl From<ManagerView> for ViewPreference {
     }
 }
 
-impl From<ViewPreference> for ProjectCollectionViewRequest {
+impl From<ViewPreference> for CollectionViewRequest {
     fn from(value: ViewPreference) -> Self {
         Self { view: value.0 }
     }
@@ -126,7 +126,7 @@ pub(super) struct ProjectFilterPresentation {
 
 #[component]
 pub(super) fn ProjectFilterMenu(
-    entries: Vec<ProjectEntry>,
+    entries: Vec<Entry>,
     needle: String,
     onselect: EventHandler<ProjectFilter>,
 ) -> Element {

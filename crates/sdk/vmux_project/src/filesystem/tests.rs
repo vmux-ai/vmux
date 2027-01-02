@@ -19,9 +19,9 @@ use bevy_tasks::futures_lite::future;
 use super::*;
 use crate::Repository;
 use crate::{
-    DirectoryLookup, LoadError, LoadRequest, PendingProjectArchive, PendingProjectRemoval,
-    PendingProjectSave, ProjectId, ProjectSaved, Registered, RegistrationData, RegistrationFilter,
-    Revision, UrlLookup, WriteCompleted,
+    DirectoryLookup, Id, LoadError, LoadRequest, PendingProjectArchive, PendingProjectRemoval,
+    PendingProjectSave, Registered, RegistrationData, RegistrationFilter, Revision, Saved,
+    UrlLookup, WriteCompleted,
 };
 use vmux_ecs::Ready;
 
@@ -486,9 +486,9 @@ impl Store {
             .spawn(PendingProjectSave {
                 root: self.root.clone(),
                 expected: revision,
-                project: ProjectSaved {
+                project: Saved {
                     root: self.root.clone(),
-                    id: ProjectId(url.into()),
+                    id: Id(url.into()),
                     directory: directory.canonicalize().unwrap(),
                     name: name.into(),
                     repository: None,
@@ -525,7 +525,7 @@ impl Store {
     fn entity(&mut self, url: &str) -> Entity {
         self.app
             .world_mut()
-            .query_filtered::<(Entity, &ProjectId), With<Registered>>()
+            .query_filtered::<(Entity, &Id), With<Registered>>()
             .iter(self.app.world())
             .find(|(_, id)| id.0 == url)
             .unwrap()
@@ -596,9 +596,9 @@ fn writes_and_queries_stay_with_their_own_projects_root() {
     store.app.world_mut().spawn(PendingProjectSave {
         root: second_root.clone(),
         expected: 0,
-        project: ProjectSaved {
+        project: Saved {
             root: second_root.clone(),
-            id: ProjectId("vmux://projects/same".into()),
+            id: Id("vmux://projects/same".into()),
             directory: second_project.canonicalize().unwrap(),
             name: "Second root".into(),
             repository: None,
@@ -715,12 +715,9 @@ fn an_accepted_edit_preserves_the_canonical_project_identity_before_commit() {
 
     store.app.update();
 
-    let index = store
-        .app
-        .world()
-        .resource::<vmux_ecs::IdentityIndex<ProjectId>>();
+    let index = store.app.world().resource::<vmux_ecs::IdentityIndex<Id>>();
     assert_eq!(
-        index.identities.entity(&ProjectId(url.into())).unwrap(),
+        index.identities.entity(&Id(url.into())).unwrap(),
         Some(entity)
     );
     assert_eq!(
@@ -749,7 +746,7 @@ fn ambiguous_canonical_project_identity_refuses_mutation_before_io() {
     store.app.world_mut().spawn((
         crate::Project,
         Registered,
-        ProjectId(url.into()),
+        Id(url.into()),
         Name::new("Duplicate"),
         Cwd(other),
         Repository(None),

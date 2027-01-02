@@ -11,7 +11,7 @@ use vmux_path::{AtomicFile, BoundedFile};
 use super::{Native, NativeEnvValue, NativeOutput, NativeRun};
 use crate::Result;
 use crate::fs_jobs::OpenAppend;
-use crate::project_config::DxProjectConfig;
+use crate::project_config::ProjectConfig;
 use crate::temporary::Temporary;
 
 const MAX_RELEASE_FILE_BYTES: u64 = 4 * 1024 * 1024;
@@ -301,7 +301,7 @@ impl
         ),
     ) -> Result<Self> {
         let tag = &values["VMUX_RELEASE_TAG"];
-        let config = DxProjectConfig::try_from(&native.checkout.root).ok();
+        let config = ProjectConfig::try_from(&native.checkout.root).ok();
         let manifest_rel = config
             .as_ref()
             .and_then(|cfg| cfg.packaging.as_ref())

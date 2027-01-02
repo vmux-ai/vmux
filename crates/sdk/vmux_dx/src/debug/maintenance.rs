@@ -30,7 +30,7 @@ use crate::debug::jobs::RemoveFile;
 use crate::environment::EnvVar;
 use crate::execution::Failure;
 use crate::product::ProductMetadata;
-use crate::project_config::DxProjectConfig;
+use crate::project_config::ProjectConfig;
 use crate::repository::CheckoutDirectory;
 use bevy_app::App;
 use bevy_app::Update;
@@ -196,7 +196,7 @@ fn clear_start(
         if *phase != ClearPhase::Start || facts.pending(entity) {
             continue;
         }
-        let Ok(config) = DxProjectConfig::try_from(&checkout.root).map_err(|error| {
+        let Ok(config) = ProjectConfig::try_from(&checkout.root).map_err(|error| {
             commands
                 .entity(entity)
                 .insert(Failed(Failure::from(error.to_string())));
@@ -291,7 +291,7 @@ fn clear_finish(
             continue;
         }
         let mut previous = None;
-        let Ok(config) = DxProjectConfig::try_from(&checkout.root).map_err(|error| {
+        let Ok(config) = ProjectConfig::try_from(&checkout.root).map_err(|error| {
             commands
                 .entity(entity)
                 .insert(Failed(Failure::from(error.to_string())));
@@ -384,7 +384,7 @@ fn sign_start(
         }
         let items = (|| -> crate::Result<Vec<(PathBuf, String, Option<PathBuf>)>> {
             let product = ProductMetadata::try_from((&settings.0, &checkout.root))?;
-            let config = DxProjectConfig::try_from(&checkout.root)?;
+            let config = ProjectConfig::try_from(&checkout.root)?;
             let debug_dir = CheckoutDirectory::from((checkout, "debug")).0;
             let bundle_id = &product["VMUX_HOST_BUNDLE_ID"];
             let mut items = Vec::new();

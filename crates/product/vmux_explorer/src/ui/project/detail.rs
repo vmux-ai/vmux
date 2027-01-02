@@ -5,9 +5,7 @@ use vmux_contract::git_url::BuiltGitPageUrl;
 use dioxus::prelude::*;
 use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
 use vmux_git::event::{RepositorySummary, RepositorySummaryRequest, RepositorySummaryUiState};
-use vmux_project::contract::{
-    ProjectDetailView, ProjectEntry, ProjectFormOpenRequest, ProjectFormUiState,
-};
+use vmux_project::contract::{DetailView, Entry, FormOpenRequest, FormUiState};
 use vmux_ui::components::manager::{ManagerPage, WorkspaceLayout};
 use vmux_ui::components::page::PageContent;
 use vmux_ui::components::page_address::{PageBreadcrumbs, PageToolbar, ToolbarControl};
@@ -22,12 +20,12 @@ use crate::ui::project_form::ProjectEditor;
 
 #[component]
 pub(super) fn ProjectDashboard(
-    detail: ProjectDetailView,
+    detail: DetailView,
     #[props(default = rsx! {})] sessions: Element,
 ) -> Element {
-    let form = use_ui_state::<ProjectFormUiState>().state;
+    let form = use_ui_state::<FormUiState>().state;
     let open = form.read().open;
-    let entry = ProjectEntry {
+    let entry = Entry {
         id: detail.id.clone(),
         url: detail.id.0.clone(),
         name: detail.name.clone(),
@@ -98,7 +96,7 @@ pub(super) fn ProjectDashboard(
                         ToolbarControl {
                             icon: Some(LineIcon::Pencil),
                             ..ToolbarControl::from((translate("project-edit"), move |_| {
-                                let _ = send(&ProjectFormOpenRequest { project: Some(entry.clone()) });
+                                let _ = send(&FormOpenRequest { project: Some(entry.clone()) });
                             }))
                         },
                         ToolbarControl {

@@ -8,7 +8,7 @@ use vmux_ecs::cli::{CliArgValue, CliFlag, CliInvocation};
 use crate::Result;
 use crate::environment::Environment;
 use crate::frontend::{FrontendPlanner, FrontendServePlan};
-use crate::project_config::DxProjectConfig;
+use crate::project_config::ProjectConfig;
 use crate::project_kind::ProjectKind;
 use crate::tailwind::TailwindPlan;
 
@@ -50,7 +50,7 @@ impl TryFrom<(&CliInvocation, &Path)> for ServePlatform {
                 .arguments
                 .get("forward")
                 .is_none_or(Vec::is_empty)
-            && DxProjectConfig::try_from(root).is_ok_and(|config| {
+            && ProjectConfig::try_from(root).is_ok_and(|config| {
                 config
                     .targets
                     .web
@@ -90,10 +90,10 @@ impl AsRef<str> for ServePlatform {
 
 struct DesktopServeArgs(Vec<OsString>);
 
-impl TryFrom<(&DxProjectConfig, bool)> for DesktopServeArgs {
+impl TryFrom<(&ProjectConfig, bool)> for DesktopServeArgs {
     type Error = Box<dyn Error + Send + Sync>;
 
-    fn try_from((config, release): (&DxProjectConfig, bool)) -> Result<Self> {
+    fn try_from((config, release): (&ProjectConfig, bool)) -> Result<Self> {
         let desktop = config
             .targets
             .desktop
@@ -126,10 +126,10 @@ impl TryFrom<(&DxProjectConfig, bool)> for DesktopServeArgs {
 
 struct WebServeArgs(Vec<OsString>);
 
-impl TryFrom<&DxProjectConfig> for WebServeArgs {
+impl TryFrom<&ProjectConfig> for WebServeArgs {
     type Error = Box<dyn Error + Send + Sync>;
 
-    fn try_from(config: &DxProjectConfig) -> Result<Self> {
+    fn try_from(config: &ProjectConfig) -> Result<Self> {
         let web = config
             .targets
             .web
@@ -156,10 +156,10 @@ impl TryFrom<&DxProjectConfig> for WebServeArgs {
 
 struct TuiServeArgs(Vec<OsString>);
 
-impl TryFrom<(&DxProjectConfig, &[OsString])> for TuiServeArgs {
+impl TryFrom<(&ProjectConfig, &[OsString])> for TuiServeArgs {
     type Error = Box<dyn Error + Send + Sync>;
 
-    fn try_from((config, forward): (&DxProjectConfig, &[OsString])) -> Result<Self> {
+    fn try_from((config, forward): (&ProjectConfig, &[OsString])) -> Result<Self> {
         let tui = config
             .targets
             .tui
@@ -183,10 +183,10 @@ impl TryFrom<(&DxProjectConfig, &[OsString])> for TuiServeArgs {
 
 struct ServiceServeArgs(Vec<OsString>);
 
-impl TryFrom<&DxProjectConfig> for ServiceServeArgs {
+impl TryFrom<&ProjectConfig> for ServiceServeArgs {
     type Error = Box<dyn Error + Send + Sync>;
 
-    fn try_from(config: &DxProjectConfig) -> Result<Self> {
+    fn try_from(config: &ProjectConfig) -> Result<Self> {
         let svc = config
             .targets
             .service
@@ -208,11 +208,11 @@ impl TryFrom<&DxProjectConfig> for ServiceServeArgs {
 
 struct WorkspaceCargoArgs(Vec<OsString>);
 
-impl TryFrom<(&DxProjectConfig, ServePlatform, bool, &[OsString])> for WorkspaceCargoArgs {
+impl TryFrom<(&ProjectConfig, ServePlatform, bool, &[OsString])> for WorkspaceCargoArgs {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(
-        (config, platform, release, forward): (&DxProjectConfig, ServePlatform, bool, &[OsString]),
+        (config, platform, release, forward): (&ProjectConfig, ServePlatform, bool, &[OsString]),
     ) -> Result<Self> {
         let mut args = vec![OsString::from("run")];
         if release {
@@ -278,7 +278,7 @@ impl
         let work_dir = project.as_ref().to_path_buf();
         let (platform, tailwind, frontend, cargo_args) = match &project {
             ProjectKind::VmuxMonorepo { root } => {
-                let config = DxProjectConfig::try_from(root)?;
+                let config = ProjectConfig::try_from(root)?;
                 let platform = platform.unwrap_or(ServePlatform::Desktop);
                 let tailwind = TailwindPlan::try_from((root, platform.as_ref(), release)).ok();
                 let frontend = config
@@ -295,7 +295,7 @@ impl
             ProjectKind::ExternalVmuxApp {
                 root, bin, has_ui, ..
             } => {
-                let frontend = DxProjectConfig::try_from(root)
+                let frontend = ProjectConfig::try_from(root)
                     .ok()
                     .and_then(|config| config.targets.frontend)
                     .map(|fe| {

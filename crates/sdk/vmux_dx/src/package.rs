@@ -9,7 +9,7 @@ use vmux_ecs::cli::{CliArgOsValue, CliInvocation, CliOutcome};
 use crate::environment::EnvVar;
 use crate::host_steps::{NativeRunner, NativeStep, ReadyNativeStep};
 use crate::package::bundle::{BundleExecution, BundlePlan, BundlePlatform};
-use crate::project_config::DxProjectConfig;
+use crate::project_config::ProjectConfig;
 use crate::repository::Checkout;
 use crate::steps::{BundleStep, CliCompileStep, CliPackageStep, DesktopPackageStep, InternalStep};
 use crate::{Assigned, ExecutionSet, Settings, Stage, Started};
@@ -160,7 +160,7 @@ fn start_internal(
                 },
             }),
             "verify-web-bundle" => {
-                let default_dir = DxProjectConfig::try_from(&checkout.root)
+                let default_dir = ProjectConfig::try_from(&checkout.root)
                     .ok()
                     .and_then(|config| config.packaging.and_then(|pkg| pkg.web_bundle_dir))
                     .unwrap_or_else(|| "dist".into());

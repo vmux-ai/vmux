@@ -8,7 +8,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemState;
 use vmux_ecs::IdentityIndex;
 use vmux_project::{
-    Archived, Hidden, LoadCompleted, LoadRequest, PendingProjectArchive, Project, ProjectId,
+    Archived, Hidden, Id, LoadCompleted, LoadRequest, PendingProjectArchive, Project,
     ProjectPlugin, Record, Registered, RegistrationData, RegistrationFilter, Root, Snapshot,
     WriteResult, WriteTaskRequest,
 };
@@ -66,7 +66,7 @@ impl Harness {
         let mut ids: Vec<String> = self
             .app
             .world_mut()
-            .query_filtered::<&ProjectId, With<Project>>()
+            .query_filtered::<&Id, With<Project>>()
             .iter(self.app.world())
             .map(|id| id.0.clone())
             .collect();
@@ -78,7 +78,7 @@ impl Harness {
         let mut ids: Vec<String> = self
             .app
             .world_mut()
-            .query_filtered::<&ProjectId, (With<Project>, Allow<Disabled>)>()
+            .query_filtered::<&Id, (With<Project>, Allow<Disabled>)>()
             .iter(self.app.world())
             .map(|id| id.0.clone())
             .collect();
@@ -119,7 +119,7 @@ fn archiving_disables_project_entity_for_default_queries_and_unarchiving_restore
     let alpha = harness
         .app
         .world_mut()
-        .query_filtered::<(Entity, &ProjectId), With<Registered>>()
+        .query_filtered::<(Entity, &Id), With<Registered>>()
         .iter(harness.app.world())
         .find(|(_, id)| id.0 == "vmux://projects/alpha")
         .expect("alpha entity")
@@ -158,7 +158,7 @@ fn archiving_disables_project_entity_for_default_queries_and_unarchiving_restore
     let restored_alpha = harness
         .app
         .world_mut()
-        .query_filtered::<(Entity, &ProjectId), With<Registered>>()
+        .query_filtered::<(Entity, &Id), With<Registered>>()
         .iter(harness.app.world())
         .find(|(_, id)| id.0 == "vmux://projects/alpha")
         .expect("restored alpha entity")
@@ -226,7 +226,7 @@ fn archived_and_hidden_compose_disabled_without_re_enabling_prematurely() {
         .world_mut()
         .spawn((
             Project,
-            ProjectId("vmux://projects/composed".into()),
+            Id("vmux://projects/composed".into()),
             ChildOf(harness.owner),
             Archived,
             Hidden,
@@ -307,17 +307,17 @@ fn unarchiving_an_unregistered_project_enables_pruning_and_root_reset_cleans_dis
     harness.app.update();
 
     assert!(harness.all_project_ids().is_empty());
-    let index = harness.app.world().resource::<IdentityIndex<ProjectId>>();
+    let index = harness.app.world().resource::<IdentityIndex<Id>>();
     assert_eq!(
         index
             .identities
-            .entity(&ProjectId("vmux://projects/registered".into())),
+            .entity(&Id("vmux://projects/registered".into())),
         Ok(None)
     );
     assert_eq!(
         index
             .identities
-            .entity(&ProjectId("vmux://projects/hidden".into())),
+            .entity(&Id("vmux://projects/hidden".into())),
         Ok(None)
     );
 }

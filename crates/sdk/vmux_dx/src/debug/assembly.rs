@@ -73,7 +73,7 @@ fn copy_resources(
                 continue;
             }
         };
-        let config = match crate::project_config::DxProjectConfig::try_from(&checkout.root) {
+        let config = match crate::project_config::ProjectConfig::try_from(&checkout.root) {
             Ok(config) => config,
             Err(error) => {
                 commands
@@ -281,7 +281,7 @@ fn bundle_service(
                 continue;
             }
         };
-        let config = match crate::project_config::DxProjectConfig::try_from(&checkout.root) {
+        let config = match crate::project_config::ProjectConfig::try_from(&checkout.root) {
             Ok(config) => config,
             Err(error) => {
                 commands
@@ -443,7 +443,7 @@ fn bundle_desktop(
                 continue;
             }
         };
-        let config = match crate::project_config::DxProjectConfig::try_from(&checkout.root) {
+        let config = match crate::project_config::ProjectConfig::try_from(&checkout.root) {
             Ok(config) => config,
             Err(error) => {
                 commands

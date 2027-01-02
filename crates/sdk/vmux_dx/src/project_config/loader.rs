@@ -4,7 +4,7 @@ use std::path::Path;
 use crate::Result;
 
 use super::{
-    AssetsConfig, BundleMode, DesktopTargetConfig, DxProjectConfig, ProjectConfigKind, ProjectInfo,
+    AssetsConfig, BundleMode, DesktopTargetConfig, ProjectConfig, ProjectConfigKind, ProjectInfo,
     TailwindAssetConfig, TargetsConfig, ValidatedProjectConfig,
 };
 use crate::fs_jobs::ReadSymlinkMetadata;
@@ -19,7 +19,7 @@ impl<'a> From<&'a Path> for ProjectConfigLoader<'a> {
     }
 }
 
-impl TryFrom<ProjectConfigLoader<'_>> for DxProjectConfig {
+impl TryFrom<ProjectConfigLoader<'_>> for ProjectConfig {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(loader: ProjectConfigLoader<'_>) -> Result<Self> {
@@ -32,7 +32,7 @@ impl TryFrom<ProjectConfigLoader<'_>> for DxProjectConfig {
                 16 * 1024 * 1024,
             )
             .map_err(|error| format!("Cannot read {}: {error}", vmux_toml.display()))?;
-            return DxProjectConfig::try_from((source.as_str(), vmux_toml.as_path()));
+            return ProjectConfig::try_from((source.as_str(), vmux_toml.as_path()));
         }
         Self::try_from(CargoFallback(loader.root))
     }
@@ -62,7 +62,7 @@ impl From<&Path> for IsWorkspaceManifest {
         Self(
             vmux_path::BoundedFile::read_following_symlinks_to_string(&path, 16 * 1024 * 1024)
                 .ok()
-                .and_then(|source| DxProjectConfig::try_from((&source, &path)).ok())
+                .and_then(|source| ProjectConfig::try_from((&source, &path)).ok())
                 .is_some_and(|config| config.project.kind == ProjectConfigKind::Workspace),
         )
     }
@@ -70,7 +70,7 @@ impl From<&Path> for IsWorkspaceManifest {
 
 struct CargoFallback<'a>(&'a Path);
 
-impl TryFrom<CargoFallback<'_>> for DxProjectConfig {
+impl TryFrom<CargoFallback<'_>> for ProjectConfig {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(fallback: CargoFallback<'_>) -> Result<Self> {
@@ -102,7 +102,7 @@ impl TryFrom<CargoFallback<'_>> for DxProjectConfig {
                     cargo_toml.display()
                 )
             })?;
-            let mut config: DxProjectConfig = toml::from_str(&serialized).map_err(|error| {
+            let mut config: ProjectConfig = toml::from_str(&serialized).map_err(|error| {
                 format!(
                     "Invalid [package.metadata.vmux] in {}: {error}",
                     cargo_toml.display()
@@ -124,7 +124,7 @@ impl TryFrom<CargoFallback<'_>> for DxProjectConfig {
 
 struct CargoSynthesizer<'a>(&'a Path);
 
-impl TryFrom<(CargoSynthesizer<'_>, &Path, &toml::Table)> for DxProjectConfig {
+impl TryFrom<(CargoSynthesizer<'_>, &Path, &toml::Table)> for ProjectConfig {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(
@@ -172,7 +172,7 @@ impl TryFrom<(CargoSynthesizer<'_>, &Path, &toml::Table)> for DxProjectConfig {
             .unwrap_or_default();
         #[cfg(not(feature = "development"))]
         let tailwind: Vec<TailwindAssetConfig> = Vec::new();
-        Ok(DxProjectConfig {
+        Ok(ProjectConfig {
             project: ProjectInfo {
                 name: package.clone(),
                 kind: ProjectConfigKind::App,
@@ -189,7 +189,7 @@ impl TryFrom<(CargoSynthesizer<'_>, &Path, &toml::Table)> for DxProjectConfig {
                 ..TargetsConfig::default()
             },
             assets: AssetsConfig { tailwind },
-            ..DxProjectConfig::default()
+            ..ProjectConfig::default()
         })
     }
 }

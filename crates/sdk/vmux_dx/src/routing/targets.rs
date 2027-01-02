@@ -7,7 +7,7 @@ use crate::steps::{
     NativeToolsStep, PackageToolsStep, ReleaseIosStep, ResourcesIosStep, SeedStep,
     StorageCheckStep, StorageFinishStep, StoragePreflightStep, TailwindStep, VerifyIosStep,
 };
-use crate::{cargo, debug, project_config::DxProjectConfig, workspace};
+use crate::{cargo, debug, project_config::ProjectConfig, workspace};
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::OperationState;
@@ -143,7 +143,7 @@ fn prepare_build(operations: Query<PlanRow, PlanFilter>, mut commands: Commands)
 
 fn plan_desktop_dev(
     operations: Query<PlanRow, PlanFilter>,
-    configs: Query<&DxProjectConfig>,
+    configs: Query<&ProjectConfig>,
     mut commands: Commands,
 ) {
     for row in &operations {
@@ -218,7 +218,7 @@ fn plan_desktop_dev(
 
 fn plan_desktop_package(
     operations: Query<PlanRow, PlanFilter>,
-    configs: Query<&DxProjectConfig>,
+    configs: Query<&ProjectConfig>,
     mut commands: Commands,
 ) {
     for row in &operations {
@@ -330,7 +330,7 @@ fn plan_mobile_release(operations: Query<PlanRow, PlanFilter>, mut commands: Com
 
 fn plan_mobile(
     operations: Query<PlanRow, PlanFilter>,
-    configs: Query<&DxProjectConfig>,
+    configs: Query<&ProjectConfig>,
     mut commands: Commands,
 ) {
     for row in &operations {

@@ -16,7 +16,7 @@ use crate::debug::jobs::CreateDirectory;
 use crate::environment::{EnvVar, RequiredEnvVar};
 use crate::execution::Failure;
 use crate::product::ProductMetadata;
-use crate::project_config::DxProjectConfig;
+use crate::project_config::ProjectConfig;
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
@@ -323,7 +323,7 @@ fn sign_bundle(
                     continue;
                 }
             };
-        let entitlements: PathBuf = DxProjectConfig::try_from(&checkout.root)
+        let entitlements: PathBuf = ProjectConfig::try_from(&checkout.root)
             .ok()
             .and_then(|c| c.targets.desktop)
             .and_then(|d| {
@@ -427,7 +427,7 @@ fn signature_format(
             let id = identifier
                 .as_deref()
                 .ok_or_else(|| "Missing signing identifier for development binary".to_string())?;
-            let ent: PathBuf = DxProjectConfig::try_from(&checkout.root)
+            let ent: PathBuf = ProjectConfig::try_from(&checkout.root)
                 .ok()
                 .and_then(|c| c.targets.desktop)
                 .and_then(|d| {

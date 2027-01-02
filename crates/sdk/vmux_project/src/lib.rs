@@ -1,15 +1,15 @@
 use bevy_ecs::reflect::ReflectComponent;
 
 pub use registration::{
-    AliasCompleted, AliasRequest, Archived, DirectoryLookup, Error, Hidden, LoadCompleted,
+    AliasCompleted, AliasRequest, Archived, Changed, DirectoryLookup, Error, Hidden, LoadCompleted,
     LoadError, LoadRequest, PendingProjectArchive, PendingProjectRemoval, PendingProjectSave,
-    Project, ProjectChanged, ProjectPlugin, ProjectSaved, RecordLookup, Registered,
-    RegistrationData, RegistrationFilter, Repository, Root, RootReady, StoreSet, Ticket, UrlLookup,
-    WriteCompleted, WriteResult, WriteTaskRequest,
+    Project, ProjectPlugin, RecordLookup, Registered, RegistrationData, RegistrationFilter,
+    Repository, Root, RootReady, Saved, StoreSet, Ticket, UrlLookup, WriteCompleted, WriteResult,
+    WriteTaskRequest,
 };
 #[cfg(feature = "filesystem")]
 pub use route::{AttachedProjectRoute, ResolvedRoute};
-pub use route::{FormattedRoute, ProjectRoute, RoutePath};
+pub use route::{FormattedRoute, Route, RoutePath};
 pub use snapshot::{Record, Snapshot};
 pub use vmux_ecs::Revision;
 
@@ -43,4 +43,4 @@ mod snapshot;
 )]
 #[component(immutable)]
 #[reflect(Component)]
-pub struct ProjectId(pub String);
+pub struct Id(pub String);
