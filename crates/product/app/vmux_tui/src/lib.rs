@@ -33,6 +33,7 @@ pub use window_host::{TuiWindowHost, TuiWindowHostMut};
 pub(crate) mod theme {
     #[cfg(feature = "framework")]
     pub use crate::storage::theme::ThemeStore;
+    #[cfg(any(feature = "framework", feature = "runtime", test))]
     pub use vmux_ui::tui::theme::DisplayWidth;
     #[cfg(any(feature = "runtime", test))]
     pub use vmux_ui::tui::theme::Palette;
@@ -42,10 +43,10 @@ pub(crate) mod theme {
         AnsiBold, AnsiMuted, AnsiPrimary, AnsiText, BarPosition, FittedTitle, ShortTitle,
         SidebarEdge, SpaceHeaderRow, SurfaceRow, ThemeList,
     };
+    #[cfg(feature = "framework")]
+    pub use vmux_ui::tui::theme::{AnsiFgBg, AnsiFgBgBold, HeaderRow, TruncatedText};
     #[cfg(any(feature = "framework", test))]
-    pub use vmux_ui::tui::theme::{
-        AnsiFgBg, AnsiFgBgBold, HeaderRow, Theme, ThemePreset, TruncatedText,
-    };
+    pub use vmux_ui::tui::theme::{Theme, ThemePreset};
 }
 
 #[cfg(feature = "framework")]
