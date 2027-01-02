@@ -5,7 +5,7 @@ use std::fs;
 
 use serde::Deserialize;
 use vmux_manifest::cli::CliProviders;
-use vmux_manifest::manifest::{FeatureManifest, ManifestLocation, ParsedManifestSection};
+use vmux_manifest::manifest::{FeatureManifest, Location, ParsedManifestSection};
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 struct SectionConfig {
@@ -186,19 +186,19 @@ fn crate_manifest_discovery_supports_vmux_and_feature_ron_and_rejects_duplicates
             fs::create_dir_all(parent).unwrap();
         }
         fs::write(&target, "()").unwrap();
-        let discovered = ManifestLocation::try_from(dir.path()).unwrap();
+        let discovered = Location::try_from(dir.path()).unwrap();
         assert_eq!(discovered.0, Some(target));
     }
 
     let empty = tempfile::tempdir().unwrap();
-    assert_eq!(ManifestLocation::try_from(empty.path()).unwrap().0, None);
+    assert_eq!(Location::try_from(empty.path()).unwrap().0, None);
 
     let nested_sub = tempfile::tempdir().unwrap();
     fs::create_dir_all(nested_sub.path().join("src/ci")).unwrap();
     fs::write(nested_sub.path().join("src/feature.ron"), "()").unwrap();
     fs::write(nested_sub.path().join("src/ci/feature.ron"), "()").unwrap();
     assert_eq!(
-        ManifestLocation::try_from(nested_sub.path()).unwrap().0,
+        Location::try_from(nested_sub.path()).unwrap().0,
         Some(nested_sub.path().join("src/feature.ron"))
     );
 
@@ -218,7 +218,7 @@ fn crate_manifest_discovery_supports_vmux_and_feature_ron_and_rejects_duplicates
             }
             fs::write(&target, "()").unwrap();
         }
-        let error = ManifestLocation::try_from(dir.path()).unwrap_err();
+        let error = Location::try_from(dir.path()).unwrap_err();
         assert!(
             error.contains("duplicate crate manifests"),
             "expected duplicate error for ({first}, {second}), got: {error}"

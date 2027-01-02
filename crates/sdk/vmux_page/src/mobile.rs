@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::thread;
 
-use crate::{AttachHostedPage, HostedPage, Page, PageAppearance, PageRoot, PageStylesheet};
+use crate::{Appearance, AttachHostedPage, Catalog, HostedPage, Page, Root, Stylesheet};
 use bevy_app::{App, AppExit, Plugin, PluginsState, Startup};
 use bevy_ecs::prelude::{Commands, Component, Entity, Name, NonSend, NonSendMut, On, Single, With};
 use bevy_window::AppLifecycle;
@@ -36,12 +36,12 @@ impl From<MobileConfig> for MobilePagePlugin {
 
 impl Plugin for MobilePagePlugin {
     fn build(&self, app: &mut App) {
-        app.init_non_send::<crate::PageCatalog>()
+        app.init_non_send::<Catalog>()
             .init_non_send::<MobileEmitQueue>()
             .add_message::<AppLifecycle>()
             .add_systems(Startup, spawn_startup)
             .add_observer(collect_ui_emits);
-        app.world_mut().non_send_mut::<crate::PageCatalog>().startup = self.config.startup_page;
+        app.world_mut().non_send_mut::<Catalog>().startup = self.config.startup_page;
         let active_config = ActiveMobileConfig::from(&self.config);
         let existing_config = app
             .world_mut()
@@ -76,8 +76,8 @@ impl Plugin for MobilePagePlugin {
             app.set_runner(|app| {
                 let runtime = MobileRuntime::from(app);
                 let background = match runtime.0.config.appearance {
-                    PageAppearance::Light => (248, 249, 250, 255),
-                    PageAppearance::Dark | PageAppearance::System => (10, 10, 10, 255),
+                    Appearance::Light => (248, 249, 250, 255),
+                    Appearance::Dark | Appearance::System => (10, 10, 10, 255),
                 };
                 let event_runtime = runtime.clone();
                 let config = DioxusMobileConfig::new()
@@ -132,7 +132,7 @@ impl Plugin for MobilePagePlugin {
 pub struct MobileConfig {
     pub title: String,
     pub startup_page: Option<&'static Page>,
-    pub appearance: PageAppearance,
+    pub appearance: Appearance,
     pub stylesheet: Option<String>,
     pub headless: bool,
 }
@@ -142,7 +142,7 @@ impl Default for MobileConfig {
         Self {
             title: String::from("Vmux Mobile"),
             startup_page: None,
-            appearance: PageAppearance::Dark,
+            appearance: Appearance::Dark,
             stylesheet: None,
             headless: false,
         }
@@ -163,7 +163,7 @@ impl From<App> for MobileRuntime {
         let config = {
             let startup_page = app
                 .world()
-                .get_non_send::<crate::PageCatalog>()
+                .get_non_send::<Catalog>()
                 .and_then(|catalog| catalog.startup);
             app.world_mut()
                 .query::<&ActiveMobileConfig>()
@@ -310,7 +310,7 @@ struct MobileRuntimeInner {
 
 #[derive(Component, Clone)]
 struct ActiveMobileConfig {
-    appearance: PageAppearance,
+    appearance: Appearance,
     stylesheet: Option<String>,
 }
 
@@ -349,7 +349,7 @@ struct ListenerRegistry {
 }
 
 fn spawn_startup(
-    catalog: NonSend<crate::PageCatalog>,
+    catalog: NonSend<Catalog>,
     config: Single<&ActiveMobileConfig>,
     mut slot: Single<&mut MobilePageSlot>,
     mut commands: Commands,
@@ -360,7 +360,7 @@ fn spawn_startup(
     commands.spawn(vmux_api::UiEventPermissions::from(page));
     let mut entity_commands = commands.spawn((
         HostedPage::from(page),
-        PageRoot,
+        Root,
         config.appearance,
         PageMetadata {
             url: page.url.to_string(),
@@ -373,7 +373,7 @@ fn spawn_startup(
         UiIpcReady,
     ));
     if let Some(css) = &config.stylesheet {
-        entity_commands.insert(PageStylesheet(css.clone()));
+        entity_commands.insert(Stylesheet(css.clone()));
     }
     let page_id = entity_commands.id();
     commands.queue(AttachHostedPage {

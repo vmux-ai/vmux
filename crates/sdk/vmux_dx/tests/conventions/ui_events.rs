@@ -3,7 +3,7 @@ use std::fs;
 
 use syn::visit::{self, Visit};
 use syn::{Expr, ExprCall};
-use vmux_manifest::manifest::{FeatureManifest, ManifestLocation};
+use vmux_manifest::manifest::{FeatureManifest, Location};
 
 use super::{Workspace, walk};
 
@@ -15,9 +15,9 @@ fn ui_events_are_declared_in_the_owning_feature_page_manifest() {
         let entries = fs::read_dir(root.join(group)).expect("feature/sdk crates");
         for entry in entries.flatten() {
             let crate_dir = entry.path();
-            let manifest_path = match ManifestLocation::try_from(crate_dir.as_path()) {
-                Ok(ManifestLocation(Some(path))) => path,
-                Ok(ManifestLocation(None)) => continue,
+            let manifest_path = match Location::try_from(crate_dir.as_path()) {
+                Ok(Location(Some(path))) => path,
+                Ok(Location(None)) => continue,
                 Err(error) => {
                     violations.push(error);
                     continue;

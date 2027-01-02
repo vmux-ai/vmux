@@ -14,9 +14,8 @@ use vmux_cef::prelude::{set_externally_hosted, unset_externally_hosted};
 use vmux_contract::layout::surface::{SurfaceHandoff, SurfaceHandoffFailed};
 use vmux_ecs::time::{Clock, Instant};
 use vmux_page::{
-    CatalogPage, PageCatalog, PageInteractiveState, PageNavigationCommitted, PagePlacement,
-    PageRouteState, PageSurfaceAppearance, PlatformWebView, WebViewInteractionDisabled,
-    WryWebViews,
+    Catalog, CatalogPage, InteractiveState, NavigationCommitted, Placement, PlatformWebView,
+    RouteState, SurfaceAppearance, WebViewInteractionDisabled, WryWebViews,
 };
 
 use super::super::MacosUpdateSet;
@@ -51,7 +50,7 @@ impl Plugin for SurfaceInstallPlugin {
 
 fn attach_built_surfaces(
     mut queue: NonSendMut<BuiltSurfaceQueue>,
-    catalog: NonSend<PageCatalog>,
+    catalog: NonSend<Catalog>,
     mut views: NonSendMut<WryWebViews>,
     mut renderer: NonSendMut<PageRenderer>,
     mut browsers: NonSendMut<Browsers>,
@@ -81,7 +80,7 @@ fn attach_built_surfaces(
         webview_state.interactive.sync_pending |= build.blocked;
         let ipc_epoch = webview_state.interactive.ipc_epoch;
         let navigation_revision = u64::from(&surface);
-        if matches!(placement, PagePlacement::Layout | PagePlacement::Modal) {
+        if matches!(placement, Placement::Layout | Placement::Modal) {
             let () = PlatformWebView(&surface.raw).into();
         }
         set_externally_hosted(&mut browsers, entity);
@@ -156,10 +155,10 @@ fn retire_released_surfaces(
         scratch.active_waiting.remove(&entity);
         commands.entity(entity).try_remove::<(
             ReplacedSurfaceComponents,
-            PageRouteState,
-            PageSurfaceAppearance,
-            PageInteractiveState,
-            PageNavigationCommitted,
+            RouteState,
+            SurfaceAppearance,
+            InteractiveState,
+            NavigationCommitted,
         )>();
     }
 }

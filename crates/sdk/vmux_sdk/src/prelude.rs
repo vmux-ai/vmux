@@ -87,9 +87,11 @@ pub use vmux_macro::{contract, host_event, string_id, ui_event, ui_state, ui_sta
 pub use vmux_os::OsPlugin;
 #[cfg(feature = "page")]
 pub use vmux_page::{
-    HostedPage, HostedPagePlugin, Page, PageAppearance, PageBounds, PageFocusRequest,
-    PageHostConfig, PageHostMode, PageHostSet, PageLifecycle, PagePlacement, PagePlugin,
-    PageRegistration, PageRoot, PageScriptRequest, PageStylesheet,
+    Appearance as PageAppearance, Bounds as PageBounds, FocusRequest as PageFocusRequest,
+    HostConfig as PageHostConfig, HostMode as PageHostMode, HostedPage, HostedPagePlugin,
+    Lifecycle as PageLifecycle, Page, PageHostSet, PagePlugin, Placement as PagePlacement,
+    Registration as PageRegistration, Root as PageRoot, ScriptRequest as PageScriptRequest,
+    Stylesheet as PageStylesheet,
 };
 #[cfg(feature = "mobile")]
 pub use vmux_page::{MobileConfig, MobilePagePlugin, MobileRuntime};

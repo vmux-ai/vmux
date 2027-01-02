@@ -18,7 +18,7 @@ use vmux_ecs::page::{HostsPage, PageReady};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, Instant};
 use vmux_ecs::{CascadeRemovePlugin, PagePresented, PageTransition, UiStateFlushSet};
 use vmux_page::{
-    PagePlacement, PlatformWebView, SiblingOrder, WebViewPresentationSettled, WryWebViews,
+    Placement, PlatformWebView, SiblingOrder, WebViewPresentationSettled, WryWebViews,
 };
 
 use super::native_focus::{HostedSurface, HostedSurfaceGeneration};
@@ -107,16 +107,11 @@ struct HostedPresentation {
 
 pub(super) struct PointerOrder(pub(super) Option<SiblingOrder>);
 
-impl From<(PagePlacement, bool, bool, PresentationLayer)> for PointerOrder {
+impl From<(Placement, bool, bool, PresentationLayer)> for PointerOrder {
     fn from(
-        (placement, capturing, pending, presentation): (
-            PagePlacement,
-            bool,
-            bool,
-            PresentationLayer,
-        ),
+        (placement, capturing, pending, presentation): (Placement, bool, bool, PresentationLayer),
     ) -> Self {
-        if capturing && placement == PagePlacement::Pane {
+        if capturing && placement == Placement::Pane {
             return Self(Some(SiblingOrder::Back));
         }
         match presentation {
@@ -128,9 +123,9 @@ impl From<(PagePlacement, bool, bool, PresentationLayer)> for PointerOrder {
             return Self(Some(SiblingOrder::Front));
         }
         Self(match placement {
-            PagePlacement::Layout if !capturing => Some(SiblingOrder::Back),
-            PagePlacement::Layout | PagePlacement::Modal => Some(SiblingOrder::Front),
-            PagePlacement::Pane => Some(SiblingOrder::Front),
+            Placement::Layout if !capturing => Some(SiblingOrder::Back),
+            Placement::Layout | Placement::Modal => Some(SiblingOrder::Front),
+            Placement::Pane => Some(SiblingOrder::Front),
         })
     }
 }
@@ -160,13 +155,13 @@ impl<'a>
         }
         let placement = item.page.placement;
         let frame = match placement {
-            PagePlacement::Layout => window.map(|window| PaneFrame {
+            Placement::Layout => window.map(|window| PaneFrame {
                 left: 0.0,
                 top: 0.0,
                 width: window.width(),
                 height: window.height(),
             }),
-            PagePlacement::Pane | PagePlacement::Modal => item.frame.copied(),
+            Placement::Pane | Placement::Modal => item.frame.copied(),
         };
         let Some(frame) = frame else {
             return Self(SurfacePresentation::Hidden);

@@ -6,8 +6,8 @@ use crate::platform::{PlatformWebViewPlugin, WebViewAppearance};
 use crate::webview::dom::{CancelledReads, DomInteractionEpoch};
 
 use super::{
-    PageInteractiveState, PageNavigationCommitted, PageRouteState, PageSurfaceAppearance,
-    PlatformWebView, WebViewLoadEvent, WryWebViews,
+    InteractiveState, NavigationCommitted, PlatformWebView, RouteState, SurfaceAppearance,
+    WebViewLoadEvent, WryWebViews,
 };
 
 #[vmux_macro::system_set]
@@ -47,11 +47,7 @@ impl Plugin for WryWebViewPlugin {
 
 fn drain_load_events(
     views: NonSend<WryWebViews>,
-    mut states: Query<(
-        Entity,
-        &mut PageNavigationCommitted,
-        &mut PageInteractiveState,
-    )>,
+    mut states: Query<(Entity, &mut NavigationCommitted, &mut InteractiveState)>,
 ) {
     for (entity, mut committed, mut interactive) in &mut states {
         let Some(handle) = views.active.get(&entity) else {
@@ -74,10 +70,7 @@ fn drain_load_events(
 
 fn sync_appearance(
     views: NonSend<WryWebViews>,
-    surfaces: Query<
-        (Entity, &PageSurfaceAppearance, &PageRouteState),
-        Changed<PageSurfaceAppearance>,
-    >,
+    surfaces: Query<(Entity, &SurfaceAppearance, &RouteState), Changed<SurfaceAppearance>>,
 ) {
     for (entity, appearance, route) in &surfaces {
         if let Some(handle) = views.active.get(&entity)
@@ -105,7 +98,7 @@ fn sync_appearance(
 
 fn sync_interactive(
     views: NonSend<WryWebViews>,
-    mut states: Query<(Entity, &mut PageInteractiveState)>,
+    mut states: Query<(Entity, &mut InteractiveState)>,
 ) {
     for (entity, mut state) in &mut states {
         let Some(handle) = views.active.get(&entity) else {
@@ -147,24 +140,24 @@ mod tests {
 
     #[test]
     fn interactive_state_advances_epoch_only_on_blocked_transition_and_rearms_sync() {
-        let initial = PageInteractiveState::from((true, 1));
+        let initial = InteractiveState::from((true, 1));
         assert!(!initial.blocked);
         assert_eq!(initial.ipc_epoch, 1);
         assert!(!initial.sync_pending);
 
-        let blocked = PageInteractiveState::from((initial, false));
+        let blocked = InteractiveState::from((initial, false));
         assert!(blocked.blocked);
         assert_eq!(blocked.ipc_epoch, 2);
         assert!(blocked.sync_pending);
         assert!(!blocked.sync_attempted);
 
-        let repeated = PageInteractiveState::from((blocked, false));
+        let repeated = InteractiveState::from((blocked, false));
         assert!(repeated.blocked);
         assert_eq!(repeated.ipc_epoch, 2);
         assert!(repeated.sync_pending);
         assert!(!repeated.sync_attempted);
 
-        let restored = PageInteractiveState::from((repeated, true));
+        let restored = InteractiveState::from((repeated, true));
         assert!(!restored.blocked);
         assert_eq!(restored.ipc_epoch, 3);
         assert!(restored.sync_pending);
@@ -178,19 +171,14 @@ mod tests {
         let entity = app
             .world_mut()
             .spawn((
-                PageSurfaceAppearance(Appearance::Dark),
-                PageInteractiveState::from((true, 1)),
-                PageNavigationCommitted(false),
+                SurfaceAppearance(Appearance::Dark),
+                InteractiveState::from((true, 1)),
+                NavigationCommitted(false),
             ))
             .id();
         app.update();
 
         assert!(app.world().contains_non_send::<WryWebViews>());
-        assert!(
-            !app.world()
-                .get::<PageNavigationCommitted>(entity)
-                .unwrap()
-                .0
-        );
+        assert!(!app.world().get::<NavigationCommitted>(entity).unwrap().0);
     }
 }

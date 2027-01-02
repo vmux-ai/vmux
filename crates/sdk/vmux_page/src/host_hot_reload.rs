@@ -11,7 +11,7 @@ use tracing::warn;
 use vmux_ecs::watch::{FileWatch, FileWatchBatch, FileWatchPlugin, FileWatchSet, WatchTargetFile};
 use vmux_ecs::{FilePath, UiIpcReady};
 
-use crate::host::{HostedPage, PageScriptRequest};
+use crate::host::{HostedPage, ScriptRequest};
 use crate::storage::{LinkMetadata, RegularReadFile};
 
 const MAX_STYLESHEET_BYTES: u64 = 16 * 1024 * 1024;
@@ -175,7 +175,7 @@ fn apply_changes(
             continue;
         };
         sheet.reload_count = sheet.reload_count.saturating_add(1);
-        commands.trigger(PageScriptRequest { page, script });
+        commands.trigger(ScriptRequest { page, script });
         commands.trigger(StylesheetReloaded {
             page,
             stylesheet_id: sheet.stylesheet_id.clone(),
@@ -195,7 +195,7 @@ mod tests {
     use dioxus::prelude::*;
 
     use crate::Page;
-    use crate::host::{HostedPagePlugin, PageHostMode, PageLifecycle};
+    use crate::host::{HostMode, HostedPagePlugin, Lifecycle};
     use vmux_test::{Driver, TempDir, TestCorePlugins};
 
     #[component]
@@ -228,7 +228,7 @@ mod tests {
             vmux_flex::FlexPlugin,
             FileWatchPlugin,
             HostedPagePlugin {
-                mode: PageHostMode::Headless,
+                mode: HostMode::Headless,
                 ..Default::default()
             },
             HotReloadPlugin,
@@ -257,7 +257,7 @@ mod tests {
         assert_eq!(app.world().resource::<ReloadCount>().0, 1);
         assert_eq!(
             app.world()
-                .get::<PageLifecycle>(page)
+                .get::<Lifecycle>(page)
                 .unwrap()
                 .scripts_evaluated,
             1

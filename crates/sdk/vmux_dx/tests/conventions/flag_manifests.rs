@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
 use vmux_flag::flag::Declaration;
-use vmux_manifest::manifest::{FeatureManifest, ManifestLocation};
+use vmux_manifest::manifest::{FeatureManifest, Location};
 
 use super::Workspace;
 
@@ -20,9 +20,9 @@ fn workspace_flag_declarations_references_and_catalog_are_valid() {
             if !crate_dir.is_dir() {
                 continue;
             }
-            let manifest_path = match ManifestLocation::try_from(crate_dir.as_path()) {
-                Ok(ManifestLocation(Some(path))) => path,
-                Ok(ManifestLocation(None)) => continue,
+            let manifest_path = match Location::try_from(crate_dir.as_path()) {
+                Ok(Location(Some(path))) => path,
+                Ok(Location(None)) => continue,
                 Err(error) => {
                     violations.push(error);
                     continue;

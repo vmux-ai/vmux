@@ -11,6 +11,7 @@ use vmux_ui::components::page_address::AddressSurface;
 use vmux_ui::transport::{HostBinding, PageHost};
 
 use super::*;
+use crate::Scope;
 
 #[derive(Default)]
 struct BindingHost(Cell<usize>);
@@ -37,7 +38,7 @@ fn BoundPage() -> Element {
 #[component]
 fn MountWithinAnotherPage() -> Element {
     let host = consume_context::<Rc<BindingHost>>();
-    let mut page = PageDom::from((
+    let mut page = Dom::from((
         BoundPage as PageComponent,
         crate::Instance::default(),
         host.binding(),
@@ -82,9 +83,9 @@ fn ClickableAddress() -> Element {
 fn address_background_and_navigation_buttons_have_independent_click_events() {
     let clicks = AddressClicks::default();
     let provided = clicks.clone();
-    let mut page = PageDom::from((
+    let mut page = Dom::from((
         ClickableAddress as PageComponent,
-        crate::Instance::from(move |scope: crate::PageScope<'_>| (&scope).extend([provided])),
+        Instance::from(move |scope: Scope<'_>| (&scope).extend([provided])),
     ));
     let initial = page.dom.rebuild_to_vec();
     let background = initial
@@ -158,9 +159,9 @@ fn Tracked() -> Element {
 fn full_rebuild_releases_the_previous_component_scopes() {
     let scopes = ActiveScopes::default();
     let provided = scopes.clone();
-    let mut page = PageDom::from((
+    let mut page = Dom::from((
         Tracked as PageComponent,
-        crate::Instance::from(move |scope: crate::PageScope<'_>| {
+        Instance::from(move |scope: Scope<'_>| {
             (&scope).extend([provided.clone()]);
         }),
     ));
@@ -176,15 +177,15 @@ fn full_rebuild_releases_the_previous_component_scopes() {
 
 #[test]
 fn document_recovery_reapplies_the_latest_instance_context() {
-    let mut page = PageDom::from((
+    let mut page = Dom::from((
         InstanceContext as PageComponent,
-        crate::Instance::from(|scope: crate::PageScope<'_>| (&scope).extend(["first".to_string()])),
+        Instance::from(|scope: Scope<'_>| (&scope).extend(["first".to_string()])),
     ));
     let _ = Vec::<u8>::from(&mut page);
     page.unflushed = false;
-    let _ = PageDomRebound::from((
+    let _ = DomRebound::from((
         &mut page,
-        crate::Instance::from(|scope: crate::PageScope<'_>| {
+        Instance::from(|scope: Scope<'_>| {
             (&scope).extend(["updated".to_string()]);
         }),
     ));
@@ -196,7 +197,7 @@ fn document_recovery_reapplies_the_latest_instance_context() {
 
 #[test]
 fn a_first_render_describes_a_document_that_does_not_exist_yet() {
-    let mut page = PageDom::from((Static as PageComponent, crate::Instance::default()));
+    let mut page = Dom::from((Static as PageComponent, crate::Instance::default()));
 
     assert!(
         !Vec::<u8>::from(&mut page).is_empty(),
@@ -206,7 +207,7 @@ fn a_first_render_describes_a_document_that_does_not_exist_yet() {
 
 #[test]
 fn a_render_that_changes_nothing_sends_nothing() {
-    let mut page = PageDom::from((Static as PageComponent, crate::Instance::default()));
+    let mut page = Dom::from((Static as PageComponent, crate::Instance::default()));
     let _ = Vec::<u8>::from(&mut page);
     page.unflushed = false;
 
@@ -224,7 +225,7 @@ fn no_further_batch_is_produced_until_the_last_one_is_acknowledged() {
         rsx! { button { onclick: move |_| count += 1, "{count}" } }
     }
 
-    let mut page = PageDom::from((Counting as PageComponent, crate::Instance::default()));
+    let mut page = Dom::from((Counting as PageComponent, crate::Instance::default()));
     let _ = Vec::<u8>::from(&mut page);
     let _ = EventOutcome::from((&mut page, click_on(ElementId(1)), ()));
 
@@ -251,7 +252,7 @@ fn a_controlled_field_carries_its_new_value_to_the_document() {
         }
     }
 
-    let mut page = PageDom::from((Field as PageComponent, crate::Instance::default()));
+    let mut page = Dom::from((Field as PageComponent, crate::Instance::default()));
     let _ = Vec::<u8>::from(&mut page);
     page.unflushed = false;
     let _ = EventOutcome::from((&mut page, click_on(ElementId(1)), ()));
@@ -267,17 +268,15 @@ fn a_controlled_field_carries_its_new_value_to_the_document() {
 
 #[test]
 fn updating_an_instance_renders_again_without_rebuilding_the_dom() {
-    let mut page = PageDom::from((
+    let mut page = Dom::from((
         InstanceContext as PageComponent,
-        crate::Instance::from(|scope: crate::PageScope<'_>| (&scope).extend(["first".to_string()])),
+        Instance::from(|scope: Scope<'_>| (&scope).extend(["first".to_string()])),
     ));
     let _ = Vec::<u8>::from(&mut page);
     page.unflushed = false;
-    let _ = PageDomRebound::from((
+    let _ = DomRebound::from((
         &mut page,
-        crate::Instance::from(|scope: crate::PageScope<'_>| {
-            (&scope).extend(["second".to_string()])
-        }),
+        Instance::from(|scope: Scope<'_>| (&scope).extend(["second".to_string()])),
     ));
 
     let batch = Option::<Vec<u8>>::from(&mut page).expect("the changed context dirties the page");
@@ -291,7 +290,7 @@ fn a_handler_that_prevents_the_default_is_reported_to_the_page() {
         rsx! { a { onclick: |event: Event<MouseData>| event.prevent_default(), "link" } }
     }
 
-    let mut page = PageDom::from((Preventing as PageComponent, crate::Instance::default()));
+    let mut page = Dom::from((Preventing as PageComponent, crate::Instance::default()));
     let _ = Vec::<u8>::from(&mut page);
 
     assert!(
@@ -307,7 +306,7 @@ fn a_handler_that_does_not_prevent_the_default_lets_the_browser_act() {
         rsx! { a { onclick: |_| {}, "link" } }
     }
 
-    let mut page = PageDom::from((Plain as PageComponent, crate::Instance::default()));
+    let mut page = Dom::from((Plain as PageComponent, crate::Instance::default()));
     let _ = Vec::<u8>::from(&mut page);
 
     assert!(!EventOutcome::from((&mut page, click_on(ElementId(1)), ())).prevent_default);
@@ -315,7 +314,7 @@ fn a_handler_that_does_not_prevent_the_default_lets_the_browser_act() {
 
 #[test]
 fn an_event_for_an_element_that_has_no_handler_is_answered_rather_than_dropped() {
-    let mut page = PageDom::from((Static as PageComponent, crate::Instance::default()));
+    let mut page = Dom::from((Static as PageComponent, crate::Instance::default()));
     let _ = Vec::<u8>::from(&mut page);
 
     assert!(
@@ -355,7 +354,7 @@ fn a_mounted_element_reaches_the_page_able_to_answer_for_itself() {
     }
 
     let backing = Focusable::default();
-    let mut page = PageDom::from((Mounting as PageComponent, crate::Instance::default()));
+    let mut page = Dom::from((Mounting as PageComponent, crate::Instance::default()));
     let _ = Vec::<u8>::from(&mut page);
     let _ = EventOutcome::from((
         &mut page,

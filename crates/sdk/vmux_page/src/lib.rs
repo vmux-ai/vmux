@@ -5,13 +5,12 @@ pub use extract::{ExtractUiStatePlugin, ExtractUiStateSet};
 pub use history_swipe::{HistoryDirection, HistorySwipe};
 #[cfg(feature = "host")]
 pub use host::{
-    AttachHostedPage, HostedPage, HostedPagePlugin, PageAppearance, PageBounds, PageFocusRequest,
-    PageHostConfig, PageHostMode, PageHostSet, PageLifecycle, PageRoot, PageScriptRequest,
-    PageStylesheet,
+    AttachHostedPage, Bounds, FocusRequest, HostConfig, HostMode, HostedPage, HostedPagePlugin,
+    Lifecycle, PageHostSet, Root, ScriptRequest, Stylesheet,
 };
 #[cfg(feature = "hot-reload")]
 pub use host_hot_reload::{HotReloadPlugin, HotReloadStylesheet, StylesheetReloaded};
-pub use instance::{Instance, InstanceContext, PageScope};
+pub use instance::{Instance, InstanceContext, Scope};
 pub use lifecycle::LifecycleUpdate;
 #[cfg(feature = "mobile")]
 pub use mobile::{MobileConfig, MobilePagePlugin, MobileRuntime};
@@ -19,11 +18,9 @@ pub use overlay_slot::{
     LayoutOverlayActivation, LayoutOverlayFrame, LayoutOverlayPlugin, LayoutOverlayRenderer,
     LayoutOverlayRenderers, LayoutOverlaySlots, RegisteredLayoutOverlay,
 };
-pub use page::{ContractBinding, DomPreserved, Page};
-pub use page_dom::{PageComponent, PageDom, PageDomRebound};
-pub use registration::{
-    CatalogPage, PageCatalog, PagePlacement, PagePlugin, PageRegistration, PageRegistrationId,
-};
+pub use page::{Appearance, ContractBinding, DomPreserved, Page};
+pub use page_dom::{Dom, PageComponent};
+pub use registration::{Catalog, CatalogPage, PagePlugin, Placement, Registration, RegistrationId};
 pub use shell::InterpreterShell;
 pub use vmux_api as api;
 #[cfg(feature = "host")]
@@ -31,13 +28,13 @@ pub use vmux_flex::FlexPlugin;
 pub use vmux_macro::page;
 #[cfg(native_webview)]
 pub use webview::{
-    Appearance, AssetReply, AssetResponse, Assets, BuiltWebView, Embedding, LifecycleSink, Outbox,
-    PageInteractiveState, PageNavigationCommitted, PageRouteState, PageSurfaceAppearance,
-    PlatformWebView, SiblingOrder, WebViewAppearance, WebViewCornerRadius, WebViewDomFlush,
-    WebViewEventDelivered, WebViewFocus, WebViewFocusRing, WebViewInteractionDisabled,
-    WebViewLoadEvent, WebViewNavigation, WebViewOpacity, WebViewPlatformContext,
-    WebViewPresentationSettled, WebViewReload, WebViewSiblingOrder, WryWebView, WryWebViewBuilder,
-    WryWebViewPlugin, WryWebViewSet, WryWebViewState, WryWebViews,
+    AssetReply, AssetResponse, Assets, BuiltWebView, Embedding, InteractiveState, LifecycleSink,
+    NavigationCommitted, Outbox, PlatformWebView, RouteState, SiblingOrder, SurfaceAppearance,
+    WebViewAppearance, WebViewCornerRadius, WebViewDomFlush, WebViewEventDelivered, WebViewFocus,
+    WebViewFocusRing, WebViewInteractionDisabled, WebViewLoadEvent, WebViewNavigation,
+    WebViewOpacity, WebViewPlatformContext, WebViewPresentationSettled, WebViewReload,
+    WebViewSiblingOrder, WryWebView, WryWebViewBuilder, WryWebViewPlugin, WryWebViewSet,
+    WryWebViewState, WryWebViews,
 };
 
 #[cfg(feature = "bridge")]

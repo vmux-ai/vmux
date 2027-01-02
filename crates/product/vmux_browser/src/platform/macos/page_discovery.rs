@@ -15,7 +15,7 @@ use vmux_contract::layout::surface::{LayoutCef, SurfaceHandoff};
 use vmux_contract::layout::tab::Layer as PresentationLayer;
 use vmux_ecs::page::HostsPage;
 use vmux_ecs::{Dirty, PageMetadata};
-use vmux_page::{PagePlacement, PageRegistration};
+use vmux_page::{Placement, Registration};
 
 use super::native_focus::HostedSurface;
 use crate::present::WindowFrameQueries;
@@ -57,28 +57,28 @@ pub(crate) struct PageDiscoverySet;
 
 #[derive(Clone, Copy)]
 pub(crate) struct PageClaim {
-    registration: PageRegistration,
+    registration: Registration,
     archetype: ArchetypeId,
     instance_present: bool,
     host_window: Option<Entity>,
     priority: (u8, usize),
 }
 
-impl TryFrom<(EntityRef<'_>, &[PageRegistration], Option<Entity>)> for PageClaim {
+impl TryFrom<(EntityRef<'_>, &[Registration], Option<Entity>)> for PageClaim {
     type Error = ();
 
     fn try_from(
-        (entity, registrations, host_window): (EntityRef<'_>, &[PageRegistration], Option<Entity>),
+        (entity, registrations, host_window): (EntityRef<'_>, &[Registration], Option<Entity>),
     ) -> Result<Self, Self::Error> {
-        let mut selected: Option<(PageRegistration, (u8, usize))> = None;
+        let mut selected: Option<(Registration, (u8, usize))> = None;
         for &registration in registrations {
             match registration.placement {
-                PagePlacement::Layout => {
+                Placement::Layout => {
                     if !entity.contains::<LayoutCef>() {
                         continue;
                     }
                 }
-                PagePlacement::Pane | PagePlacement::Modal => {
+                Placement::Pane | Placement::Modal => {
                     if !entity.contains::<HostsPage>() || entity.contains::<LayoutCef>() {
                         continue;
                     }
@@ -144,10 +144,10 @@ impl TryFrom<(EntityRef<'_>, &[PageRegistration], Option<Entity>)> for PageClaim
 
 #[derive(Default)]
 pub(crate) struct PageDiscovery {
-    registrations: Vec<PageRegistration>,
+    registrations: Vec<Registration>,
     pub(crate) claims: EntityHashMap<PageClaim>,
     candidates: EntityHashSet,
-    pub(crate) wanted: Vec<(Entity, PageRegistration, (u8, usize), bool)>,
+    pub(crate) wanted: Vec<(Entity, Registration, (u8, usize), bool)>,
     pub(crate) released: Vec<Entity>,
     pub(crate) retry: EntityHashSet,
 }
@@ -171,19 +171,19 @@ pub(crate) struct OpenScratch {
 fn mark_candidate_added<C: Component>(event: On<Add<C>>, mut commands: Commands) {
     commands
         .entity(event.entity)
-        .try_insert(Dirty::<PageRegistration>::default());
+        .try_insert(Dirty::<Registration>::default());
 }
 
 fn mark_candidate_removed<C: Component>(event: On<Remove<C>>, mut commands: Commands) {
     commands
         .entity(event.entity)
-        .try_insert(Dirty::<PageRegistration>::default());
+        .try_insert(Dirty::<Registration>::default());
 }
 
 fn begin_discovery(
-    registrations: Query<Ref<PageRegistration>>,
+    registrations: Query<Ref<Registration>>,
     presentations: Query<(), Changed<PresentationLayer>>,
-    mut removed_registrations: RemovedComponents<PageRegistration>,
+    mut removed_registrations: RemovedComponents<Registration>,
     mut removed_host_windows: RemovedComponents<HostWindow>,
     mut removed_parents: RemovedComponents<ChildOf>,
     mut scratch: Single<&mut OpenScratch>,
@@ -243,7 +243,7 @@ fn collect_candidates(
         Query<Entity, Or<(Changed<PageMetadata>, Changed<SurfaceHandoff>)>>,
     )>,
     host_tree: Query<Entity, Or<(Changed<HostWindow>, Changed<ChildOf>)>>,
-    dirty: Query<Entity, With<Dirty<PageRegistration>>>,
+    dirty: Query<Entity, With<Dirty<Registration>>>,
     mut removed_hosted: RemovedComponents<HostsPage>,
     mut removed_layout: RemovedComponents<LayoutCef>,
     mut scratch: Single<&mut OpenScratch>,
@@ -289,7 +289,7 @@ fn collect_candidates(
     page_candidates.extend(removed_layout.read());
     for entity in dirty.iter() {
         if let Ok(mut entity) = commands.get_entity(entity) {
-            entity.try_remove::<Dirty<PageRegistration>>();
+            entity.try_remove::<Dirty<Registration>>();
         }
     }
 }

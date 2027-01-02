@@ -4,7 +4,7 @@ use bevy_log::prelude::*;
 use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
 use vmux_cef::core::prelude::BinIpcNavigationRevision;
 use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
-use vmux_page::{PageNavigationCommitted, WryWebViews};
+use vmux_page::{NavigationCommitted, WryWebViews};
 
 use super::native_focus::HostedSurfaceGeneration;
 use crate::page_backend::{
@@ -209,7 +209,7 @@ fn submit_scripts(
 fn submit_snapshots(
     mut requests: PopulatedMessageReader<PageSnapshotDispatch>,
     If(views): If<NonSend<WryWebViews>>,
-    committed: Query<&PageNavigationCommitted>,
+    committed: Query<&NavigationCommitted>,
     channel: Res<WkWebViewSnapshotChannel>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
     metadata_q: Query<(Option<&vmux_ecs::PageMetadata>, Option<&ChildOf>)>,
@@ -263,7 +263,7 @@ fn submit_snapshots(
 fn submit_evals(
     mut requests: PopulatedMessageReader<PageEvalDispatch>,
     If(views): If<NonSend<WryWebViews>>,
-    committed: Query<&PageNavigationCommitted>,
+    committed: Query<&NavigationCommitted>,
     channel: Res<WkWebViewEvalChannel>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
     mut dispatched: Single<&mut PageDispatchedEvals>,

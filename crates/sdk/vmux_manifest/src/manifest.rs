@@ -90,13 +90,13 @@ pub struct FeatureManifest {
     #[serde(default)]
     pub mcp_servers: Vec<McpServer>,
     #[serde(default)]
-    pub settings: ManifestSection,
+    pub settings: Section,
     #[serde(default)]
-    pub policy: ManifestSection,
+    pub policy: Section,
     #[serde(default)]
-    pub policies: ManifestSection,
+    pub policies: Section,
     #[serde(default)]
-    pub session: ManifestSection,
+    pub session: Section,
 }
 
 impl FeatureManifest {
@@ -134,9 +134,9 @@ impl FromStr for FeatureManifest {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ManifestLocation(pub Option<PathBuf>);
+pub struct Location(pub Option<PathBuf>);
 
-impl TryFrom<&Path> for ManifestLocation {
+impl TryFrom<&Path> for Location {
     type Error = String;
 
     fn try_from(crate_dir: &Path) -> Result<Self, Self::Error> {
@@ -167,15 +167,15 @@ impl TryFrom<&Path> for ManifestLocation {
 
 #[derive(Clone, Default, Deserialize)]
 #[serde(transparent)]
-pub struct ManifestSection(Option<Box<RawValue>>);
+pub struct Section(Option<Box<RawValue>>);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParsedManifestSection<T>(pub Option<T>);
 
-impl<T: DeserializeOwned> TryFrom<&ManifestSection> for ParsedManifestSection<T> {
+impl<T: DeserializeOwned> TryFrom<&Section> for ParsedManifestSection<T> {
     type Error = ManifestError;
 
-    fn try_from(section: &ManifestSection) -> Result<Self, Self::Error> {
+    fn try_from(section: &Section) -> Result<Self, Self::Error> {
         section
             .0
             .as_deref()

@@ -5,7 +5,7 @@ use bevy_ecs::prelude::{
 };
 use bevy_window::prelude::Window;
 use vmux_contract::layout::window::FocusedWindow;
-use vmux_page::{Page, PagePlacement};
+use vmux_page::{Page, Placement};
 
 use crate::host_focus::{HostFocusIntent, HostFocusTarget};
 
@@ -42,7 +42,7 @@ pub(crate) enum FocusSet {
 
 #[derive(Component, Clone)]
 pub(crate) struct HostedSurface {
-    pub(crate) placement: PagePlacement,
+    pub(crate) placement: Placement,
     pub(crate) page: &'static Page,
     pub(crate) window: Entity,
     pub(crate) url: String,
@@ -106,7 +106,7 @@ fn select(
     } else if intent.kind == HostFocusTarget::LayoutView {
         let mut wanted = None;
         for (entity, surface, generation) in &hosted {
-            if surface.placement == PagePlacement::Layout
+            if surface.placement == Placement::Layout
                 && active_window.is_none_or(|window| surface.window == window)
             {
                 wanted = Some((surface.window, entity, generation.0));
@@ -171,7 +171,7 @@ fn confirm(
         };
         let requested = match intent.kind {
             HostFocusTarget::LayoutView => {
-                surface.placement == PagePlacement::Layout
+                surface.placement == Placement::Layout
                     && focused_window
                         .entity()
                         .is_none_or(|window| surface.window == window)
@@ -279,7 +279,7 @@ mod tests {
             self.app.world_mut().spawn(Window::default()).id()
         }
 
-        fn surface(&mut self, window: Entity, placement: PagePlacement) -> Entity {
+        fn surface(&mut self, window: Entity, placement: Placement) -> Entity {
             static TEST_PAGE: Page = Page {
                 url: "vmux://native-focus-test",
                 component: || panic!("unused test page"),
@@ -353,7 +353,7 @@ mod tests {
     fn failed_delivery_retries_and_success_suppresses_unchanged_focus() {
         let mut fixture = FocusFixture::new();
         let window = fixture.window();
-        let surface = fixture.surface(window, PagePlacement::Pane);
+        let surface = fixture.surface(window, Placement::Pane);
         fixture.focus_hosted(surface);
         fixture.app.update();
         fixture.accept();
@@ -368,7 +368,7 @@ mod tests {
     fn changing_surface_generation_requires_new_delivery() {
         let mut fixture = FocusFixture::new();
         let window = fixture.window();
-        let surface = fixture.surface(window, PagePlacement::Pane);
+        let surface = fixture.surface(window, Placement::Pane);
         fixture.focus_hosted(surface);
         fixture.accept();
         fixture.app.update();
@@ -387,8 +387,8 @@ mod tests {
         let mut fixture = FocusFixture::new();
         let first = fixture.window();
         let second = fixture.window();
-        let first_surface = fixture.surface(first, PagePlacement::Layout);
-        let second_surface = fixture.surface(second, PagePlacement::Layout);
+        let first_surface = fixture.surface(first, Placement::Layout);
+        let second_surface = fixture.surface(second, Placement::Layout);
         fixture.focus_layout();
         fixture.accept();
         fixture.app.world_mut().entity_mut(first).insert(Active);
@@ -417,7 +417,7 @@ mod tests {
         let mut fixture = FocusFixture::new();
         let first = fixture.window();
         let second = fixture.window();
-        let surface = fixture.surface(first, PagePlacement::Pane);
+        let surface = fixture.surface(first, Placement::Pane);
         fixture.focus_hosted(surface);
         fixture.accept();
         fixture.app.update();
@@ -436,7 +436,7 @@ mod tests {
     fn leaving_hosted_focus_requires_delivery_when_the_surface_returns() {
         let mut fixture = FocusFixture::new();
         let window = fixture.window();
-        let surface = fixture.surface(window, PagePlacement::Pane);
+        let surface = fixture.surface(window, Placement::Pane);
         fixture.focus_hosted(surface);
         fixture.accept();
         fixture.app.update();
@@ -451,7 +451,7 @@ mod tests {
     fn same_update_window_reattachment_retires_delivery_history() {
         let mut fixture = FocusFixture::new();
         let window = fixture.window();
-        let surface = fixture.surface(window, PagePlacement::Pane);
+        let surface = fixture.surface(window, Placement::Pane);
         fixture.focus_hosted(surface);
         fixture.accept();
         fixture.app.update();
@@ -474,7 +474,7 @@ mod tests {
     fn same_update_surface_reattachment_retires_delivery_history() {
         let mut fixture = FocusFixture::new();
         let window = fixture.window();
-        let surface = fixture.surface(window, PagePlacement::Pane);
+        let surface = fixture.surface(window, Placement::Pane);
         fixture.focus_hosted(surface);
         fixture.accept();
         fixture.app.update();
@@ -498,7 +498,7 @@ mod tests {
     fn a_retired_window_attempt_cannot_acknowledge_its_replacement() {
         let mut fixture = FocusFixture::new();
         let window = fixture.window();
-        let surface = fixture.surface(window, PagePlacement::Pane);
+        let surface = fixture.surface(window, Placement::Pane);
         fixture.focus_hosted(surface);
         fixture.hold();
         fixture.app.update();
@@ -526,7 +526,7 @@ mod tests {
     fn a_retired_surface_attempt_cannot_acknowledge_a_new_generation() {
         let mut fixture = FocusFixture::new();
         let window = fixture.window();
-        let surface = fixture.surface(window, PagePlacement::Pane);
+        let surface = fixture.surface(window, Placement::Pane);
         fixture.focus_hosted(surface);
         fixture.hold();
         fixture.app.update();
