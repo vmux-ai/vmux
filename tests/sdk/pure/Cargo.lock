@@ -4262,6 +4262,7 @@ dependencies = [
  "tracing",
  "url",
  "vmux_ecs",
+ "vmux_path",
  "vmux_time",
  "webpki-roots",
 ]
