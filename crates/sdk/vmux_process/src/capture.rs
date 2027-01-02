@@ -209,22 +209,14 @@ impl From<SgrStyle<'_>> for String {
 
 #[cfg(test)]
 mod tests {
-    use std::io;
-
     use tokio::sync::broadcast;
 
     use super::*;
     use crate::emulator::{EmulatorScrolled, TerminalEmulator};
-    use crate::pty::PtyInputWriter;
 
     fn make_emulator(cols: u16, rows: u16) -> TerminalEmulator {
         let (tx, _rx) = broadcast::channel(16);
-        TerminalEmulator::new(
-            cols,
-            rows,
-            PtyInputWriter::from(Box::new(io::sink()) as Box<dyn io::Write + Send>),
-            tx,
-        )
+        TerminalEmulator::new(cols, rows, tx)
     }
 
     #[test]

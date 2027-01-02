@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, Write};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::mpsc;
 use std::time::Duration;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::runtime::Handle;
 use url::Url;
 use vmux_http::StatusCode;
@@ -74,12 +74,8 @@ impl TryFrom<RemoteStdioLoop<'_>> for () {
                     auth,
                     runtime: loop_cfg.runtime,
                 };
-                SseStdioDone::try_from((
-                    &sse_loop,
-                    &mut reader as &mut dyn BufRead,
-                    Arc::new(Mutex::new(io::stdout())),
-                ))
-                .map(|_| ())
+                SseStdioDone::try_from((&sse_loop, &mut reader as &mut dyn BufRead, io::stdout()))
+                    .map(|_| ())
             }
             ServerSpec::Stdio { .. } => unreachable!(),
         }
@@ -167,13 +163,11 @@ pub(super) struct SseStdioLoop<'a> {
 #[derive(Debug)]
 pub(super) struct SseStdioDone;
 
-impl<W: Write + Send + 'static> TryFrom<(&SseStdioLoop<'_>, &mut dyn BufRead, Arc<Mutex<W>>)>
-    for SseStdioDone
-{
+impl<W: Write + Send + 'static> TryFrom<(&SseStdioLoop<'_>, &mut dyn BufRead, W)> for SseStdioDone {
     type Error = String;
 
     fn try_from(
-        (loop_cfg, reader, writer): (&SseStdioLoop<'_>, &mut dyn BufRead, Arc<Mutex<W>>),
+        (loop_cfg, reader, mut writer): (&SseStdioLoop<'_>, &mut dyn BufRead, W),
     ) -> Result<Self, Self::Error> {
         let is_oauth = matches!(loop_cfg.auth, AuthSpec::OAuth { .. });
         let client = AsyncHttpClient::try_from(Duration::from_secs(15))
@@ -218,15 +212,14 @@ impl<W: Write + Send + 'static> TryFrom<(&SseStdioLoop<'_>, &mut dyn BufRead, Ar
         let pump = SseFramePump {
             max_bytes: MAX_EVENT_BYTES,
         };
-        let sse_task = SsePumpTask::from((pump, loop_cfg.runtime, response, leftover, sender)).0;
-        let sink = Arc::clone(&writer);
+        let sse_task =
+            SsePumpTask::from((pump, loop_cfg.runtime, response, leftover, sender.clone())).0;
         let writer_task = loop_cfg.runtime.spawn_blocking(move || {
             let io = JsonRpcIo {
                 max_bytes: MAX_EVENT_BYTES,
             };
             while let Ok(frame) = receiver.recv() {
-                let mut out = sink.lock().unwrap_or_else(|error| error.into_inner());
-                if JsonRpcWritten::try_from((&io, &mut *out, &frame)).is_err() {
+                if JsonRpcWritten::try_from((&io, &mut writer, &frame)).is_err() {
                     break;
                 }
             }
@@ -240,18 +233,20 @@ impl<W: Write + Send + 'static> TryFrom<(&SseStdioLoop<'_>, &mut dyn BufRead, Ar
                 header_env: loop_cfg.header_env,
                 bearer_env: loop_cfg.bearer_env,
                 auth: loop_cfg.auth,
-                writer: &*writer,
+                writer: &sender,
             },
             reader,
         ))
         .map(|_| Self);
         sse_task.abort();
-        drop(writer_task);
+        let _ = loop_cfg.runtime.block_on(sse_task);
+        drop(sender);
+        let _ = loop_cfg.runtime.block_on(writer_task);
         result
     }
 }
 
-struct SseStdinPump<'a, W> {
+struct SseStdinPump<'a> {
     relay: &'a HttpRelay,
     endpoint: &'a str,
     url: &'a str,
@@ -259,17 +254,15 @@ struct SseStdinPump<'a, W> {
     header_env: &'a BTreeMap<String, String>,
     bearer_env: Option<&'a str>,
     auth: &'a AuthSpec,
-    writer: &'a Mutex<W>,
+    writer: &'a mpsc::SyncSender<Value>,
 }
 
 struct SseStdinDrained;
 
-impl<W: Write> TryFrom<(SseStdinPump<'_, W>, &mut dyn BufRead)> for SseStdinDrained {
+impl TryFrom<(SseStdinPump<'_>, &mut dyn BufRead)> for SseStdinDrained {
     type Error = String;
 
-    fn try_from(
-        (pump, reader): (SseStdinPump<'_, W>, &mut dyn BufRead),
-    ) -> Result<Self, Self::Error> {
+    fn try_from((pump, reader): (SseStdinPump<'_>, &mut dyn BufRead)) -> Result<Self, Self::Error> {
         let io = JsonRpcIo {
             max_bytes: MAX_EVENT_BYTES,
         };
@@ -286,16 +279,17 @@ impl<W: Write> TryFrom<(SseStdinPump<'_, W>, &mut dyn BufRead)> for SseStdinDrai
             let message: Value = match serde_json::from_str(trimmed) {
                 Ok(value) => value,
                 Err(error) => {
-                    let mut out = pump
-                        .writer
-                        .lock()
-                        .unwrap_or_else(|error| error.into_inner());
-                    JsonRpcWritten::try_from((
-                        &io,
-                        &mut *out,
-                        None,
-                        format!("invalid JSON-RPC input: {error}"),
-                    ))?;
+                    let payload = json!({
+                        "jsonrpc": "2.0",
+                        "id": Value::Null,
+                        "error": {
+                            "code": -32000,
+                            "message": format!("invalid JSON-RPC input: {error}"),
+                        }
+                    });
+                    pump.writer
+                        .send(payload)
+                        .map_err(|_| "MCP stdio writer closed".to_string())?;
                     continue;
                 }
             };
@@ -311,23 +305,25 @@ impl<W: Write> TryFrom<(SseStdinPump<'_, W>, &mut dyn BufRead)> for SseStdinDrai
                 body: trimmed,
             }) {
                 Ok(RelayResponseFrames(frames)) => {
-                    if !frames.is_empty() {
-                        let mut out = pump
-                            .writer
-                            .lock()
-                            .unwrap_or_else(|error| error.into_inner());
-                        for frame in frames {
-                            JsonRpcWritten::try_from((&io, &mut *out, &frame))?;
-                        }
+                    for frame in frames {
+                        pump.writer
+                            .send(frame)
+                            .map_err(|_| "MCP stdio writer closed".to_string())?;
                     }
                 }
                 Err(error) => {
                     if let Some(id) = request_id {
-                        let mut out = pump
-                            .writer
-                            .lock()
-                            .unwrap_or_else(|error| error.into_inner());
-                        JsonRpcWritten::try_from((&io, &mut *out, Some(id), error))?;
+                        let payload = json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "error": {
+                                "code": -32000,
+                                "message": error,
+                            }
+                        });
+                        pump.writer
+                            .send(payload)
+                            .map_err(|_| "MCP stdio writer closed".to_string())?;
                     }
                 }
             }

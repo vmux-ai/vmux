@@ -151,16 +151,12 @@ impl From<(CopyModeFind, &TerminalEmulator, u16, u16, u16, bool)> for LineSearch
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io;
     use tokio::sync::broadcast;
-
-    use crate::pty::PtyInputWriter;
 
     #[test]
     fn repeat_find_advances_past_adjacent_till_target() {
         let (tx, _) = broadcast::channel(8);
-        let writer = PtyInputWriter::from(Box::new(io::sink()) as Box<dyn io::Write + Send>);
-        let mut emulator = TerminalEmulator::new(20, 2, writer, tx);
+        let mut emulator = TerminalEmulator::new(20, 2, tx);
         emulator.advance_term_only(b"foo_bar_baz");
         let ((col1, row1), last) =
             CopyModeFindOutcome::from((&CopyModeKey::TillForward('_'), 0, 0, None, &emulator, 20))

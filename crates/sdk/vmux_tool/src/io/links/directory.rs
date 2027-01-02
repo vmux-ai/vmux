@@ -3,10 +3,11 @@ use std::fs::File;
 use std::io::{self, ErrorKind};
 #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
 use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Weak};
 
 use super::paths::{LinkMatch, LinkPaths};
-use super::{PathChanged, PathReceipt};
+use super::{PathChanged, PathReceipt, Receipt};
 #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
 use crate::platform::OpenedDirectory;
 use crate::platform::{
@@ -24,7 +25,7 @@ pub(super) struct OwnedDirectory {
     pub(super) name: OsString,
     pub(super) directory: NativeDirectory,
     pub(super) private: bool,
-    pub(super) cleanup: Weak<Mutex<Vec<PrivateCleanup>>>,
+    pub(super) cleanup: Weak<Receipt>,
 }
 
 pub(super) struct PrivateCleanup {
@@ -80,16 +81,20 @@ impl TryFrom<&UnverifiedDirectory> for () {
 impl Drop for OwnedDirectory {
     fn drop(&mut self) {
         if self.private
-            && let Some(cleanup) = self.cleanup.upgrade()
+            && let Some(receipt) = self.cleanup.upgrade()
         {
-            cleanup
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push(PrivateCleanup {
+            receipt.private_len.fetch_add(1, Ordering::AcqRel);
+            if receipt
+                .private_tx
+                .send(PrivateCleanup {
                     parent: self.parent.clone(),
                     name: self.name.clone(),
                     directory: self.directory.clone(),
-                });
+                })
+                .is_err()
+            {
+                receipt.private_len.fetch_sub(1, Ordering::AcqRel);
+            }
         }
     }
 }
@@ -180,12 +185,8 @@ impl
             )) {
                 Ok(_) => return Ok(Self::from(receipt)),
                 Err(error) => {
-                    receipt
-                        .0
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .displaced
-                        .push(entry);
+                    receipt.0.displaced_len.fetch_add(1, Ordering::AcqRel);
+                    let _ = receipt.0.displaced_tx.send(entry);
                     return Err(error.to_string());
                 }
             }
@@ -194,12 +195,8 @@ impl
             let retained = DirectoryLocation::try_from(&*entry.slot.directory.file)
                 .map(|location| location.0)
                 .unwrap_or_else(|_| pair.target.clone());
-            receipt
-                .0
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .displaced
-                .push(entry);
+            receipt.0.displaced_len.fetch_add(1, Ordering::AcqRel);
+            let _ = receipt.0.displaced_tx.send(entry);
             return Err(format!(
                 "link replacement retained at {}: {error}",
                 retained.display()
@@ -223,24 +220,10 @@ impl TryFrom<(&NativeDirectory, &OsStr, bool)> for NativeDirectory {
     }
 }
 
-type PrivateQueue = Arc<Mutex<Vec<PrivateCleanup>>>;
-
-impl
-    TryFrom<(
-        NativeDirectory,
-        &mut Vec<UnverifiedDirectory>,
-        &PrivateQueue,
-    )> for OwnedDirectory
-{
+impl TryFrom<(&PathReceipt, NativeDirectory)> for OwnedDirectory {
     type Error = io::Error;
 
-    fn try_from(
-        (parent, unverified, private): (
-            NativeDirectory,
-            &mut Vec<UnverifiedDirectory>,
-            &PrivateQueue,
-        ),
-    ) -> io::Result<Self> {
+    fn try_from((receipt, parent): (&PathReceipt, NativeDirectory)) -> io::Result<Self> {
         for _ in 0..8 {
             let name = OsString::from(format!(".vmux-link-{}", uuid::Uuid::new_v4().simple()));
             match PrivateSubdirCreated::try_from((&*parent.file, name.as_os_str())) {
@@ -248,23 +231,94 @@ impl
                 Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
                 Err(error) => return Err(error),
             }
-            unverified.push(UnverifiedDirectory {
-                parent: parent.clone(),
-                name: name.clone(),
-            });
-            let directory = NativeDirectory::try_from((&parent, name.as_os_str(), true))?;
-            unverified.pop();
+            let directory = match NativeDirectory::try_from((&parent, name.as_os_str(), true)) {
+                Ok(directory) => directory,
+                Err(error) => {
+                    receipt.0.unverified_len.fetch_add(1, Ordering::AcqRel);
+                    let _ = receipt
+                        .0
+                        .unverified_tx
+                        .send(UnverifiedDirectory { parent, name });
+                    return Err(error);
+                }
+            };
             return Ok(Self {
                 parent,
                 name,
                 directory,
                 private: true,
-                cleanup: Arc::downgrade(private),
+                cleanup: Arc::downgrade(&receipt.0),
             });
         }
         Err(io::Error::other(
             "native link staging collisions exceeded limit",
         ))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct OwnedDirectoryRemoved;
+
+impl TryFrom<(&PathReceipt, &OwnedDirectory)> for OwnedDirectoryRemoved {
+    type Error = io::Error;
+
+    fn try_from((handle, directory): (&PathReceipt, &OwnedDirectory)) -> io::Result<Self> {
+        let current =
+            match OpenedEntry::try_from((&*directory.parent.file, directory.name.as_os_str())) {
+                Ok(current) => current.0,
+                Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Self),
+                Err(error) => return Err(error),
+            };
+        if !SameFile::try_from((&current, &*directory.directory.file))?.0 {
+            return Ok(Self);
+        }
+        let slot = OwnedDirectory::try_from((handle, directory.parent.clone()))?;
+        let holder = OsString::from("entry");
+        ExclusiveRenameAt::try_from((
+            &*directory.parent.file,
+            directory.name.as_os_str(),
+            &*slot.directory.file,
+            holder.as_os_str(),
+        ))?;
+        let entry = DisplacedEntry {
+            parent: directory.parent.clone(),
+            name: directory.name.clone(),
+            slot,
+            holder,
+        };
+        let moved =
+            match OpenedEntry::try_from((&*entry.slot.directory.file, entry.holder.as_os_str())) {
+                Ok(moved) => moved.0,
+                Err(error) => {
+                    handle.0.displaced_len.fetch_add(1, Ordering::AcqRel);
+                    let _ = handle.0.displaced_tx.send(entry);
+                    return Err(error);
+                }
+            };
+        let same = SameFile::try_from((&moved, &*directory.directory.file)).map(|same| same.0);
+        if matches!(same, Ok(true)) {
+            match UnlinkedAt::try_from((
+                &*entry.slot.directory.file,
+                entry.holder.as_os_str(),
+                true,
+            )) {
+                Ok(_) => return Ok(Self),
+                Err(error) if error.kind() == ErrorKind::DirectoryNotEmpty => {}
+                Err(error) => {
+                    if <()>::try_from(&entry).is_err() {
+                        handle.0.displaced_len.fetch_add(1, Ordering::AcqRel);
+                        let _ = handle.0.displaced_tx.send(entry);
+                    }
+                    return Err(error);
+                }
+            }
+        }
+        if let Err(error) = <()>::try_from(&entry) {
+            handle.0.displaced_len.fetch_add(1, Ordering::AcqRel);
+            let _ = handle.0.displaced_tx.send(entry);
+            return Err(error);
+        }
+        same.map(|_| Self)
     }
 }
 

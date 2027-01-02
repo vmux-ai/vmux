@@ -1,4 +1,4 @@
-use std::mem;
+use std::sync::atomic::Ordering;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -93,13 +93,14 @@ fn receive(
         capture.suppressed.clear();
         capture.routed.clear();
     }
-    let mut mailbox = inbox.0.0.lock().unwrap_or_else(|error| error.into_inner());
-    if mem::take(&mut mailbox.reset) {
+    if inbox.0.reset.swap(false, Ordering::AcqRel) {
         for (window, _) in &windows {
             writer.write(PointerInput::from(window));
         }
     }
-    for input in mailbox.pending.drain(..) {
+    let pending = inbox.0.receiver.drain();
+    inbox.0.latest.send_replace(Vec::new());
+    for input in pending {
         writer.write(input);
     }
 }
@@ -236,10 +237,5 @@ fn publish(If(inbox): If<Single<&PointerInbox>>, windows: Query<(Entity, &Window
             origins.push(PointerOrigin::from((entity, native_window, pointer)));
         }
     }
-    inbox
-        .0
-        .0
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .origins = origins;
+    inbox.0.origins.send_replace(origins);
 }

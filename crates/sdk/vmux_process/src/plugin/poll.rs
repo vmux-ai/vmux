@@ -29,7 +29,7 @@ pub(super) struct PollProcess {
     pub(super) id: &'static ProcessId,
     pub(super) shell: &'static ProcessShell,
     pub(super) size: &'static ProcessSize,
-    pub(super) input: &'static ProcessInput,
+    pub(super) input: &'static mut ProcessInput,
     pub(super) updates: &'static ProcessUpdates,
     pub(super) pty: &'static mut ProcessPty,
     pub(super) emulator: &'static mut ProcessEmulator,
@@ -62,7 +62,7 @@ impl
     From<(
         &mut Query<'_, '_, ProcessOutputMetaRow>,
         Entity,
-        (&ProcessInput, &ProcessUpdates),
+        (&mut ProcessInput, &ProcessUpdates),
         &mut NativePty,
         &mut TerminalEmulator,
         &mut ProcessExit,
@@ -72,7 +72,7 @@ impl
         (meta, entity, (input, updates), pty, emulator, exit): (
             &mut Query<'_, '_, ProcessOutputMetaRow>,
             Entity,
-            (&ProcessInput, &ProcessUpdates),
+            (&mut ProcessInput, &ProcessUpdates),
             &mut NativePty,
             &mut TerminalEmulator,
             &mut ProcessExit,
@@ -118,23 +118,22 @@ impl
                 let _ = row.raw_output.0.send(data.clone());
             }
             let _ = emulator.write(&data);
+            for reply in emulator.grid.pending_replies.drain(..) {
+                let _ = input.0.writer.get().write_all(&reply);
+            }
             let events = ParsedShellEvents::from((&mut emulator.shell_events, data.as_slice())).0;
             let markers = RunMarkers::from((&mut emulator.run_marker, data.as_slice())).0;
             for event in events {
                 match event {
                     ShellEvent::Directory(cwd) => row.directory.0 = cwd,
                     ShellEvent::CommandStart => {
-                        if let Ok(mut shell_input) = input.0.shell_input.lock() {
-                            let _ = ShellInputApplied::from((&mut *shell_input, true));
-                        }
+                        let _ = ShellInputApplied::from((&mut input.0.shell_input, true));
                         let _ = updates
                             .0
                             .send(Update::CommandLifecycle(CommandLifecycle::Started));
                     }
                     ShellEvent::CommandEnd(exit_code) => {
-                        if let Ok(mut shell_input) = input.0.shell_input.lock() {
-                            let _ = ShellInputApplied::from((&mut *shell_input, false));
-                        }
+                        let _ = ShellInputApplied::from((&mut input.0.shell_input, false));
                         row.command_status.ended_seq = row.command_status.ended_seq.wrapping_add(1);
                         row.command_status.last_exit = exit_code;
                         let _ = updates
@@ -181,7 +180,7 @@ impl ProcessPoll<'_, '_> {
         let outcome = DrainOutcome::from((
             &mut self.meta,
             entity,
-            (process.input, process.updates),
+            (&mut *process.input, process.updates),
             &mut *pty,
             &mut *emulator,
             &mut *process.exit,

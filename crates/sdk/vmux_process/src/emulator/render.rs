@@ -124,20 +124,16 @@ impl From<CellColor> for TermColor {
 
 #[cfg(test)]
 mod tests {
-    use std::io;
-
     use tokio::sync::broadcast;
     use vmux_api::{FLAG_HIDDEN, FLAG_UNDERCURL};
 
     use super::*;
     use crate::emulator::TerminalEmulator;
-    use crate::pty::PtyInputWriter;
 
     #[test]
     fn extracts_osc8_hyperlinks_and_filters_disallowed_schemes() {
         let (tx, _) = broadcast::channel(8);
-        let writer = PtyInputWriter::from(Box::new(io::sink()) as Box<dyn io::Write + Send>);
-        let mut emu = TerminalEmulator::new(60, 4, writer, tx);
+        let mut emu = TerminalEmulator::new(60, 4, tx);
         emu.advance_term_only(
             b"\x1b]8;;https://vmux.ai/docs\x1b\\docs\x1b]8;;\x1b\\ \x1b]8;;javascript:alert(1)\x1b\\bad\x1b]8;;\x1b\\",
         );
@@ -156,8 +152,7 @@ mod tests {
     #[test]
     fn extracts_undercurl_colored_underline_and_hidden_sgr_flags() {
         let (tx, _) = broadcast::channel(8);
-        let writer = PtyInputWriter::from(Box::new(io::sink()) as Box<dyn io::Write + Send>);
-        let mut emu = TerminalEmulator::new(40, 4, writer, tx);
+        let mut emu = TerminalEmulator::new(40, 4, tx);
         emu.advance_term_only(b"\x1b[4:3;58;2;255;0;128merr\x1b[0m \x1b[8msec\x1b[0m");
         let line = TermLine::from(TermRowRef {
             emulator: &emu,

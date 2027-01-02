@@ -1,8 +1,5 @@
 use std::io::Write;
-use std::sync::{
-    Arc, Mutex,
-    atomic::{AtomicBool, Ordering},
-};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use bevy_ecs::prelude::*;
@@ -23,63 +20,51 @@ use crate::shell_integration::{ShellInput, ShellInputApplied, ShellIntegration};
 #[derive(Component)]
 pub(crate) struct ProcessPty(pub(crate) SyncCell<NativePty>);
 
-#[derive(Clone)]
 pub struct PtyInputWriter {
-    pub(crate) writer: Arc<Mutex<Box<dyn Write + Send>>>,
-    pub(crate) input_pending: Arc<AtomicBool>,
-    pub(crate) shell_input: Arc<Mutex<ShellInput>>,
+    pub(crate) writer: SyncCell<Box<dyn Write + Send>>,
+    pub(crate) input_pending: AtomicBool,
+    pub(crate) shell_input: ShellInput,
 }
 
 impl From<Box<dyn Write + Send>> for PtyInputWriter {
     fn from(writer: Box<dyn Write + Send>) -> Self {
         Self {
-            writer: Arc::new(Mutex::new(writer)),
-            input_pending: Arc::new(AtomicBool::new(false)),
-            shell_input: Arc::default(),
+            writer: SyncCell::new(writer),
+            input_pending: AtomicBool::new(false),
+            shell_input: ShellInput::default(),
         }
     }
 }
 
 impl From<&PtyInputWriter> for bool {
     fn from(writer: &PtyInputWriter) -> Self {
-        writer.shell_input.lock().is_ok_and(|input| input.ready)
+        writer.shell_input.ready
     }
 }
 
 #[derive(Clone, Copy)]
 pub(crate) struct PtyBytesWritten;
 
-impl From<(&PtyInputWriter, &[u8])> for PtyBytesWritten {
-    fn from((pty_writer, data): (&PtyInputWriter, &[u8])) -> Self {
+impl From<(&mut PtyInputWriter, &[u8])> for PtyBytesWritten {
+    fn from((pty_writer, data): (&mut PtyInputWriter, &[u8])) -> Self {
         pty_writer.input_pending.store(true, Ordering::Release);
-        if let Ok(mut writer) = pty_writer.writer.lock() {
-            if let Ok(mut input) = pty_writer.shell_input.lock() {
-                let _ = ShellInputApplied::from((&mut *input, data));
-            }
-            let _ = writer.write_all(data);
-        }
+        let _ = ShellInputApplied::from((&mut pty_writer.shell_input, data));
+        let _ = pty_writer.writer.get().write_all(data);
         Self
     }
 }
 
-impl TryFrom<(&PtyInputWriter, &str, bool)> for PtyBytesWritten {
+impl TryFrom<(&mut PtyInputWriter, &str, bool)> for PtyBytesWritten {
     type Error = ProcessRuntimeError;
 
     fn try_from(
-        (pty_writer, command, pty_drained): (&PtyInputWriter, &str, bool),
+        (pty_writer, command, pty_drained): (&mut PtyInputWriter, &str, bool),
     ) -> Result<Self, Self::Error> {
-        let mut writer = pty_writer
-            .writer
-            .lock()
-            .map_err(|error| ProcessRuntimeError::DirectoryWriteFailed(error.to_string()))?;
-        let mut input = pty_writer
-            .shell_input
-            .lock()
-            .map_err(|error| ProcessRuntimeError::DirectoryWriteFailed(error.to_string()))?;
-        if !input.ready || !pty_drained {
+        if !pty_writer.shell_input.ready || !pty_drained {
             return Err(ProcessRuntimeError::NotAtEmptyShellPrompt);
         }
-        let _ = ShellInputApplied::from((&mut *input, command.as_bytes()));
+        let _ = ShellInputApplied::from((&mut pty_writer.shell_input, command.as_bytes()));
+        let writer = pty_writer.writer.get();
         writer
             .write_all(command.as_bytes())
             .map_err(|error| ProcessRuntimeError::DirectoryWriteFailed(error.to_string()))?;

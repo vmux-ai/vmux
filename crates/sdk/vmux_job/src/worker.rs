@@ -1,10 +1,11 @@
+use std::collections::VecDeque;
 use std::error::Error;
 use std::fmt;
 use std::mem;
 use std::ops::Deref;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::task::Waker;
 use std::thread;
 
@@ -109,34 +110,58 @@ pub enum Lane {
 }
 
 pub struct WorkerPool {
-    sender: Option<mpsc::SyncSender<Work>>,
-    capacity_wake: Arc<CapacityWake>,
+    queue: Option<Arc<WorkQueue>>,
+}
+
+impl Drop for WorkerPool {
+    fn drop(&mut self) {
+        if let Some(queue) = self.queue.take() {
+            if let Ok(mut state) = queue.state.lock() {
+                state.closed = true;
+                state.waiters.clear();
+            }
+            queue.available.notify_all();
+        }
+    }
 }
 
 impl From<(&str, usize, usize)> for WorkerPool {
     fn from((name, workers, capacity): (&str, usize, usize)) -> Self {
-        let capacity_wake = Arc::new(CapacityWake::default());
         if cfg!(target_family = "wasm") || workers == 0 || capacity == 0 {
-            return Self {
-                sender: None,
-                capacity_wake,
-            };
+            return Self { queue: None };
         }
-        let (sender, receiver) = mpsc::sync_channel::<Work>(capacity);
-        let receiver = Arc::new(Mutex::new(receiver));
+        let queue = Arc::new(WorkQueue {
+            state: Mutex::new(WorkQueueState {
+                items: VecDeque::with_capacity(capacity),
+                capacity,
+                closed: false,
+                waiters: Vec::new(),
+            }),
+            available: Condvar::new(),
+        });
         let mut running = 0;
         for index in 0..workers {
-            let (receiver, capacity_wake) = (Arc::clone(&receiver), Arc::clone(&capacity_wake));
+            let queue = Arc::clone(&queue);
             let spawned = thread::Builder::new()
                 .name(format!("{name}-{index}"))
                 .spawn(move || {
-                    while let Some(work) = receiver.lock().ok().and_then(|rx| rx.recv().ok()) {
-                        let waiters = capacity_wake
-                            .waiters
-                            .lock()
-                            .ok()
-                            .map(|mut guard| mem::take(&mut *guard))
-                            .unwrap_or_default();
+                    loop {
+                        let (work, waiters) = {
+                            let Ok(mut state) = queue.state.lock() else {
+                                break;
+                            };
+                            while state.items.is_empty() && !state.closed {
+                                match queue.available.wait(state) {
+                                    Ok(guard) => state = guard,
+                                    Err(_) => return,
+                                }
+                            }
+                            let Some(work) = state.items.pop_front() else {
+                                break;
+                            };
+                            let waiters = mem::take(&mut state.waiters);
+                            (work, waiters)
+                        };
                         for wake in waiters {
                             drop(CompletionWake(Some(wake)));
                         }
@@ -148,8 +173,7 @@ impl From<(&str, usize, usize)> for WorkerPool {
             }
         }
         Self {
-            sender: (running > 0).then_some(sender),
-            capacity_wake,
+            queue: (running > 0).then_some(queue),
         }
     }
 }
@@ -166,9 +190,16 @@ where
     }
 }
 
-#[derive(Default)]
-struct CapacityWake {
-    waiters: Mutex<Vec<Waker>>,
+struct WorkQueue {
+    state: Mutex<WorkQueueState>,
+    available: Condvar,
+}
+
+struct WorkQueueState {
+    items: VecDeque<Work>,
+    capacity: usize,
+    closed: bool,
+    waiters: Vec<Waker>,
 }
 
 impl<T, F> TryFrom<(&WorkerPool, Option<Waker>, F, bool)> for WorkerTask<T>
@@ -181,7 +212,7 @@ where
     fn try_from(
         (pool, wake, run, notify_on_full): (&WorkerPool, Option<Waker>, F, bool),
     ) -> Result<Self, SpawnError> {
-        let sender = pool.sender.as_ref().ok_or(SpawnError::Unavailable)?;
+        let queue = pool.queue.as_ref().ok_or(SpawnError::Unavailable)?;
         let retry_wake = notify_on_full.then(|| wake.clone()).flatten();
         let (output, receiver) = mpsc::sync_channel(1);
         let canceled = Arc::new(AtomicBool::new(false));
@@ -202,39 +233,41 @@ where
                 let _ = output.send(result);
             }
         });
-        let result = {
-            let mut waiters = pool
-                .capacity_wake
-                .waiters
-                .lock()
-                .map_err(|_| SpawnError::Unavailable)?;
-            let result = sender.try_send(work);
-            if matches!(&result, Err(mpsc::TrySendError::Full(_)))
-                && let Some(waker) = retry_wake
-            {
-                let mut registered = false;
-                for current in &*waiters {
-                    if current.will_wake(&waker) {
-                        registered = true;
-                        break;
+        let accepted = {
+            let mut state = queue.state.lock().map_err(|_| SpawnError::Unavailable)?;
+            if state.closed {
+                return Err(SpawnError::Unavailable);
+            }
+            if state.items.len() >= state.capacity {
+                if let Some(waker) = retry_wake {
+                    let mut registered = false;
+                    for current in &state.waiters {
+                        if current.will_wake(&waker) {
+                            registered = true;
+                            break;
+                        }
+                    }
+                    if !registered {
+                        state.waiters.push(waker);
                     }
                 }
-                if !registered {
-                    waiters.push(waker);
-                }
+                false
+            } else {
+                state.items.push_back(work);
+                true
             }
-            result
         };
-        match result {
-            Ok(()) => Ok(Self {
+        if accepted {
+            queue.available.notify_one();
+            Ok(Self {
                 guard: BlockingTaskGuard {
                     receiver: Mutex::new(receiver),
                     canceled,
                 },
                 finished,
-            }),
-            Err(mpsc::TrySendError::Full(_)) => Err(SpawnError::Full),
-            Err(mpsc::TrySendError::Disconnected(_)) => Err(SpawnError::Unavailable),
+            })
+        } else {
+            Err(SpawnError::Full)
         }
     }
 }

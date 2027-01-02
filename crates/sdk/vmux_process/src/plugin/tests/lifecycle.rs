@@ -165,11 +165,11 @@ fn input_priority_waits_for_fresh_pty_output() {
 #[test]
 fn write_input_to_writer_does_not_need_process_lock() {
     let captured = Arc::new(Mutex::new(Vec::new()));
-    let writer = PtyInputWriter::from(
+    let mut writer = PtyInputWriter::from(
         Box::new(CapturingWriter(Arc::clone(&captured))) as Box<dyn Write + Send>
     );
 
-    let _ = PtyBytesWritten::from((&writer, b"abc".as_slice()));
+    let _ = PtyBytesWritten::from((&mut writer, b"abc".as_slice()));
 
     assert_eq!(*captured.lock().unwrap(), b"abc".to_vec());
     assert!(writer.is_input_pending());
@@ -485,6 +485,7 @@ fn copy_mode_up_at_alt_screen_top_uses_mouse_wheel_scroll() {
         .unwrap();
 
     let entity = fixture.entity(id).unwrap();
+
     assert_eq!(
         fixture
             .app

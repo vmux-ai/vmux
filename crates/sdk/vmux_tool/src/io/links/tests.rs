@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use vmux_job::CancelToken;
 
 use super::*;
+use crate::platform::ExclusiveRenameAt;
 
 fn run_job<In: EcsComponent, Out: EcsComponent>(input: In) -> Out {
     let mut app = App::new();
@@ -570,12 +571,8 @@ fn blocked_foreign_restore_retains_both_entries_and_recovers_after_the_obstructi
         ))
         .is_err()
     );
-    receipt
-        .0
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .displaced
-        .push(entry);
+    receipt.0.displaced_len.fetch_add(1, Ordering::AcqRel);
+    let _ = receipt.0.displaced_tx.send(entry);
     assert!(
         run_cleanup_path(CleanupPath {
             receipt: receipt.clone()

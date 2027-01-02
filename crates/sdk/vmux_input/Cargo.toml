@@ -24,6 +24,7 @@ host = [
     "dep:objc2-app-kit",
     "dep:raw-window-handle",
     "dep:serde",
+    "dep:tokio",
     "dep:vmux_api",
     "dep:vmux_ecs",
     "dep:vmux_manifest",
@@ -40,6 +41,7 @@ bevy_math = { workspace = true, optional = true }
 bevy_window = { workspace = true, optional = true }
 bevy_winit = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["host"], optional = true }
 vmux_manifest = { version = "=0.0.35", path = "../vmux_manifest", default-features = false, features = ["ecs", "command"], optional = true }

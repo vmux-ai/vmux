@@ -254,6 +254,19 @@ mod tests {
         server_thread.join().unwrap();
     }
 
+    struct SharedWriter(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for SharedWriter {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
     struct DelayedEofReader {
         data: Cursor<Vec<u8>>,
         wait_on_eof: Option<mpsc::Receiver<()>>,
@@ -365,7 +378,7 @@ mod tests {
         SseStdioDone::try_from((
             &sse_loop,
             &mut input as &mut dyn BufRead,
-            Arc::clone(&output),
+            SharedWriter(Arc::clone(&output)),
         ))
         .unwrap();
         watcher.join().unwrap();
@@ -401,8 +414,12 @@ mod tests {
             auth: &AuthSpec::None,
             runtime: &runtime.handle,
         };
-        let err = SseStdioDone::try_from((&bad_loop, &mut empty_in as &mut dyn BufRead, out2))
-            .unwrap_err();
+        let err = SseStdioDone::try_from((
+            &bad_loop,
+            &mut empty_in as &mut dyn BufRead,
+            SharedWriter(out2),
+        ))
+        .unwrap_err();
         assert!(err.contains("origin"));
         bad_thread.join().unwrap();
     }

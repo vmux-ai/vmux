@@ -2,8 +2,8 @@ use std::convert::Infallible;
 use std::future::{Future, IntoFuture};
 use std::net::{SocketAddr, TcpListener as StdTcpListener};
 use std::pin::{Pin, pin};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
 use std::task::Waker;
 use std::time::Duration;
 
@@ -87,7 +87,8 @@ impl ServerLauncher<'_, '_> {
         };
         let (sender, receiver) =
             SpawnQueue::<IncomingRequest>::bounded(Server::DEFAULT_REQUEST_QUEUE_CAPACITY);
-        let drain_waker = Arc::new(Mutex::new(self.wake.as_ref().map(|wake| wake.0.clone())));
+        let (drain_waker_tx, drain_waker_rx) =
+            watch::channel(self.wake.as_ref().map(|wake| wake.0.clone()));
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let active_connections = Arc::new(AtomicUsize::new(0));
         let connection_limit = server
@@ -104,7 +105,7 @@ impl ServerLauncher<'_, '_> {
             header_read_timeout: server.header_read_timeout,
             shutdown: shutdown_rx,
             active_connections: Arc::clone(&active_connections),
-            drain_waker: Arc::clone(&drain_waker),
+            drain_waker: drain_waker_rx,
         };
         let accept_task = AsyncTaskHandle::from(handle.spawn(accept.into_future()));
         self.commands.entity(entity).insert((
@@ -114,7 +115,7 @@ impl ServerLauncher<'_, '_> {
                 accept_task: Some(accept_task),
                 shutdown: shutdown_tx,
                 active_connections,
-                drain_waker,
+                drain_waker: drain_waker_tx,
             },
         ));
     }
@@ -122,14 +123,13 @@ impl ServerLauncher<'_, '_> {
 
 struct ConnectionGuard {
     active: Arc<AtomicUsize>,
-    waker: Arc<Mutex<Option<Waker>>>,
+    waker: watch::Receiver<Option<Waker>>,
 }
 
 impl Drop for ConnectionGuard {
     fn drop(&mut self) {
         if self.active.fetch_sub(1, Ordering::AcqRel) == 1
-            && let Ok(guard) = self.waker.lock()
-            && let Some(waker) = guard.as_ref()
+            && let Some(waker) = self.waker.borrow().as_ref()
         {
             waker.wake_by_ref();
         }
@@ -147,7 +147,7 @@ struct AcceptLoop {
     header_read_timeout: Option<Duration>,
     shutdown: watch::Receiver<bool>,
     active_connections: Arc<AtomicUsize>,
-    drain_waker: Arc<Mutex<Option<Waker>>>,
+    drain_waker: watch::Receiver<Option<Waker>>,
 }
 
 impl IntoFuture for AcceptLoop {
@@ -184,7 +184,7 @@ impl IntoFuture for AcceptLoop {
                                 self.active_connections.fetch_add(1, Ordering::AcqRel);
                                 let guard = ConnectionGuard {
                                     active: Arc::clone(&self.active_connections),
-                                    waker: Arc::clone(&self.drain_waker),
+                                    waker: self.drain_waker.clone(),
                                 };
                                 let connection = ConnectionTask {
                                     server_entity: self.server_entity,

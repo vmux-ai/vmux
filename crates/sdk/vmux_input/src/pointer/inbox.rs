@@ -1,21 +1,40 @@
-use super::state::{PointerButtons, PointerInput, PointerState};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use bevy_ecs::prelude::*;
 use bevy_math::prelude::*;
-use std::collections::VecDeque;
-use std::sync::{Arc, Mutex};
+use tokio::sync::watch;
+use vmux_ecs::channel::{AsyncChannel, ChannelSender};
+
+use super::state::{PointerButtons, PointerInput, PointerState};
 
 #[derive(Component, Clone, Default)]
 pub struct PointerInbox(pub PointerMailbox);
 
-#[derive(Clone, Default)]
-pub struct PointerMailbox(pub(super) Arc<Mutex<PointerMailboxState>>);
+#[derive(Clone)]
+pub struct PointerMailbox {
+    pub(super) sender: ChannelSender<PointerInput>,
+    pub(super) receiver: Arc<AsyncChannel<PointerInput>>,
+    pub(super) reset: Arc<AtomicBool>,
+    native_enabled: Arc<AtomicBool>,
+    pub(super) origins: watch::Sender<Vec<PointerOrigin>>,
+    pub(super) latest: watch::Sender<Vec<PendingWindowState>>,
+}
 
-#[derive(Default)]
-pub(super) struct PointerMailboxState {
-    pub(super) pending: VecDeque<PointerInput>,
-    pub(super) reset: bool,
-    native_enabled: bool,
-    pub(super) origins: Vec<PointerOrigin>,
+impl Default for PointerMailbox {
+    fn default() -> Self {
+        let (sender, receiver) = ChannelSender::bounded(POINTER_INBOX_CAPACITY);
+        let (origins, _) = watch::channel(Vec::new());
+        let (latest, _) = watch::channel(Vec::new());
+        Self {
+            sender,
+            receiver: Arc::new(receiver),
+            reset: Arc::new(AtomicBool::new(false)),
+            native_enabled: Arc::new(AtomicBool::new(false)),
+            origins,
+            latest,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -37,18 +56,47 @@ impl From<(Entity, isize, &PointerState)> for PointerOrigin {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct PendingWindowState {
+    window: Entity,
+    position: Option<Vec2>,
+    held: bool,
+}
+
+#[derive(Clone, Copy)]
+struct PendingWindowStateUpdated;
+
+impl From<(&mut Vec<PendingWindowState>, PointerInput)> for PendingWindowStateUpdated {
+    fn from((states, input): (&mut Vec<PendingWindowState>, PointerInput)) -> Self {
+        let held = input.buttons.left || input.buttons.right || input.buttons.middle;
+        if let Some(state) = states.iter_mut().find(|state| state.window == input.window) {
+            if input.position_px.is_some() {
+                state.position = input.position_px;
+            }
+            state.held = held;
+        } else {
+            states.push(PendingWindowState {
+                window: input.window,
+                position: input.position_px,
+                held,
+            });
+        }
+        Self
+    }
+}
+
 pub(super) const POINTER_INBOX_CAPACITY: usize = 256;
 
 pub struct PointerMailboxUpdate;
 
 impl From<(&PointerMailbox, bool)> for PointerMailboxUpdate {
     fn from((mailbox, enabled): (&PointerMailbox, bool)) -> Self {
-        let mut mailbox = mailbox.0.lock().unwrap_or_else(|error| error.into_inner());
-        mailbox.native_enabled = enabled;
+        mailbox.native_enabled.store(enabled, Ordering::Release);
         if !enabled {
-            mailbox.origins.clear();
-            mailbox.pending.clear();
-            mailbox.reset = true;
+            mailbox.origins.send_replace(Vec::new());
+            let _ = mailbox.receiver.drain();
+            mailbox.latest.send_replace(Vec::new());
+            mailbox.reset.store(true, Ordering::Release);
         }
         Self
     }
@@ -56,24 +104,42 @@ impl From<(&PointerMailbox, bool)> for PointerMailboxUpdate {
 
 impl From<&PointerMailbox> for () {
     fn from(mailbox: &PointerMailbox) -> Self {
-        let mut mailbox = mailbox.0.lock().unwrap_or_else(|error| error.into_inner());
-        mailbox.pending.clear();
-        mailbox.reset = true;
+        let _ = mailbox.receiver.drain();
+        mailbox.latest.send_replace(Vec::new());
+        mailbox.reset.store(true, Ordering::Release);
     }
 }
 
 impl From<(&PointerMailbox, PointerInput)> for PointerMailboxUpdate {
     fn from((mailbox, input): (&PointerMailbox, PointerInput)) -> Self {
-        let mut mailbox = mailbox.0.lock().unwrap_or_else(|error| error.into_inner());
-        if mailbox.pending.len() == POINTER_INBOX_CAPACITY {
-            if let Some(index) = mailbox.pending.iter().position(|sample| sample.motion) {
-                mailbox.pending.remove(index);
+        if let Err(error) = mailbox.sender.send(input) {
+            let mut pending = mailbox.receiver.drain();
+            let input = error.value;
+            if pending.len() >= POINTER_INBOX_CAPACITY {
+                if let Some(index) = pending.iter().position(|sample| sample.motion) {
+                    pending.remove(index);
+                    let mut rebuilt = Vec::<PendingWindowState>::new();
+                    for sample in &pending {
+                        let _ = PendingWindowStateUpdated::from((&mut rebuilt, *sample));
+                    }
+                    for sample in pending {
+                        let _ = mailbox.sender.send(sample);
+                    }
+                    mailbox.latest.send_replace(rebuilt);
+                } else {
+                    mailbox.latest.send_replace(Vec::new());
+                    mailbox.reset.store(true, Ordering::Release);
+                }
             } else {
-                mailbox.pending.clear();
-                mailbox.reset = true;
+                for sample in pending {
+                    let _ = mailbox.sender.send(sample);
+                }
             }
+            let _ = mailbox.sender.send(input);
         }
-        mailbox.pending.push_back(input);
+        mailbox.latest.send_modify(|states| {
+            let _ = PendingWindowStateUpdated::from((states, input));
+        });
         Self
     }
 }
@@ -82,10 +148,10 @@ pub struct PointerWindow(pub Option<Entity>);
 
 impl From<(&PointerMailbox, isize)> for PointerWindow {
     fn from((mailbox, native_window): (&PointerMailbox, isize)) -> Self {
-        let mailbox = mailbox.0.lock().unwrap_or_else(|error| error.into_inner());
         Self(
             mailbox
                 .origins
+                .borrow()
                 .iter()
                 .find(|origin| origin.native_window == native_window)
                 .map(|origin| origin.window),
@@ -97,15 +163,19 @@ pub struct PointerPosition(pub Option<Vec2>);
 
 impl From<(&PointerMailbox, Entity)> for PointerPosition {
     fn from((mailbox, window): (&PointerMailbox, Entity)) -> Self {
-        let mailbox = mailbox.0.lock().unwrap_or_else(|error| error.into_inner());
-        for input in mailbox.pending.iter().rev() {
-            if input.window == window && input.position_px.is_some() {
-                return Self(input.position_px);
-            }
+        if let Some(position) = mailbox
+            .latest
+            .borrow()
+            .iter()
+            .find(|state| state.window == window)
+            .and_then(|state| state.position)
+        {
+            return Self(Some(position));
         }
         Self(
             mailbox
                 .origins
+                .borrow()
                 .iter()
                 .find(|origin| origin.window == window)
                 .and_then(|origin| origin.position),
@@ -115,27 +185,26 @@ impl From<(&PointerMailbox, Entity)> for PointerPosition {
 
 impl From<(&PointerMailbox, PointerButtons)> for PointerMailboxUpdate {
     fn from((mailbox, buttons): (&PointerMailbox, PointerButtons)) -> Self {
-        let mut mailbox = mailbox.0.lock().unwrap_or_else(|error| error.into_inner());
-        let origins = mailbox.origins.clone();
+        let origins = mailbox.origins.borrow().clone();
+        let latest = mailbox.latest.borrow().clone();
         for origin in origins {
-            let pending_held = mailbox
-                .pending
+            let pending_held = latest
                 .iter()
-                .rev()
-                .find(|sample| sample.window == origin.window)
-                .is_some_and(|sample| {
-                    sample.buttons.left || sample.buttons.right || sample.buttons.middle
-                });
+                .find(|state| state.window == origin.window)
+                .is_some_and(|state| state.held);
             if !origin.held && !pending_held {
                 continue;
             }
-            if mailbox.pending.len() == POINTER_INBOX_CAPACITY {
-                mailbox.pending.clear();
-                mailbox.reset = true;
+            let input = PointerInput::from((origin.window, buttons));
+            if let Err(error) = mailbox.sender.send(input) {
+                let _ = mailbox.receiver.drain();
+                mailbox.latest.send_replace(Vec::new());
+                mailbox.reset.store(true, Ordering::Release);
+                let _ = mailbox.sender.send(error.value);
             }
-            mailbox
-                .pending
-                .push_back(PointerInput::from((origin.window, buttons)));
+            mailbox.latest.send_modify(|states| {
+                let _ = PendingWindowStateUpdated::from((states, input));
+            });
         }
         Self
     }
@@ -145,7 +214,13 @@ pub struct PointerWindowTracked(pub bool);
 
 impl From<(&PointerMailbox, Entity)> for PointerWindowTracked {
     fn from((mailbox, window): (&PointerMailbox, Entity)) -> Self {
-        let mailbox = mailbox.0.lock().unwrap_or_else(|error| error.into_inner());
-        Self(mailbox.native_enabled && mailbox.origins.iter().any(|origin| origin.window == window))
+        Self(
+            mailbox.native_enabled.load(Ordering::Acquire)
+                && mailbox
+                    .origins
+                    .borrow()
+                    .iter()
+                    .any(|origin| origin.window == window),
+        )
     }
 }

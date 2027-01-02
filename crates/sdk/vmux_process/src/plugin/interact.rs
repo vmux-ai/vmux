@@ -98,19 +98,22 @@ fn subscribe(
 
 fn input(
     mut requests: Single<&mut RuntimeInbox<runtime::InputRequest>>,
-    processes: Query<(
+    mut processes: Query<(
         &ProcessId,
         &ProcessCopyMode,
-        &ProcessInput,
+        &mut ProcessInput,
         &ProcessDirectory,
         &ProcessUpdates,
     )>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
-        let result = match processes.iter().find(|(id, ..)| **id == request.process_id) {
-            Some((_, copy_mode, input, directory, updates)) => {
+        let result = match processes
+            .iter_mut()
+            .find(|(id, ..)| **id == request.process_id)
+        {
+            Some((_, copy_mode, mut input, directory, updates)) => {
                 if copy_mode.state.is_none() {
-                    let _ = PtyBytesWritten::from((&input.0, request.data.as_slice()));
+                    let _ = PtyBytesWritten::from((&mut input.0, request.data.as_slice()));
                     let _ = updates.0.send(ProcessUpdate::Directory {
                         cwd: directory.0.clone(),
                         ready: bool::from(&input.0),
@@ -162,7 +165,7 @@ fn change_directory(
                             String::try_from(ShellDirectory(&process.shell.0, target))
                                 .and_then(|cmd| {
                                     PtyBytesWritten::try_from((
-                                        &process.input.0,
+                                        &mut process.input.0,
                                         cmd.as_str(),
                                         drained,
                                     ))
@@ -189,7 +192,7 @@ fn mouse_wheel(
         Entity,
         &ProcessId,
         &ProcessSize,
-        &ProcessInput,
+        &mut ProcessInput,
         &ProcessUpdates,
         &mut ProcessEmulator,
         &mut ProcessSelection,
@@ -203,14 +206,28 @@ fn mouse_wheel(
             .find(|(_, id, ..)| **id == request.process_id)
         {
             None => Err(ProcessRuntimeError::NotFound(request.process_id)),
-            Some((entity, _, size, input, updates, mut emulator, mut selection, mut copy_mode)) => {
+            Some((
+                entity,
+                _,
+                size,
+                mut input,
+                updates,
+                mut emulator,
+                mut selection,
+                mut copy_mode,
+            )) => {
                 let emulator = emulator.0.get();
                 let delta = if request.up { 1 } else { -1 };
                 if let Some(state) = copy_mode.state.as_mut() {
                     let dims = (size.cols, size.rows);
                     if let Ok(mut vp) = viewports.get_mut(entity)
                         && i32::from(CopyModeScrollOp(
-                            dims, state, delta, emulator, &input.0, &mut vp,
+                            dims,
+                            state,
+                            delta,
+                            emulator,
+                            &mut input.0,
+                            &mut vp,
                         )) != 0
                     {
                         *selection = ProcessSelection::from((&*state, size.cols));
@@ -234,11 +251,11 @@ fn mouse_wheel(
                             request.modifiers,
                         ))
                         .0;
-                        let _ = PtyBytesWritten::from((&input.0, bytes.as_slice()));
+                        let _ = PtyBytesWritten::from((&mut input.0, bytes.as_slice()));
                     } else if mode.alt_screen && mode.alternate_scroll {
                         let bytes =
                             AlternateScrollBytes::from((request.up, mode.app_cursor_keys)).0;
-                        let _ = PtyBytesWritten::from((&input.0, bytes));
+                        let _ = PtyBytesWritten::from((&mut input.0, bytes));
                     }
                 }
                 Ok(())

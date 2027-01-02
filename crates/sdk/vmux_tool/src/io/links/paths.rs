@@ -1,7 +1,8 @@
 use std::ffi::{OsStr, OsString};
 use std::io::{self, ErrorKind};
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, PoisonError, Weak};
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Weak};
 
 use vmux_job::CancelToken;
 
@@ -99,12 +100,8 @@ impl TryFrom<(&LinkPaths, bool, &PathReceipt, &CancelToken)> for NativeDirectory
                                 private: false,
                                 cleanup: Weak::new(),
                             };
-                            receipt
-                                .0
-                                .lock()
-                                .unwrap_or_else(PoisonError::into_inner)
-                                .directories
-                                .push(owned);
+                            receipt.0.directories_len.fetch_add(1, Ordering::AcqRel);
+                            let _ = receipt.0.directories_tx.send(owned);
                             child
                         }
                         Err(error) if error.kind() == ErrorKind::AlreadyExists => {
