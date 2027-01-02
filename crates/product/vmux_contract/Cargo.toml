@@ -27,6 +27,7 @@ knowledge = [
     "vmux_knowledge/host",
     "dep:vmux_tool",
 ]
+vault = ["headless-host", "dep:vmux_tool", "dep:vmux_vault", "vmux_vault/host"]
 headless-host = [
     "contracts",
     "store",
@@ -78,6 +79,7 @@ vmux_service = { version = "=0.0.35", path = "../../sdk/vmux_service", default-f
 vmux_store = { version = "=0.0.35", path = "../../sdk/vmux_store", optional = true }
 vmux_tool = { version = "=0.0.35", path = "../../sdk/vmux_tool", optional = true }
 vmux_transport = { version = "=0.0.35", path = "../../sdk/vmux_transport", default-features = false, optional = true }
+vmux_vault = { version = "=0.0.35", path = "../../sdk/vmux_vault", default-features = false, optional = true }
 vmux_workflow = { version = "=0.0.35", path = "../../sdk/vmux_workflow", default-features = false, optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

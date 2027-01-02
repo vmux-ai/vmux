@@ -1,0 +1,727 @@
+use std::sync::PoisonError;
+use std::sync::atomic::Ordering;
+
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use vmux_ecs::{Active, Generation, JobWake, OperationTarget, OperationTargetRevision, TaskPoll};
+use vmux_window::dialog::{NativeDialogPlugin, NativeDialogSet};
+
+use super::key::{KeyCanceled, Namespace};
+use super::process::VaultOperationOutcome;
+use super::requests::{
+    AuthorizationUrlRequested, ChooseCloudFolderRequest, ConnectCloudRequest, ConnectFolderRequest,
+    ConnectGithubRequest, ConnectRequest, CreateCloudFolderRequest, CreateRecoveryKeyRequest,
+    CreateRequest, GenerateRecoveryKeyRequest, SyncRequest, UnlockRecoveryKeyRequest,
+};
+use super::{
+    OperationPlugin, OperationSet, PendingVaultOperation, ReadyVaultOperation, Registry,
+    RuntimeSet, Session, VaultOperationContext, VaultOperationOutput, VaultOperationSpec,
+    VaultOperationTask, VaultRecoveryState, VaultScanTask, WorkflowSet,
+};
+use crate::state::{Completion, OperationKind, OperationState};
+
+mod dispatch;
+mod ingress;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum OperationPhase {
+    Ingress,
+    Prepare,
+    Dispatch,
+    Complete,
+}
+
+impl Plugin for OperationPlugin {
+    fn build(&self, app: &mut App) {
+        if !app
+            .world()
+            .contains_resource::<crate::platform::EnvConfig>()
+        {
+            app.insert_resource(crate::platform::EnvConfig::from(()));
+        }
+        app.add_message::<AuthorizationUrlRequested>()
+            .add_message::<CreateRequest>()
+            .add_message::<ConnectRequest>()
+            .add_message::<SyncRequest>()
+            .add_message::<ConnectGithubRequest>()
+            .add_message::<ConnectFolderRequest>()
+            .add_message::<GenerateRecoveryKeyRequest>()
+            .add_message::<CreateRecoveryKeyRequest>()
+            .add_message::<UnlockRecoveryKeyRequest>()
+            .add_message::<ConnectCloudRequest>()
+            .add_message::<CreateCloudFolderRequest>()
+            .add_message::<ChooseCloudFolderRequest>()
+            .add_plugins((
+                NativeDialogPlugin,
+                ingress::IngressPlugin,
+                dispatch::DispatchPlugin,
+            ))
+            .configure_sets(
+                Update,
+                (
+                    OperationPhase::Ingress,
+                    OperationPhase::Prepare,
+                    OperationPhase::Dispatch,
+                    OperationPhase::Complete,
+                )
+                    .chain()
+                    .after(NativeDialogSet::Collect)
+                    .after(RuntimeSet)
+                    .after(WorkflowSet)
+                    .in_set(OperationSet),
+            )
+            .add_observer(record_completion)
+            .add_systems(
+                Update,
+                (cancel_superseded, start)
+                    .chain()
+                    .in_set(OperationPhase::Prepare)
+                    .run_if(any_with_component::<PendingVaultOperation>),
+            )
+            .add_systems(
+                Update,
+                (
+                    drain.run_if(any_with_component::<VaultOperationTask>),
+                    drain_outcomes.run_if(any_with_component::<VaultOperationOutcome>),
+                )
+                    .chain()
+                    .in_set(OperationPhase::Complete),
+            );
+    }
+}
+
+impl From<String> for VaultOperationOutput {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            pending_upload: false,
+            generated_recovery_key: None,
+        }
+    }
+}
+
+#[derive(EntityEvent)]
+struct VaultOperationCompleted {
+    #[event_target]
+    webview: Entity,
+    operation_id: u64,
+    kind: OperationKind,
+    completion: Completion,
+}
+
+fn record_completion(trigger: On<VaultOperationCompleted>, mut sessions: Query<&mut Session>) {
+    let event = trigger.event();
+    let Ok(mut subscriber) = sessions.get_mut(event.webview) else {
+        return;
+    };
+    let mut completion = event.completion.clone();
+    if completion.success {
+        match event.kind {
+            OperationKind::Sync => {
+                subscriber.state.recovery_upload_pending = false;
+            }
+            OperationKind::GenerateRecoveryKey => {
+                subscriber
+                    .state
+                    .generated_recovery_key
+                    .clone_from(&completion.message);
+                completion.message.clear();
+            }
+            OperationKind::CreateRecoveryKey => {
+                subscriber.state.generated_recovery_key.clear();
+                subscriber.state.recovery_upload_pending = completion.pending_upload;
+            }
+            OperationKind::ConnectCloud => {
+                subscriber.state.cloud_root.clone_from(&completion.message);
+            }
+            _ => {}
+        }
+    } else if event.kind == OperationKind::CreateRecoveryKey {
+        subscriber.state.generated_recovery_key.clear();
+    }
+    let Some(operation) = subscriber.state.operation.as_mut() else {
+        return;
+    };
+    if operation.operation_id != event.operation_id {
+        return;
+    }
+    operation.state = OperationState::Completed(completion);
+    subscriber.revision = subscriber.revision.wrapping_add(1).max(1);
+}
+
+fn cancel_superseded(
+    incoming: Query<
+        (
+            Entity,
+            &VaultOperationContext,
+            Has<VaultOperationSpec<ConnectGithubRequest>>,
+        ),
+        Added<PendingVaultOperation>,
+    >,
+    pending: Query<
+        (
+            Entity,
+            &VaultOperationContext,
+            Has<VaultOperationSpec<ConnectGithubRequest>>,
+        ),
+        With<PendingVaultOperation>,
+    >,
+    active: Query<
+        (Entity, &VaultOperationContext, Option<&VaultOperationTask>),
+        (
+            With<VaultOperationSpec<ConnectGithubRequest>>,
+            Without<PendingVaultOperation>,
+        ),
+    >,
+    mut commands: Commands,
+) {
+    let mut latest = None;
+    for (entity, context, github) in &incoming {
+        if context.webview.is_none() {
+            continue;
+        }
+        if latest.is_none_or(|(_, id, _)| context.operation_id > id) {
+            latest = Some((entity, context.operation_id, github));
+        }
+    }
+    let Some((latest, _, github)) = latest else {
+        return;
+    };
+    let connecting = !active.is_empty();
+    for (entity, context, task) in &active {
+        if let Some(task) = task {
+            task.canceled.store(true, Ordering::Release);
+        } else {
+            if let Some(webview) = context.webview {
+                commands.trigger(VaultOperationCompleted {
+                    webview,
+                    operation_id: context.operation_id,
+                    kind: context.kind,
+                    completion: Completion {
+                        success: false,
+                        message: "canceled".to_string(),
+                        pending_upload: false,
+                    },
+                });
+            }
+            commands.entity(entity).despawn();
+        }
+    }
+    for (entity, context, queued_github) in &pending {
+        if context.webview.is_none() {
+            continue;
+        }
+        if entity != latest && (connecting || (github && queued_github)) {
+            if let Some(webview) = context.webview {
+                commands.trigger(VaultOperationCompleted {
+                    webview,
+                    operation_id: context.operation_id,
+                    kind: context.kind,
+                    completion: Completion {
+                        success: false,
+                        message: "canceled".to_string(),
+                        pending_upload: false,
+                    },
+                });
+            }
+            commands.entity(entity).despawn();
+        }
+    }
+}
+
+fn start(
+    pending: Query<(Entity, &VaultOperationContext), With<PendingVaultOperation>>,
+    tasks: Query<(), With<VaultOperationTask>>,
+    active: Query<(), (With<VaultOperationContext>, With<Active>)>,
+    ready: Query<(), With<ReadyVaultOperation>>,
+    scans: Query<(), With<VaultScanTask>>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
+    if !tasks.is_empty() || !active.is_empty() || !ready.is_empty() || !scans.is_empty() {
+        return;
+    }
+    let mut next = None;
+    for (entity, operation) in &pending {
+        match next {
+            Some((_, operation_id)) if operation_id <= operation.operation_id => {}
+            _ => next = Some((entity, operation.operation_id)),
+        }
+    }
+    let Some((entity, _)) = next else {
+        return;
+    };
+    commands
+        .entity(entity)
+        .remove::<PendingVaultOperation>()
+        .insert(ReadyVaultOperation);
+    if let Some(wake) = wake.as_deref() {
+        wake.0.wake_by_ref();
+    }
+}
+
+fn drain(
+    mut operations: Query<(
+        Entity,
+        &VaultOperationContext,
+        &OperationTarget,
+        &OperationTargetRevision,
+        &mut VaultOperationTask,
+        Has<VaultOperationSpec<SyncRequest>>,
+        Has<VaultOperationSpec<ConnectGithubRequest>>,
+    )>,
+    mut registry: Query<(
+        &mut Registry,
+        &mut VaultRecoveryState,
+        &Generation<Namespace>,
+    )>,
+    mut sessions: Query<&mut Session>,
+    wake: Option<Res<JobWake>>,
+    mut auth_urls: MessageWriter<AuthorizationUrlRequested>,
+    mut commands: Commands,
+) {
+    let poll = TaskPoll(wake.as_deref());
+    for (entity, context, target, accepted, mut task, is_sync, is_github) in &mut operations {
+        let valid = registry
+            .get(target.entity())
+            .is_ok_and(|(_, _, g)| g.value == accepted.0)
+            && !task.canceled.load(Ordering::Acquire);
+        let webview = context.webview;
+        while let Ok(progress) = task
+            .progress
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .try_recv()
+        {
+            if valid
+                && let Some(webview) = webview
+                && let Ok(mut subscriber) = sessions.get_mut(webview)
+                && let Some(operation) = subscriber.state.operation.as_mut()
+                && operation.operation_id == context.operation_id
+            {
+                auth_urls.write(AuthorizationUrlRequested {
+                    target: webview,
+                    url: progress.url.clone(),
+                });
+                operation.state = OperationState::Authorizing(progress);
+                subscriber.revision = subscriber.revision.wrapping_add(1).max(1);
+            }
+        }
+        let Some(result) = poll.poll(&mut task.task) else {
+            continue;
+        };
+        commands.entity(entity).despawn();
+        if let Some(wake) = wake.as_deref() {
+            wake.0.wake_by_ref();
+        }
+        let canceled_completion = Completion {
+            success: false,
+            message: "canceled".to_string(),
+            pending_upload: false,
+        };
+        let Ok((mut state, mut recovery, generation)) = registry.get_mut(target.entity()) else {
+            if let Some(webview) = webview {
+                commands.trigger(VaultOperationCompleted {
+                    webview,
+                    operation_id: context.operation_id,
+                    kind: context.kind,
+                    completion: canceled_completion,
+                });
+            }
+            continue;
+        };
+        if !valid || generation.value != accepted.0 {
+            if let Some(webview) = webview {
+                commands.trigger(VaultOperationCompleted {
+                    webview,
+                    operation_id: context.operation_id,
+                    kind: context.kind,
+                    completion: canceled_completion,
+                });
+            }
+            continue;
+        }
+        let (success, message, pending_upload, generated_recovery_key) = match result {
+            Ok(output) => (
+                true,
+                output.message,
+                output.pending_upload,
+                output.generated_recovery_key,
+            ),
+            Err(message) => (false, message, false, None),
+        };
+        if let Some(key) = generated_recovery_key {
+            recovery.pending_key = Some(key);
+        }
+        let completion = Completion {
+            success,
+            message,
+            pending_upload,
+        };
+        if is_sync {
+            state.snapshot.sync_failed = !success;
+            state.revision = state.revision.wrapping_add(1);
+        }
+        if let Some(webview) = webview {
+            commands.trigger(VaultOperationCompleted {
+                webview,
+                operation_id: context.operation_id,
+                kind: context.kind,
+                completion,
+            });
+        }
+        state.dirty = true;
+        state.loaded = false;
+        state.load_repositories |= is_github;
+        state.generation = state.generation.wrapping_add(1);
+    }
+}
+
+fn drain_outcomes(
+    operations: Query<(
+        Entity,
+        &VaultOperationContext,
+        &OperationTarget,
+        &OperationTargetRevision,
+        &VaultOperationOutcome,
+        Option<&KeyCanceled>,
+        Has<VaultOperationSpec<SyncRequest>>,
+    )>,
+    mut registry: Query<(&mut Registry, &Generation<Namespace>)>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
+    for (entity, context, target, accepted, outcome, canceled, is_sync) in &operations {
+        commands.entity(entity).despawn();
+        if let Some(wake) = wake.as_deref() {
+            wake.0.wake_by_ref();
+        }
+        let canceled_completion = Completion {
+            success: false,
+            message: "canceled".to_string(),
+            pending_upload: false,
+        };
+        let Ok((mut state, generation)) = registry.get_mut(target.entity()) else {
+            if let Some(webview) = context.webview {
+                commands.trigger(VaultOperationCompleted {
+                    webview,
+                    operation_id: context.operation_id,
+                    kind: context.kind,
+                    completion: canceled_completion,
+                });
+            }
+            continue;
+        };
+        if canceled.is_some_and(|flag| flag.0.load(Ordering::Acquire))
+            || generation.value != accepted.0
+        {
+            if let Some(webview) = context.webview {
+                commands.trigger(VaultOperationCompleted {
+                    webview,
+                    operation_id: context.operation_id,
+                    kind: context.kind,
+                    completion: canceled_completion,
+                });
+            }
+            continue;
+        }
+        let (success, message, pending_upload) = match &outcome.0 {
+            Ok(output) => (true, output.message.clone(), output.pending_upload),
+            Err(message) => (false, message.clone(), false),
+        };
+        let completion = Completion {
+            success,
+            message,
+            pending_upload,
+        };
+        if is_sync {
+            state.snapshot.sync_failed = !success;
+            state.revision = state.revision.wrapping_add(1);
+        }
+        if let Some(webview) = context.webview {
+            commands.trigger(VaultOperationCompleted {
+                webview,
+                operation_id: context.operation_id,
+                kind: context.kind,
+                completion,
+            });
+        }
+        state.dirty = true;
+        state.loaded = false;
+        state.generation = state.generation.wrapping_add(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicBool;
+    use std::sync::{Arc, Mutex, mpsc};
+    use std::time::Duration;
+
+    use bevy_tasks::IoTaskPool;
+
+    use crate::host::connect::ConnectionPlugin;
+    use crate::host::key::{
+        AcceptedStorage, KeyAdmission, KeyAuthorityPlugin, KeyNamespace, Namespace, VaultKey,
+    };
+    use crate::host::requests::CreateCloudFolderRequest;
+    use crate::host::sync::SyncPlugin;
+    use crate::state::{Operation, OperationKind, OperationState};
+    use crate::storage::GeneratedRecoveryKey;
+    use crate::storage::keys::NativeKeyAccess;
+    use vmux_test::{Driver, JobWake as TestJobWake, TempDir};
+
+    use super::*;
+
+    #[test]
+    fn recovery_key_is_consumed_once() {
+        let mut recovery = VaultRecoveryState {
+            pending_key: Some(GeneratedRecoveryKey::try_from(()).unwrap()),
+            ..Default::default()
+        };
+
+        assert!(recovery.pending_key.take().is_some());
+        assert!(recovery.pending_key.take().is_none());
+    }
+
+    #[test]
+    fn vault_operation_state_preserves_recovery_workflow() {
+        let mut world = World::new();
+        world.add_observer(record_completion);
+        let webview = world
+            .spawn(Session::from((3, OperationKind::GenerateRecoveryKey)))
+            .id();
+        world.trigger(VaultOperationCompleted {
+            webview,
+            operation_id: 3,
+            kind: OperationKind::GenerateRecoveryKey,
+            completion: Completion {
+                success: true,
+                message: "recovery-key".to_string(),
+                pending_upload: false,
+            },
+        });
+        let subscriber = world.get::<Session>(webview).unwrap();
+        assert_eq!(subscriber.state.generated_recovery_key, "recovery-key");
+        assert!(
+            subscriber.state.operation.as_ref().is_some_and(
+                |op| matches!(&op.state, OperationState::Completed(completion) if completion.message.is_empty())
+            )
+        );
+
+        let mut subscriber = world.get_mut::<Session>(webview).unwrap();
+        subscriber.state.operation = Some(Operation::from((4, OperationKind::CreateRecoveryKey)));
+        world.trigger(VaultOperationCompleted {
+            webview,
+            operation_id: 4,
+            kind: OperationKind::CreateRecoveryKey,
+            completion: Completion {
+                success: true,
+                message: String::new(),
+                pending_upload: true,
+            },
+        });
+
+        let subscriber = world.get::<Session>(webview).unwrap();
+        assert!(subscriber.state.generated_recovery_key.is_empty());
+        assert!(subscriber.state.recovery_upload_pending);
+    }
+
+    #[test]
+    fn failed_recovery_key_creation_clears_consumed_displayed_key() {
+        let mut world = World::new();
+        world.add_observer(record_completion);
+        let webview = world
+            .spawn(Session::from((3, OperationKind::GenerateRecoveryKey)))
+            .id();
+        world.trigger(VaultOperationCompleted {
+            webview,
+            operation_id: 3,
+            kind: OperationKind::GenerateRecoveryKey,
+            completion: Completion {
+                success: true,
+                message: "recovery-key".to_string(),
+                pending_upload: false,
+            },
+        });
+        world.get_mut::<Session>(webview).unwrap().state.operation =
+            Some(Operation::from((4, OperationKind::CreateRecoveryKey)));
+        world.trigger(VaultOperationCompleted {
+            webview,
+            operation_id: 4,
+            kind: OperationKind::CreateRecoveryKey,
+            completion: Completion {
+                success: false,
+                message: "canceled".to_string(),
+                pending_upload: false,
+            },
+        });
+        assert!(
+            world
+                .get::<Session>(webview)
+                .unwrap()
+                .state
+                .generated_recovery_key
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn automatic_sync_does_not_cancel_active_github_authorization() {
+        IoTaskPool::get_or_init(bevy_tasks::TaskPool::new);
+        let mut app = App::new();
+        app.add_systems(Update, cancel_superseded);
+        let canceled = Arc::new(AtomicBool::new(false));
+        let (_sender, receiver) = mpsc::channel();
+        let active_github = app
+            .world_mut()
+            .spawn((
+                VaultOperationContext {
+                    operation_id: 1,
+                    webview: Some(Entity::PLACEHOLDER),
+                    kind: OperationKind::ConnectGithub,
+                },
+                VaultOperationSpec(ConnectGithubRequest {
+                    target: Entity::PLACEHOLDER,
+                }),
+                VaultOperationTask {
+                    task: IoTaskPool::get().spawn(async { Err(String::new()) }),
+                    progress: Mutex::new(receiver),
+                    canceled: canceled.clone(),
+                },
+            ))
+            .id();
+        let auto_sync = app
+            .world_mut()
+            .spawn((
+                PendingVaultOperation,
+                VaultOperationContext {
+                    operation_id: 2,
+                    webview: None,
+                    kind: OperationKind::Sync,
+                },
+                VaultOperationSpec(SyncRequest {
+                    target: Entity::PLACEHOLDER,
+                }),
+            ))
+            .id();
+
+        app.update();
+
+        assert!(!canceled.load(Ordering::Acquire));
+        assert!(app.world().get_entity(active_github).is_ok());
+        assert!(app.world().get_entity(auto_sync).is_ok());
+    }
+
+    #[test]
+    fn invalid_create_cloud_folder_completes_through_drain_outcomes_and_wakes() {
+        let (wake, wakes) = TestJobWake::channel(8);
+        let root = TempDir::new("vmux-vault-op-folder").unwrap();
+        let storage = crate::storage::Storage {
+            root: root.path().to_path_buf(),
+            repository: root.join(".vmux-vault"),
+        };
+        let mut app = App::new();
+        app.insert_resource(wake).add_plugins((
+            vmux_ecs::GenerationPlugin::<Namespace>::default(),
+            vmux_ecs::GenerationPlugin::<VaultKey>::default(),
+            KeyAuthorityPlugin,
+            SyncPlugin,
+            ConnectionPlugin,
+            OperationPlugin,
+        ));
+        app.world_mut().spawn((
+            Registry::default(),
+            KeyNamespace(NativeKeyAccess::default()),
+            Generation::<Namespace>::default(),
+            KeyAdmission::default(),
+            AcceptedStorage(storage),
+        ));
+        let webview = app
+            .world_mut()
+            .spawn(Session::from((7, OperationKind::CreateCloudFolder)))
+            .id();
+        let op = app
+            .world_mut()
+            .spawn((
+                ReadyVaultOperation,
+                VaultOperationContext {
+                    operation_id: 7,
+                    webview: Some(webview),
+                    kind: OperationKind::CreateCloudFolder,
+                },
+                VaultOperationSpec(CreateCloudFolderRequest {
+                    target: webview,
+                    root: root.path().to_string_lossy().into_owned(),
+                    folder_name: "../invalid".to_string(),
+                }),
+            ))
+            .id();
+
+        app.update();
+
+        assert!(app.world().get_entity(op).is_err());
+        let subscriber = app.world().get::<Session>(webview).unwrap();
+        let operation = subscriber.state.operation.as_ref().unwrap();
+        let OperationState::Completed(completion) = &operation.state else {
+            panic!(
+                "expected failed completion state, got {:?}",
+                operation.state
+            );
+        };
+        assert!(!completion.success);
+        assert!(completion.message.contains("invalid Vault cloud folder"));
+        assert!(wakes.try_recv().is_ok());
+    }
+
+    #[test]
+    fn drain_wakes_job_loop_when_operation_finishes() {
+        IoTaskPool::get_or_init(bevy_tasks::TaskPool::new);
+        let (wake, wakes) = TestJobWake::channel(8);
+        let mut app = App::new();
+        app.insert_resource(wake)
+            .add_message::<AuthorizationUrlRequested>()
+            .add_systems(Update, drain);
+        let namespace = app
+            .world_mut()
+            .spawn((
+                Registry {
+                    dirty: false,
+                    loaded: true,
+                    ..Default::default()
+                },
+                VaultRecoveryState::default(),
+                Generation::<Namespace>::default(),
+            ))
+            .id();
+        let (_sender, receiver) = mpsc::channel();
+        let task =
+            IoTaskPool::get().spawn(async { Ok(VaultOperationOutput::from("ok".to_string())) });
+        let op = app
+            .world_mut()
+            .spawn((
+                VaultOperationContext {
+                    operation_id: 1,
+                    webview: None,
+                    kind: OperationKind::Sync,
+                },
+                OperationTarget::new(namespace),
+                OperationTargetRevision(0),
+                VaultOperationTask {
+                    task,
+                    progress: Mutex::new(receiver),
+                    canceled: Arc::new(AtomicBool::new(false)),
+                },
+            ))
+            .id();
+
+        Driver(&mut app)
+            .drive_until(Duration::from_secs(5), |world| {
+                world.get_entity(op).is_err()
+            })
+            .unwrap();
+
+        assert!(app.world().get::<Registry>(namespace).unwrap().dirty);
+        assert!(wakes.try_recv().is_ok());
+    }
+}

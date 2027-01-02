@@ -140,6 +140,8 @@ mod shortcut_page;
 #[cfg(feature = "desktop")]
 mod tools_page;
 #[cfg(feature = "desktop")]
+mod vault_page;
+#[cfg(feature = "desktop")]
 mod workflow_page;
 #[cfg(feature = "menu")]
 pub mod menu {

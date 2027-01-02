@@ -96,6 +96,7 @@ desktop = [
     "team",
     "terminal",
     "vault",
+    "vmux_vault/ui",
     "workflow",
 ]
 mobile = ["session", "dep:vmux_start", "dep:vmux_team"]
@@ -196,7 +197,7 @@ remote-core = ["ecs", "dep:vmux_remote"]
 remote = ["remote-core", "layout-runtime", "service", "vmux_remote/host"]
 start = ["runtime", "dep:vmux_start", "vmux_start/host"]
 vault-core = ["ecs", "dep:vmux_vault"]
-vault = ["vault-core", "layout-runtime", "vmux_vault/host"]
+vault = ["vault-core", "layout-runtime", "vmux_vault/host", "vmux_contract/vault"]
 workflow-core = ["ecs", "dep:vmux_workflow"]
 workflow = ["workflow-core", "layout-runtime", "vmux_workflow/host", "vmux_workflow/ui", "vmux_contract/workflow"]
 tasks-core = ["ecs", "dep:vmux_board"]
@@ -259,7 +260,7 @@ vmux_window = { version = "=0.0.35", path = "../../sdk/vmux_window", optional = 
 vmux_team = { version = "=0.0.35", path = "../vmux_team", default-features = false, optional = true }
 vmux_terminal = { version = "=0.0.35", path = "../vmux_terminal", optional = true }
 vmux_tool = { version = "=0.0.35", path = "../../sdk/vmux_tool", optional = true }
-vmux_vault = { version = "=0.0.35", path = "../vmux_vault", default-features = false, optional = true }
+vmux_vault = { version = "=0.0.35", path = "../../sdk/vmux_vault", default-features = false, optional = true }
 vmux_board = { version = "=0.0.35", path = "../vmux_board", default-features = false, optional = true }
 vmux_workflow = { version = "=0.0.35", path = "../../sdk/vmux_workflow", default-features = false, optional = true }
 tokio = { workspace = true, optional = true }

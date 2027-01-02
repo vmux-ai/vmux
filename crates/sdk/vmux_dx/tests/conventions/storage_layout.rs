@@ -246,7 +246,7 @@ fn production_code_does_not_reintroduce_retired_json_state_files() {
 fn vault_managed_path_consumes_profile_storage_ignore_lists() {
     let sync_path = workspace_index()
         .root()
-        .join("crates/product/vmux_vault/src/storage/sync.rs");
+        .join("crates/sdk/vmux_vault/src/storage/sync.rs");
     let source = fs::read_to_string(&sync_path).expect("read vmux_vault storage/sync.rs");
     assert!(
         source.contains("VAULT_IGNORED_ROOTS"),

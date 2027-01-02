@@ -108,6 +108,8 @@ pub mod team;
 #[cfg(feature = "contracts")]
 pub mod terminal;
 pub mod update;
+#[cfg(feature = "vault")]
+pub mod vault;
 #[cfg(feature = "contracts")]
 pub mod workflow;
 pub mod workspace;

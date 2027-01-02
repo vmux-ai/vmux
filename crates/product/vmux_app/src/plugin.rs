@@ -13,6 +13,8 @@ use bevy_app::{Last, Update};
 use bevy_app::{PluginGroup, PluginGroupBuilder};
 #[cfg(feature = "daemon")]
 use vmux_account::flags::ReleaseFlagsPlugin;
+#[cfg(feature = "desktop")]
+use vmux_contract::vault::VaultAgentPlugin;
 #[cfg(all(feature = "ecs", feature = "store"))]
 use vmux_ecs::bevy_ecs::schedule::IntoScheduleConfigs;
 #[cfg(feature = "ecs")]
@@ -64,6 +66,8 @@ impl PluginGroup for DesktopAppPlugins {
             .add(vmux_bookmark::BookmarkPlugin)
             .add(vmux_input::InputPlugin)
             .add(vmux_vault::VaultPlugin)
+            .add(VaultAgentPlugin)
+            .add(crate::vault_page::VaultPagePlugin)
             .add(vmux_workflow::WorkflowPlugin)
             .add(crate::workflow_page::WorkflowPagePlugin)
             .add(vmux_board::TasksPlugin)
