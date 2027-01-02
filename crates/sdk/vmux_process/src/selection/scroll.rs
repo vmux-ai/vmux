@@ -13,7 +13,7 @@ pub(crate) struct CopyModeScrollOp<'a>(
     pub(crate) &'a mut CopyModeState,
     pub(crate) i32,
     pub(crate) &'a mut TerminalEmulator,
-    pub(crate) &'a PtyInputWriter,
+    pub(crate) &'a mut PtyInputWriter,
     pub(crate) &'a mut ProcessViewport,
 );
 
@@ -101,7 +101,7 @@ pub(super) enum CopyModeJumpOp<'a> {
         u16,
         i32,
         &'a mut TerminalEmulator,
-        &'a PtyInputWriter,
+        &'a mut PtyInputWriter,
         &'a mut ProcessViewport,
     ),
     JumpEdge(
@@ -109,14 +109,14 @@ pub(super) enum CopyModeJumpOp<'a> {
         &'a mut CopyModeState,
         bool,
         &'a mut TerminalEmulator,
-        &'a PtyInputWriter,
+        &'a mut PtyInputWriter,
         &'a mut ProcessViewport,
     ),
     SwapEnds(
         (u16, u16),
         &'a mut CopyModeState,
         &'a mut TerminalEmulator,
-        &'a PtyInputWriter,
+        &'a mut PtyInputWriter,
         &'a mut ProcessViewport,
     ),
     LastNonBlank(&'a TerminalEmulator, u16),

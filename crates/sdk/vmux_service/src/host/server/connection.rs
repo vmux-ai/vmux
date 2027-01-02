@@ -1,12 +1,11 @@
 use std::future::{Future, IntoFuture};
 use std::io;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tokio::net::UnixStream;
 use tokio::net::unix::OwnedWriteHalf;
-use tokio::sync::{Mutex, mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time;
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
@@ -49,10 +48,10 @@ impl IntoFuture for Connection {
                 admitted,
             } = runtime;
             let (mut reader, writer) = stream.into_split();
-            let writer = Arc::new(Mutex::new(writer));
             let (outbound, inbound) = mpsc::unbounded_channel();
+            let (reply_tx, reply_rx) = mpsc::unbounded_channel();
             let mut protocols = ProtocolRouter::from((protocols.as_slice(), &outbound)).0;
-            let writer_task = ConnectionWriter::from((writer.clone(), inbound));
+            let writer_task = ConnectionWriter::from((writer, inbound, reply_rx));
             let mut observation_task: Option<JoinHandle<()>> = None;
 
             let outcome = loop {
@@ -90,7 +89,7 @@ impl IntoFuture for Connection {
                         let message = ServiceMessage::ProcessList {
                             processes: Vec::new(),
                         };
-                        let response = ConnectionReply(&writer, &message).await;
+                        let response = ConnectionReply(&reply_tx, message).await;
                         shutdown_tx.send(()).await.ok();
                         break response;
                     }
@@ -104,7 +103,7 @@ impl IntoFuture for Connection {
                                 .await
                                 .unwrap_or_default(),
                         };
-                        if let Err(error) = ConnectionReply(&writer, &message).await {
+                        if let Err(error) = ConnectionReply(&reply_tx, message).await {
                             break Err(error);
                         }
                     }
@@ -126,6 +125,7 @@ impl IntoFuture for Connection {
                 let _ = task.await;
             }
             drop(outbound);
+            drop(reply_tx);
             writer_task.await;
             outcome
         })
@@ -178,9 +178,9 @@ impl<'a> IntoFuture for ProtocolDispatch<'a> {
     }
 }
 
-type SharedWriteHalf = Arc<Mutex<OwnedWriteHalf>>;
+type ReplyChannel = (ServiceMessage, oneshot::Sender<io::Result<()>>);
 
-struct ConnectionReply<'a>(&'a SharedWriteHalf, &'a ServiceMessage);
+struct ConnectionReply<'a>(&'a mpsc::UnboundedSender<ReplyChannel>, ServiceMessage);
 
 impl<'a> IntoFuture for ConnectionReply<'a> {
     type Output = io::Result<()>;
@@ -188,35 +188,89 @@ impl<'a> IntoFuture for ConnectionReply<'a> {
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let mut writer = self.0.lock().await;
-            ServiceMessageWrite {
-                codec: ServiceCodec::default(),
-                writer: &mut *writer,
-                message: self.1,
+            let (done_tx, done_rx) = oneshot::channel();
+            if self.0.send((self.1, done_tx)).is_err() {
+                return Err(io::Error::new(
+                    io::ErrorKind::BrokenPipe,
+                    "connection writer closed",
+                ));
             }
-            .await
+            match done_rx.await {
+                Ok(result) => result,
+                Err(_) => Err(io::Error::new(
+                    io::ErrorKind::BrokenPipe,
+                    "connection writer closed",
+                )),
+            }
         })
     }
 }
 
 struct ConnectionWriter(JoinHandle<()>);
 
-impl From<(SharedWriteHalf, mpsc::UnboundedReceiver<ServiceMessage>)> for ConnectionWriter {
+impl
+    From<(
+        OwnedWriteHalf,
+        mpsc::UnboundedReceiver<ServiceMessage>,
+        mpsc::UnboundedReceiver<ReplyChannel>,
+    )> for ConnectionWriter
+{
     fn from(
-        (writer, mut inbound): (SharedWriteHalf, mpsc::UnboundedReceiver<ServiceMessage>),
+        (mut writer, mut inbound, mut replies): (
+            OwnedWriteHalf,
+            mpsc::UnboundedReceiver<ServiceMessage>,
+            mpsc::UnboundedReceiver<ReplyChannel>,
+        ),
     ) -> Self {
         Self(tokio::spawn(async move {
-            while let Some(message) = inbound.recv().await {
-                let mut writer = writer.lock().await;
-                if (ServiceMessageWrite {
-                    codec: ServiceCodec::default(),
-                    writer: &mut *writer,
-                    message: &message,
-                })
-                .await
-                .is_err()
-                {
-                    break;
+            loop {
+                tokio::select! {
+                    biased;
+                    reply = replies.recv() => match reply {
+                        Some((message, done)) => {
+                            let result = ServiceMessageWrite {
+                                codec: ServiceCodec::default(),
+                                writer: &mut writer,
+                                message: &message,
+                            }
+                            .await;
+                            let failed = result.is_err();
+                            let _ = done.send(result);
+                            if failed {
+                                break;
+                            }
+                        }
+                        None => {
+                            while let Some(message) = inbound.recv().await {
+                                if (ServiceMessageWrite {
+                                    codec: ServiceCodec::default(),
+                                    writer: &mut writer,
+                                    message: &message,
+                                })
+                                .await
+                                .is_err()
+                                {
+                                    break;
+                                }
+                            }
+                            break;
+                        }
+                    },
+                    message = inbound.recv() => match message {
+                        Some(message) => {
+                            if (ServiceMessageWrite {
+                                codec: ServiceCodec::default(),
+                                writer: &mut writer,
+                                message: &message,
+                            })
+                            .await
+                            .is_err()
+                            {
+                                break;
+                            }
+                        }
+                        None => break,
+                    },
                 }
             }
         }))

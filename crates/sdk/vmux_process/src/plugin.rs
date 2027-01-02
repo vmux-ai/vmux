@@ -103,7 +103,7 @@ struct ProcessUpdates(broadcast::Sender<ProcessUpdate>);
 #[derive(Component, Clone)]
 struct ProcessRawOutput(broadcast::Sender<Vec<u8>>);
 
-#[derive(Component, Clone)]
+#[derive(Component)]
 struct ProcessInput(PtyInputWriter);
 
 #[derive(Component, Default, Clone, Copy)]
@@ -179,13 +179,8 @@ fn create(
                 let history_limit = launch
                     .history_limit
                     .unwrap_or(TerminalEmulator::DEFAULT_HISTORY_LIMIT);
-                let emulator = TerminalEmulator::from((
-                    cols,
-                    rows,
-                    history_limit,
-                    spawned.writer.clone(),
-                    update_tx.clone(),
-                ));
+                let emulator =
+                    TerminalEmulator::from((cols, rows, history_limit, update_tx.clone()));
                 let created = Created {
                     id: launch.id,
                     pid: spawned.pid,

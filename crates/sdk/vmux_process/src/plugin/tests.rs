@@ -23,6 +23,11 @@ pub(super) use crate::{
 mod lifecycle;
 mod viewport;
 
+#[derive(Component)]
+struct RetainedInput {
+    _original: ProcessInput,
+}
+
 #[derive(Clone)]
 struct CapturingWriter(Arc<Mutex<Vec<u8>>>);
 
@@ -118,12 +123,16 @@ impl ProcessFixture {
             .expect("process should spawn");
         let captured = Arc::new(Mutex::new(Vec::new()));
         let entity = self.entity(id).expect("process entity");
-        self.app
-            .world_mut()
-            .entity_mut(entity)
-            .insert(ProcessInput(PtyInputWriter::from(
-                Box::new(CapturingWriter(Arc::clone(&captured))) as Box<dyn Write + Send>,
-            )));
+        let mut entity_mut = self.app.world_mut().entity_mut(entity);
+        let original = entity_mut.take::<ProcessInput>();
+        entity_mut.insert(ProcessInput(PtyInputWriter::from(
+            Box::new(CapturingWriter(Arc::clone(&captured))) as Box<dyn Write + Send>,
+        )));
+        if let Some(original) = original {
+            entity_mut.insert(RetainedInput {
+                _original: original,
+            });
+        }
         (id, created.updates, captured)
     }
 

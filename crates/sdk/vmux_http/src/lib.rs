@@ -5,9 +5,9 @@ use std::mem;
 #[cfg(feature = "server")]
 use std::net::{SocketAddr, TcpListener};
 #[cfg(feature = "server")]
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 #[cfg(feature = "server")]
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicUsize, Ordering};
 #[cfg(feature = "server")]
 use std::task::Waker;
 #[cfg(feature = "server")]
@@ -223,7 +223,7 @@ pub(crate) struct ServerRuntime {
     pub(crate) accept_task: Option<AsyncTaskHandle>,
     pub(crate) shutdown: watch::Sender<bool>,
     pub(crate) active_connections: Arc<AtomicUsize>,
-    pub(crate) drain_waker: Arc<Mutex<Option<Waker>>>,
+    pub(crate) drain_waker: watch::Sender<Option<Waker>>,
 }
 
 #[cfg(feature = "server")]
@@ -296,10 +296,8 @@ fn begin_shutdown(
     mut commands: Commands,
 ) {
     for (entity, mut runtime, receiver) in &mut servers {
-        if let Some(wake) = &wake
-            && let Ok(mut guard) = runtime.drain_waker.lock()
-        {
-            *guard = Some(wake.0.clone());
+        if let Some(wake) = &wake {
+            let _ = runtime.drain_waker.send(Some(wake.0.clone()));
         }
         let _ = runtime.shutdown.send(true);
         drop(runtime.accept_task.take());

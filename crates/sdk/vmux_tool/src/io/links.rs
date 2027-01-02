@@ -1,24 +1,24 @@
 use std::ffi::OsString;
-use std::io::{self, ErrorKind};
-use std::mem;
+use std::io::ErrorKind;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::{Commands, Component as EcsComponent, IntoScheduleConfigs, Query, Res};
 use bevy_ecs::world::DeferredWorld;
 use directory::{
-    DisplacedEntry, NativeDirectory, OwnedDirectory, PrivateCleanup, UnverifiedDirectory,
+    DisplacedEntry, NativeDirectory, OwnedDirectory, OwnedDirectoryRemoved, PrivateCleanup,
+    UnverifiedDirectory,
 };
 use paths::{LinkMatch, LinkPaths, RelativeLink};
+use vmux_ecs::channel::{AsyncChannel, ChannelSender};
 use vmux_ecs::{JobWake, OperationPolicy, OperationState};
 use vmux_job::{CancelToken, JobSet, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskSpawned};
 
 use super::{CleanupIoData, CleanupIoFilter, PendingIoData, PendingIoFilter};
-use crate::platform::{
-    DirectoryLocation, ExclusiveRenameAt, OpenedEntry, SameFile, SymlinkedAt, UnlinkedAt,
-};
+use crate::platform::{DirectoryLocation, OpenedEntry, SymlinkedAt};
 
 mod directory;
 mod paths;
@@ -68,35 +68,62 @@ fn cleanup_request<In: EcsComponent>(
 }
 
 #[derive(Clone, Default)]
-pub struct PathReceipt(Arc<Mutex<Receipt>>);
+pub struct PathReceipt(Arc<Receipt>);
 
-#[derive(Default)]
 struct Receipt {
-    changed: bool,
-    directories: Vec<OwnedDirectory>,
-    displaced: Vec<DisplacedEntry>,
-    unverified: Vec<UnverifiedDirectory>,
-    private: Arc<Mutex<Vec<PrivateCleanup>>>,
+    changed: AtomicBool,
+    directories_tx: ChannelSender<OwnedDirectory>,
+    directories_rx: AsyncChannel<OwnedDirectory>,
+    directories_len: AtomicUsize,
+    displaced_tx: ChannelSender<DisplacedEntry>,
+    displaced_rx: AsyncChannel<DisplacedEntry>,
+    displaced_len: AtomicUsize,
+    unverified_tx: ChannelSender<UnverifiedDirectory>,
+    unverified_rx: AsyncChannel<UnverifiedDirectory>,
+    unverified_len: AtomicUsize,
+    private_tx: ChannelSender<PrivateCleanup>,
+    private_rx: AsyncChannel<PrivateCleanup>,
+    private_len: AtomicUsize,
+}
+
+impl Default for Receipt {
+    fn default() -> Self {
+        let (directories_tx, directories_rx) = ChannelSender::unbounded();
+        let (displaced_tx, displaced_rx) = ChannelSender::unbounded();
+        let (unverified_tx, unverified_rx) = ChannelSender::unbounded();
+        let (private_tx, private_rx) = ChannelSender::unbounded();
+        Self {
+            changed: AtomicBool::new(false),
+            directories_tx,
+            directories_rx,
+            directories_len: AtomicUsize::new(0),
+            displaced_tx,
+            displaced_rx,
+            displaced_len: AtomicUsize::new(0),
+            unverified_tx,
+            unverified_rx,
+            unverified_len: AtomicUsize::new(0),
+            private_tx,
+            private_rx,
+            private_len: AtomicUsize::new(0),
+        }
+    }
 }
 
 impl TryFrom<&Receipt> for () {
     type Error = String;
 
     fn try_from(receipt: &Receipt) -> Result<Self, Self::Error> {
-        let mut pending = {
-            let mut queue = receipt.private.lock().map_err(|error| error.to_string())?;
-            mem::take(&mut *queue)
-        };
+        let mut pending = receipt.private_rx.drain();
         while let Some(directory) = pending.pop() {
             if let Err(error) = <()>::try_from(&directory) {
                 pending.push(directory);
-                receipt
-                    .private
-                    .lock()
-                    .map_err(|error| error.to_string())?
-                    .extend(pending);
+                for item in pending {
+                    let _ = receipt.private_tx.send(item);
+                }
                 return Err(error.to_string());
             }
+            receipt.private_len.fetch_sub(1, Ordering::AcqRel);
         }
         Ok(())
     }
@@ -110,17 +137,12 @@ pub struct PathReceiptStatus {
 
 impl From<&PathReceipt> for PathReceiptStatus {
     fn from(receipt: &PathReceipt) -> Self {
-        let receipt = receipt.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let pending = !receipt.directories.is_empty()
-            || !receipt.displaced.is_empty()
-            || !receipt.unverified.is_empty()
-            || !receipt
-                .private
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .is_empty();
+        let pending = receipt.0.directories_len.load(Ordering::Acquire) > 0
+            || receipt.0.displaced_len.load(Ordering::Acquire) > 0
+            || receipt.0.unverified_len.load(Ordering::Acquire) > 0
+            || receipt.0.private_len.load(Ordering::Acquire) > 0;
         Self {
-            changed: receipt.changed,
+            changed: receipt.0.changed.load(Ordering::Acquire),
             pending,
         }
     }
@@ -131,41 +153,19 @@ pub struct PathReceiptCommit;
 
 impl From<&PathReceipt> for PathReceiptCommit {
     fn from(receipt: &PathReceipt) -> Self {
+        let drained = receipt.0.directories_rx.drain();
         receipt
             .0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .directories
-            .clear();
+            .directories_len
+            .fetch_sub(drained.len(), Ordering::AcqRel);
         Self
     }
 }
 
 impl From<&PathReceipt> for PathChanged {
     fn from(receipt: &PathReceipt) -> Self {
-        receipt
-            .0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .changed = true;
+        receipt.0.changed.store(true, Ordering::Release);
         Self(true)
-    }
-}
-
-impl TryFrom<(&PathReceipt, NativeDirectory)> for OwnedDirectory {
-    type Error = io::Error;
-
-    fn try_from((receipt, parent): (&PathReceipt, NativeDirectory)) -> io::Result<Self> {
-        let mut receipt = receipt
-            .0
-            .lock()
-            .map_err(|error| io::Error::other(error.to_string()))?;
-        let Receipt {
-            unverified,
-            private,
-            ..
-        } = &mut *receipt;
-        Self::try_from((parent, unverified, &*private))
     }
 }
 
@@ -173,98 +173,49 @@ impl TryFrom<&PathReceipt> for PathReceipt {
     type Error = String;
 
     fn try_from(handle: &PathReceipt) -> Result<Self, Self::Error> {
-        let mut receipt = handle.0.lock().map_err(|error| error.to_string())?;
-        while let Some(directory) = receipt.unverified.pop() {
+        let receipt = &*handle.0;
+        let mut unverified = receipt.unverified_rx.drain();
+        while let Some(directory) = unverified.pop() {
             if let Err(error) = <()>::try_from(&directory) {
-                receipt.unverified.push(directory);
+                unverified.push(directory);
+                for item in unverified {
+                    let _ = receipt.unverified_tx.send(item);
+                }
                 return Err(error.to_string());
             }
+            receipt.unverified_len.fetch_sub(1, Ordering::AcqRel);
         }
-        while let Some(entry) = receipt.displaced.pop() {
+        let mut displaced = receipt.displaced_rx.drain();
+        while let Some(entry) = displaced.pop() {
             if let Err(error) = <()>::try_from(&entry) {
-                receipt.displaced.push(entry);
+                displaced.push(entry);
+                for item in displaced {
+                    let _ = receipt.displaced_tx.send(item);
+                }
                 return Err(error.to_string());
             }
+            receipt.displaced_len.fetch_sub(1, Ordering::AcqRel);
         }
-        <()>::try_from(&*receipt)?;
-        while let Some(directory) = receipt.directories.pop() {
-            let step: io::Result<()> = (|| {
-                let current = match OpenedEntry::try_from((
-                    &*directory.parent.file,
-                    directory.name.as_os_str(),
-                )) {
-                    Ok(current) => current.0,
-                    Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
-                    Err(error) => return Err(error),
-                };
-                if !SameFile::try_from((&current, &*directory.directory.file))?.0 {
-                    return Ok(());
+        <()>::try_from(receipt)?;
+        let mut directories = receipt.directories_rx.drain();
+        while let Some(directory) = directories.pop() {
+            if let Err(error) = OwnedDirectoryRemoved::try_from((handle, &directory)) {
+                directories.push(directory);
+                for item in directories {
+                    let _ = receipt.directories_tx.send(item);
                 }
-                let slot = {
-                    let Receipt {
-                        unverified,
-                        private,
-                        ..
-                    } = &mut *receipt;
-                    OwnedDirectory::try_from((directory.parent.clone(), unverified, &*private))?
-                };
-                let holder = OsString::from("entry");
-                ExclusiveRenameAt::try_from((
-                    &*directory.parent.file,
-                    directory.name.as_os_str(),
-                    &*slot.directory.file,
-                    holder.as_os_str(),
-                ))?;
-                let entry = DisplacedEntry {
-                    parent: directory.parent.clone(),
-                    name: directory.name.clone(),
-                    slot,
-                    holder,
-                };
-                let moved = match OpenedEntry::try_from((
-                    &*entry.slot.directory.file,
-                    entry.holder.as_os_str(),
-                )) {
-                    Ok(moved) => moved.0,
-                    Err(error) => {
-                        receipt.displaced.push(entry);
-                        return Err(error);
-                    }
-                };
-                let same =
-                    SameFile::try_from((&moved, &*directory.directory.file)).map(|same| same.0);
-                if matches!(same, Ok(true)) {
-                    match UnlinkedAt::try_from((
-                        &*entry.slot.directory.file,
-                        entry.holder.as_os_str(),
-                        true,
-                    )) {
-                        Ok(_) => return Ok(()),
-                        Err(error) if error.kind() == ErrorKind::DirectoryNotEmpty => {}
-                        Err(error) => {
-                            if <()>::try_from(&entry).is_err() {
-                                receipt.displaced.push(entry);
-                            }
-                            return Err(error);
-                        }
-                    }
-                }
-                if let Err(error) = <()>::try_from(&entry) {
-                    receipt.displaced.push(entry);
-                    return Err(error);
-                }
-                same.map(|_| ())
-            })();
-            if let Err(error) = step {
-                receipt.directories.push(directory);
                 return Err(error.to_string());
             }
-            if let Err(error) = <()>::try_from(&*receipt) {
-                receipt.directories.push(directory);
+            if let Err(error) = <()>::try_from(receipt) {
+                directories.push(directory);
+                for item in directories {
+                    let _ = receipt.directories_tx.send(item);
+                }
                 return Err(error);
             }
+            receipt.directories_len.fetch_sub(1, Ordering::AcqRel);
         }
-        <()>::try_from(&*receipt)?;
+        <()>::try_from(receipt)?;
         Ok(handle.clone())
     }
 }

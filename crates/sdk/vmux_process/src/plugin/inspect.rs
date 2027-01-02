@@ -86,7 +86,7 @@ struct CopyModeProcess {
     entity: Entity,
     id: &'static ProcessId,
     size: &'static ProcessSize,
-    input: &'static ProcessInput,
+    input: &'static mut ProcessInput,
     updates: &'static ProcessUpdates,
     emulator: &'static mut ProcessEmulator,
     selection: &'static mut ProcessSelection,
@@ -182,7 +182,7 @@ fn copy_mode_key(
                         &mut *p.copy_mode,
                         request.key,
                         &mut *emu,
-                        &p.input.0,
+                        &mut p.input.0,
                         &mut *p.selection,
                         &mut *vp,
                     )),
@@ -370,6 +370,7 @@ fn feed_output(
     mut processes: Query<(
         Entity,
         &ProcessId,
+        &mut ProcessInput,
         &ProcessUpdates,
         &mut ProcessEmulator,
         &mut ProcessSelection,
@@ -387,6 +388,7 @@ fn feed_output(
             Some((
                 entity,
                 _,
+                mut input,
                 updates,
                 mut emulator,
                 mut selection,
@@ -396,6 +398,9 @@ fn feed_output(
                 let emulator = emulator.0.get();
                 let in_copy_mode = copy_mode.state.is_some();
                 let _ = emulator.write(&request.data);
+                for reply in emulator.grid.pending_replies.drain(..) {
+                    let _ = input.0.writer.get().write_all(&reply);
+                }
                 if !in_copy_mode {
                     selection.0 = None;
                 }

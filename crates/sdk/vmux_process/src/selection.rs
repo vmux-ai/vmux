@@ -185,7 +185,7 @@ impl
         &mut ProcessCopyMode,
         CopyModeKey,
         &mut TerminalEmulator,
-        &PtyInputWriter,
+        &mut PtyInputWriter,
         &mut ProcessSelection,
         &mut ProcessViewport,
     )> for CopyModeKeyOutcome
@@ -196,7 +196,7 @@ impl
             &mut ProcessCopyMode,
             CopyModeKey,
             &mut TerminalEmulator,
-            &PtyInputWriter,
+            &mut PtyInputWriter,
             &mut ProcessSelection,
             &mut ProcessViewport,
         ),
@@ -286,7 +286,7 @@ struct CopyModeCursorMove<'a>(
     CopyModeKey,
     (u16, u16),
     &'a mut TerminalEmulator,
-    &'a PtyInputWriter,
+    &'a mut PtyInputWriter,
     &'a mut ProcessViewport,
 );
 

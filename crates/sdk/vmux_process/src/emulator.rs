@@ -13,7 +13,6 @@ use crate::grid::{
     FeedStream, FlushActiveHyperlink, ReflowResize, TerminalGrid, TerminalModes, TerminalParser,
     TerminalRow,
 };
-use crate::pty::PtyInputWriter;
 use crate::run_marker::RunMarkerScanner;
 use crate::shell_events::ShellEvents;
 use crate::viewport::Update;
@@ -156,11 +155,6 @@ impl Write for TerminalEmulator {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
         let now = Instant::from(&*self.clock);
         let _ = FeedStream::from((&mut self.parser, &mut self.grid, &mut self.modes, now, data));
-        for reply in self.grid.pending_replies.drain(..) {
-            if let Ok(mut writer) = self.pty_writer.writer.lock() {
-                let _ = writer.write_all(&reply);
-            }
-        }
         for title in self.grid.pending_titles.drain(..) {
             let _ = self.update_tx.send(Update::Title(title));
         }
@@ -192,21 +186,14 @@ pub(crate) struct TerminalEmulator {
     pub(crate) parser: TerminalParser,
     pub(crate) modes: TerminalModes,
     clock: Clock,
-    pty_writer: PtyInputWriter,
     update_tx: broadcast::Sender<Update>,
     pub(crate) shell_events: ShellEvents,
     pub(crate) run_marker: RunMarkerScanner,
 }
 
-impl From<(u16, u16, usize, PtyInputWriter, broadcast::Sender<Update>)> for TerminalEmulator {
+impl From<(u16, u16, usize, broadcast::Sender<Update>)> for TerminalEmulator {
     fn from(
-        (cols, rows, history_limit, pty_writer, update_tx): (
-            u16,
-            u16,
-            usize,
-            PtyInputWriter,
-            broadcast::Sender<Update>,
-        ),
+        (cols, rows, history_limit, update_tx): (u16, u16, usize, broadcast::Sender<Update>),
     ) -> Self {
         let grid = TerminalGrid::from((
             cols.clamp(1, Self::MAX_COLS),
@@ -218,7 +205,6 @@ impl From<(u16, u16, usize, PtyInputWriter, broadcast::Sender<Update>)> for Term
             parser: TerminalParser::default(),
             modes: TerminalModes::default(),
             clock: Clock::default(),
-            pty_writer,
             update_tx,
             shell_events: ShellEvents::default(),
             run_marker: RunMarkerScanner::default(),
@@ -236,19 +222,8 @@ impl TerminalEmulator {
 
 #[cfg(test)]
 impl TerminalEmulator {
-    pub(crate) fn new(
-        cols: u16,
-        rows: u16,
-        pty_writer: PtyInputWriter,
-        update_tx: broadcast::Sender<Update>,
-    ) -> Self {
-        Self::from((
-            cols,
-            rows,
-            Self::DEFAULT_HISTORY_LIMIT,
-            pty_writer,
-            update_tx,
-        ))
+    pub(crate) fn new(cols: u16, rows: u16, update_tx: broadcast::Sender<Update>) -> Self {
+        Self::from((cols, rows, Self::DEFAULT_HISTORY_LIMIT, update_tx))
     }
 
     pub(crate) fn advance_term_only(&mut self, data: &[u8]) {
@@ -258,15 +233,12 @@ impl TerminalEmulator {
 
 #[cfg(test)]
 mod tests {
-    use std::io;
-
     use super::*;
 
     #[test]
     fn osc52_emits_clipboard_write_and_never_reads_clipboard() {
         let (tx, mut rx) = broadcast::channel(16);
-        let writer = PtyInputWriter::from(Box::new(io::sink()) as Box<dyn io::Write + Send>);
-        let mut emu = TerminalEmulator::new(40, 4, writer, tx);
+        let mut emu = TerminalEmulator::new(40, 4, tx);
         emu.advance_term_only(b"\x1b]52;c;aGVsbG8=\x07");
         let update = rx.try_recv().expect("expected ClipboardWrite");
         assert!(matches!(update, Update::ClipboardWrite(text) if text == "hello"));
@@ -278,8 +250,7 @@ mod tests {
     #[test]
     fn history_limit_controls_scrollback_capacity() {
         let (tx, _) = broadcast::channel(8);
-        let writer = PtyInputWriter::from(Box::new(io::sink()) as Box<dyn io::Write + Send>);
-        let mut emu = TerminalEmulator::from((20, 4, 5, writer, tx));
+        let mut emu = TerminalEmulator::from((20, 4, 5, tx));
         for i in 0..30 {
             emu.advance_term_only(format!("line-{i}\r\n").as_bytes());
         }

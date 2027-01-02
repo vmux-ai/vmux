@@ -214,14 +214,15 @@ mod tests {
     fn test_emulator(cols: u16, rows: u16, data: &[u8]) -> (TerminalEmulator, PtyInputWriter) {
         let (tx, _) = broadcast::channel(8);
         let writer = PtyInputWriter::from(Box::new(io::sink()) as Box<dyn io::Write + Send>);
-        let mut emulator = TerminalEmulator::new(cols, rows, writer.clone(), tx);
+        let mut emulator = TerminalEmulator::new(cols, rows, tx);
         emulator.advance_term_only(data);
         (emulator, writer)
     }
 
     #[test]
     fn search_forward_backward_next_prev_and_invalid_regex_fallback() {
-        let (mut emu, writer) = test_emulator(30, 4, b"alpha [err] one\r\nbeta [err] two\r\ngamma");
+        let (mut emu, mut writer) =
+            test_emulator(30, 4, b"alpha [err] one\r\nbeta [err] two\r\ngamma");
         let mut cm = ProcessCopyMode {
             state: Some(CopyModeState::from((&emu, 30, 4))),
         };
@@ -235,7 +236,7 @@ mod tests {
             &mut cm,
             CopyModeKey::SearchForward("[err".into()),
             &mut emu,
-            &writer,
+            &mut writer,
             &mut sel,
             &mut vp,
         ));
@@ -246,7 +247,7 @@ mod tests {
             &mut cm,
             CopyModeKey::SearchNext,
             &mut emu,
-            &writer,
+            &mut writer,
             &mut sel,
             &mut vp,
         ));
@@ -257,7 +258,7 @@ mod tests {
             &mut cm,
             CopyModeKey::SearchNext,
             &mut emu,
-            &writer,
+            &mut writer,
             &mut sel,
             &mut vp,
         ));
@@ -268,7 +269,7 @@ mod tests {
             &mut cm,
             CopyModeKey::SearchPrev,
             &mut emu,
-            &writer,
+            &mut writer,
             &mut sel,
             &mut vp,
         ));
@@ -279,7 +280,7 @@ mod tests {
             &mut cm,
             CopyModeKey::SearchBackward("alpha|gamma".into()),
             &mut emu,
-            &writer,
+            &mut writer,
             &mut sel,
             &mut vp,
         ));
@@ -288,7 +289,7 @@ mod tests {
 
     #[test]
     fn goto_line_and_block_selection_copy_rectangular_region() {
-        let (mut emu, writer) = test_emulator(20, 4, b"0123456789\r\nabcdefghij\r\nABCDEFGHIJ");
+        let (mut emu, mut writer) = test_emulator(20, 4, b"0123456789\r\nabcdefghij\r\nABCDEFGHIJ");
         let mut cm = ProcessCopyMode {
             state: Some(CopyModeState::from((&emu, 20, 4))),
         };
@@ -301,7 +302,7 @@ mod tests {
             &mut cm,
             CopyModeKey::GotoLine(1),
             &mut emu,
-            &writer,
+            &mut writer,
             &mut sel,
             &mut vp,
         ));
@@ -317,7 +318,13 @@ mod tests {
             CopyModeKey::Right,
         ] {
             let _ = CopyModeKeyOutcome::from((
-                apply, &mut cm, key, &mut emu, &writer, &mut sel, &mut vp,
+                apply,
+                &mut cm,
+                key,
+                &mut emu,
+                &mut writer,
+                &mut sel,
+                &mut vp,
             ));
         }
         assert!(sel.0.unwrap().is_block);
@@ -327,7 +334,7 @@ mod tests {
             &mut cm,
             CopyModeKey::Copy,
             &mut emu,
-            &writer,
+            &mut writer,
             &mut sel,
             &mut vp,
         ));
