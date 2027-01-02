@@ -1,6 +1,4 @@
 use core::ffi::c_void;
-use std::env;
-use std::ffi::OsString;
 use std::fs::{self, Metadata};
 use std::io;
 use std::os::windows::fs::{symlink_dir, symlink_file};
@@ -10,6 +8,7 @@ use std::slice;
 use std::str;
 
 use ring::rand::{SecureRandom, SystemRandom};
+use vmux_path::{EnvText, UserHome};
 use zeroize::Zeroizing;
 
 use super::{
@@ -142,20 +141,6 @@ impl TryFrom<&WindowsCredentialStore> for Option<Zeroizing<Vec<u8>>> {
     }
 }
 
-struct WindowsEnvVar(&'static str);
-
-impl From<WindowsEnvVar> for Option<OsString> {
-    fn from(var: WindowsEnvVar) -> Self {
-        env::var_os(var.0)
-    }
-}
-
-impl From<WindowsEnvVar> for Option<String> {
-    fn from(var: WindowsEnvVar) -> Self {
-        Option::<OsString>::from(var).and_then(|value| value.into_string().ok())
-    }
-}
-
 impl From<&Metadata> for FileMode {
     fn from(metadata: &Metadata) -> Self {
         Self(if metadata.permissions().readonly() {
@@ -202,8 +187,9 @@ impl TryFrom<(&Path, &[u8])> for CreatedSymlink {
 impl From<()> for HostDeviceName {
     fn from((): ()) -> Self {
         Self(
-            Option::<String>::from(WindowsEnvVar("COMPUTERNAME"))
-                .or_else(|| Option::<String>::from(WindowsEnvVar("HOSTNAME")))
+            EnvText::from("COMPUTERNAME")
+                .0
+                .or_else(|| EnvText::from("HOSTNAME").0)
                 .map(|device| device.trim().to_string())
                 .filter(|device| !device.is_empty()),
         )
@@ -213,12 +199,10 @@ impl From<()> for HostDeviceName {
 impl From<()> for EnvConfig {
     fn from((): ()) -> Self {
         Self {
-            home_dir: vmux_path::UserHome::current().map(PathBuf::from),
-            onedrive: Option::<OsString>::from(WindowsEnvVar("OneDrive")).map(PathBuf::from),
-            onedrive_commercial: Option::<OsString>::from(WindowsEnvVar("OneDriveCommercial"))
-                .map(PathBuf::from),
-            onedrive_consumer: Option::<OsString>::from(WindowsEnvVar("OneDriveConsumer"))
-                .map(PathBuf::from),
+            home_dir: UserHome::current().map(PathBuf::from),
+            onedrive: EnvText::from("OneDrive").0.map(PathBuf::from),
+            onedrive_commercial: EnvText::from("OneDriveCommercial").0.map(PathBuf::from),
+            onedrive_consumer: EnvText::from("OneDriveConsumer").0.map(PathBuf::from),
         }
     }
 }

@@ -1,8 +1,8 @@
 use std::collections::HashSet;
-use std::env;
 use std::path::PathBuf;
 
 use bevy_ecs::prelude::Resource;
+use vmux_path::{EnvText, Executable};
 
 use crate::platform::PathSeparator;
 
@@ -24,30 +24,22 @@ pub(in crate::host) struct ProcessAcpEnv;
 
 impl From<ProcessAcpEnv> for AcpEnvConfig {
     fn from(_: ProcessAcpEnv) -> Self {
-        let mut config = Self::default();
-        for (key, value) in env::vars_os() {
-            let Some(name) = key.to_str() else {
-                continue;
-            };
-            match name {
-                "VMUX_ACP_BUILTIN_MCP" => config.builtin_mcp = value == "1",
-                "SHELL" => config.shell = value.into_string().ok(),
-                "VMUX_DEMO_ISOLATED" => {
-                    config.demo_isolated = value == "1" || value.eq_ignore_ascii_case("true");
-                }
-                "CODEX_HOME" => config.codex_home = Some(PathBuf::from(value)),
-                "CLAUDE_CONFIG_DIR" => config.claude_config_dir = Some(PathBuf::from(value)),
-                "VIBE_HOME" => config.vibe_home = Some(PathBuf::from(value)),
-                "MISTRAL_VIBE_SESSION_ROOT" => {
-                    config.mistral_vibe_session_root = Some(PathBuf::from(value));
-                }
-                "VMUX_OLLAMA_URL" => config.ollama_url = value.into_string().ok(),
-                "OLLAMA_HOST" => config.ollama_host = value.into_string().ok(),
-                "VMUX_LMSTUDIO_URL" => config.lmstudio_url = value.into_string().ok(),
-                _ => {}
-            }
+        Self {
+            builtin_mcp: EnvText::from("VMUX_ACP_BUILTIN_MCP").0.as_deref() == Some("1"),
+            shell: EnvText::from("SHELL").0,
+            demo_isolated: EnvText::from("VMUX_DEMO_ISOLATED")
+                .0
+                .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true")),
+            codex_home: EnvText::from("CODEX_HOME").0.map(PathBuf::from),
+            claude_config_dir: EnvText::from("CLAUDE_CONFIG_DIR").0.map(PathBuf::from),
+            vibe_home: EnvText::from("VIBE_HOME").0.map(PathBuf::from),
+            mistral_vibe_session_root: EnvText::from("MISTRAL_VIBE_SESSION_ROOT")
+                .0
+                .map(PathBuf::from),
+            ollama_url: EnvText::from("VMUX_OLLAMA_URL").0,
+            ollama_host: EnvText::from("OLLAMA_HOST").0,
+            lmstudio_url: EnvText::from("VMUX_LMSTUDIO_URL").0,
         }
-        config
     }
 }
 
@@ -108,8 +100,7 @@ impl From<(Vec<(String, String)>, &[(String, String)], Option<String>)> for AcpE
                 .find(|(key, _)| key.eq_ignore_ascii_case("PATH"))
                 .map(|(_, value)| value.clone())
                 .or_else(|| {
-                    vmux_path::Executable::system_path_env()
-                        .map(|value| value.to_string_lossy().into_owned())
+                    Executable::system_path_env().map(|value| value.to_string_lossy().into_owned())
                 })
                 .filter(|value| !value.is_empty());
             let path = match existing {

@@ -1,5 +1,3 @@
-use std::env;
-use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -12,7 +10,7 @@ use vmux_extension::platform::{
     DebugCefFrameworkLinked, ProcessExists, ProcessKilled, ProcessTerminated,
     SUPPORTS_PROCESS_SIGNALS, VmuxDataDir,
 };
-use vmux_path::SecurePath;
+use vmux_path::{EnvText, SecurePath};
 
 use super::CHROMIUM_MAJOR;
 use super::fixture;
@@ -32,7 +30,7 @@ const FORWARDED_ENV_VARS: &[&str] = &[
 
 #[derive(Default)]
 struct ConformanceProcessEnv {
-    forwarded: Vec<(OsString, OsString)>,
+    forwarded: Vec<(&'static str, String)>,
     build_profile: Option<String>,
 }
 
@@ -40,17 +38,13 @@ struct ProcessConformanceEnv;
 
 impl From<ProcessConformanceEnv> for ConformanceProcessEnv {
     fn from(_: ProcessConformanceEnv) -> Self {
-        let mut env = Self::default();
-        for (key, value) in env::vars_os() {
-            if key == "VMUX_CONFORMANCE_BUILD_PROFILE" {
-                if let Ok(raw) = value.into_string() {
-                    env.build_profile = Some(raw);
-                }
-            } else if FORWARDED_ENV_VARS.iter().any(|name| key == *name) {
-                env.forwarded.push((key, value));
-            }
+        Self {
+            forwarded: FORWARDED_ENV_VARS
+                .iter()
+                .filter_map(|&name| EnvText::from(name).0.map(|value| (name, value)))
+                .collect(),
+            build_profile: EnvText::from("VMUX_CONFORMANCE_BUILD_PROFILE").0,
         }
-        env
     }
 }
 

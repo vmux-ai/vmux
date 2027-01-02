@@ -24,6 +24,7 @@ use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
 use vmux_ecs::time::BackoffPolicy;
+use vmux_path::EnvText;
 use vmux_store::{AutoSave, AutoSavePolicy, FilePath};
 
 mod bridge;
@@ -53,19 +54,11 @@ pub(crate) struct ProcessExtensionEnv;
 
 impl From<ProcessExtensionEnv> for ExtensionEnvConfig {
     fn from(_: ProcessExtensionEnv) -> Self {
-        let mut config = Self::default();
-        for (key, value) in env::vars() {
-            match key.as_str() {
-                "VMUX_EXTENSION_CONFORMANCE" => {
-                    config.conformance = cfg!(feature = "conformance") && value == "1";
-                }
-                "VMUX_EXTENSION_CONFORMANCE_ID" => {
-                    config.conformance_id = Some(value);
-                }
-                _ => {}
-            }
+        Self {
+            conformance: cfg!(feature = "conformance")
+                && EnvText::from("VMUX_EXTENSION_CONFORMANCE").0.as_deref() == Some("1"),
+            conformance_id: EnvText::from("VMUX_EXTENSION_CONFORMANCE_ID").0,
         }
-        config
     }
 }
 

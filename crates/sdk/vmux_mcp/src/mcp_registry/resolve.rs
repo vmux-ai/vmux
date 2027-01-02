@@ -23,7 +23,7 @@ use crate::mcp_config::{
     ConfigFile, LayerInput, ManagedServersQuery, ResolvedServer, ResolvedWorkspaceRoot, TrustStore,
     WorkspaceRoot,
 };
-use crate::mcp_proxy::{McpEnvConfig, ProcessMcpEnv};
+use crate::mcp_proxy::{EnvValue, McpEnvConfig, ProcessMcpEnv};
 
 pub(super) struct ResolvePlugin;
 
@@ -358,7 +358,7 @@ fn collect(
                     env_map
                         .get(var)
                         .map(|v| (*v).to_string())
-                        .or_else(|| env.vars.get(var).cloned())
+                        .or_else(|| EnvValue::from((&*env, var)).0)
                 };
                 Vec::<ManagedMcpServer>::from(ManagedServersQuery(&servers, agent_id, lookup))
             }

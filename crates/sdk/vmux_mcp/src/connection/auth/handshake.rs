@@ -13,7 +13,7 @@ use super::{
     AccountLookup, ActiveIdle, CallbackState, Code, DevicePollOutcome, DevicePolling, Phase,
     PhaseState, Pkce, PrimaryFailure, Source, Stage,
 };
-use crate::mcp_proxy::{McpEnvConfig, ProcessMcpEnv};
+use crate::mcp_proxy::{EnvValue, McpEnvConfig, ProcessMcpEnv};
 use crate::oauth::{
     AuthorizationServer, CancelledWait, CancelledWaitDone, ClientRegistration, DeviceAuthorization,
     DevicePollOutcomeStep, DeviceToken, OauthAccount, OauthAuthorizationRequest,
@@ -87,7 +87,7 @@ fn device_authorize(
         let client_id = server
             .client_id_env
             .as_deref()
-            .and_then(|key| env.vars.get(key).cloned())
+            .and_then(|key| EnvValue::from((&*env, key)).0)
             .or_else(|| server.client_id.clone())
             .filter(|id| !id.trim().is_empty());
         if let Some(device) = result {
