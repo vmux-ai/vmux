@@ -189,7 +189,7 @@ fn toggle(
         leaf,
         hidden,
         target_zoomed,
-        started: clock.now(),
+        started: Instant::from(&*clock),
     });
 }
 
@@ -241,6 +241,6 @@ fn unzoom_on_request(
         leaf,
         hidden,
         target_zoomed: false,
-        started: clock.now(),
+        started: Instant::from(&*clock),
     });
 }

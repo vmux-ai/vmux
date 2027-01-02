@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tokio::runtime::Handle;
 use url::Url;
 use vmux_ecs::AsyncTaskHandle;
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, Instant};
 use vmux_http::StatusCode;
 use vmux_http::client::AsyncHttpClient;
 use vmux_job::process::OwnedProcessGroup;
@@ -41,10 +41,10 @@ impl TryFrom<(&ResponseWaiter, &Receiver<Value>, u64, &str)> for RpcResponse {
     fn try_from(
         (waiter, receiver, id, label): (&ResponseWaiter, &Receiver<Value>, u64, &str),
     ) -> Result<Self, Self::Error> {
-        let clock = Clock::real();
-        let deadline = clock.now() + waiter.timeout;
+        let clock = Clock::default();
+        let deadline = Instant::from(&*clock) + waiter.timeout;
         loop {
-            let remaining = deadline.saturating_duration_since(clock.now());
+            let remaining = deadline.saturating_duration_since(Instant::from(&*clock));
             if remaining.is_zero() {
                 return Err(format!("timed out waiting for {label} response"));
             }

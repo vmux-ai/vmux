@@ -6,7 +6,7 @@ use bevy_ecs::prelude::{
     ChildOf, Commands, Entity, IntoScheduleConfigs, Message, MessageReader, MessageWriter, Query,
     Res, SystemSet,
 };
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, Instant};
 
 pub use cell::{
     ActiveHyperlink, CellFlags, CommandBlock, CommandBlockPhase, DEFAULT_SCROLLBACK_LIMIT,
@@ -117,7 +117,7 @@ fn ingest_bytes(
     mut replies: MessageWriter<TerminalWriteReply>,
     clock: Res<Clock>,
 ) {
-    let now = clock.now();
+    let now = Instant::from(&*clock);
     for event in reader.read() {
         let Ok((mut grid, mut parser, mut modes)) = terminals.get_mut(event.terminal) else {
             continue;
@@ -391,7 +391,7 @@ fn flush_sync_output(
     mut replies: MessageWriter<TerminalWriteReply>,
     clock: Res<Clock>,
 ) {
-    let now = clock.now();
+    let now = Instant::from(&*clock);
     for (terminal, mut grid, mut parser, mut modes) in &mut terminals {
         if !modes.sync_output_2026 {
             continue;
@@ -399,7 +399,7 @@ fn flush_sync_output(
         let Some(started) = grid.sync_started_at else {
             continue;
         };
-        if clock.elapsed_since(started) < Duration::from_millis(grid.sync_timeout_ms) {
+        if &*clock - started < Duration::from_millis(grid.sync_timeout_ms) {
             continue;
         }
         modes.sync_output_2026 = false;

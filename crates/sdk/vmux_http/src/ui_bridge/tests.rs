@@ -7,7 +7,7 @@ use bevy_ecs::system::RunSystemOnce;
 use http::header;
 use tokio::sync::oneshot;
 use vmux_ecs::channel::wire::{BinEvent, PageReady};
-use vmux_ecs::time::{Clock, TimePlugin};
+use vmux_ecs::time::{Clock, ClockAdvanced, TimePlugin};
 use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter, UiSurface};
 
 use super::ops::TOKEN_HEADER;
@@ -262,7 +262,7 @@ fn http_bridge_long_poll_wakes_on_emit_and_times_out_on_deadline() {
         UiPlugin::<BridgeTestState, BridgeBumpEvent>::default(),
         WebSessionPlugin,
     ))
-    .insert_resource(Clock::fake(1_000));
+    .insert_resource(Clock::from(1_000));
     let page = app
         .world_mut()
         .spawn(
@@ -310,9 +310,7 @@ fn http_bridge_long_poll_wakes_on_emit_and_times_out_on_deadline() {
     app.update();
     assert!(timeout_rx.try_recv().is_err());
 
-    app.world()
-        .resource::<Clock>()
-        .advance(Duration::from_millis(2001));
+    let _ = ClockAdvanced::from((app.world().resource::<Clock>(), Duration::from_millis(2001)));
     app.update();
     let timed_out = timeout_rx
         .try_recv()
@@ -334,7 +332,7 @@ fn http_bridge_enforces_strict_host_remote_cors_waiter_cap_and_shutdown_drain() 
         UiPlugin::<BridgeTestState, BridgeBumpEvent>::default(),
         WebSessionPlugin,
     ))
-    .insert_resource(Clock::fake(1_000));
+    .insert_resource(Clock::from(1_000));
     let page = app
         .world_mut()
         .spawn(

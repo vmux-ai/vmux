@@ -166,7 +166,7 @@ fn dispatch<Q, K, V, E>(
     V: Clone + Send + Sync + 'static,
     E: Clone + Send + Sync + 'static,
 {
-    let now = clock.unix_millis();
+    let now = i64::from(&*clock);
     let (mut spawned_keys, mut dispatched) = (HashSet::<K>::new(), HashSet::<Entity>::new());
     for request in requests.read() {
         let mut matched = false;
@@ -276,7 +276,7 @@ fn retry_due<Q, K, V, E>(
     V: Clone + Send + Sync + 'static,
     E: Clone + Send + Sync + 'static,
 {
-    let now = clock.unix_millis();
+    let now = i64::from(&*clock);
     for (entity, entry_key, snapshot, mut phase, policy, scheduled) in &mut entries {
         if now < scheduled.retry_at_ms {
             continue;
@@ -337,7 +337,7 @@ fn collect<Q, V, E>(
     V: Clone + Send + Sync + 'static,
     E: Clone + From<String> + Send + Sync + 'static,
 {
-    let now = clock.unix_millis();
+    let now = i64::from(&*clock);
     for (job_entity, outcome, failed) in &completed {
         let mut matched = false;
         for (entity, mut snapshot, mut phase, policy, in_flight, is_active) in &mut entries {
@@ -416,7 +416,7 @@ fn evict<Q, K>(
     Q: Send + Sync + 'static,
     K: Clone + Eq + Hash + Send + Sync + 'static,
 {
-    let now = clock.unix_millis();
+    let now = i64::from(&*clock);
     for entity in &active_deadlines {
         commands
             .entity(entity)

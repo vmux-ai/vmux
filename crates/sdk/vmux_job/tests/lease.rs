@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use bevy_app::App;
 use bevy_ecs::message::{Message, Messages};
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, ClockAdvanced};
 use vmux_job::{
     AcquireLeaseRequest, LeaseDenialReason, LeaseDenied, LeaseExpired, LeaseExpiry, LeaseGranted,
     LeaseHolder, LeaseKey, LeasePlugin, LeaseState, ReleaseLeaseRequest, RenewLeaseRequest,
@@ -20,7 +20,7 @@ fn drain<M: Message>(app: &mut App) -> Vec<M> {
 
 #[test]
 fn exclusive_acquire_deny_renew_expire_and_reacquire_lifecycle() {
-    let clock = Clock::fake(10_000);
+    let clock = Clock::from(10_000);
     let mut app = App::new();
     app.insert_resource(clock.clone()).add_plugins((
         LeasePlugin::<ResourceId>::default(),
@@ -74,7 +74,7 @@ fn exclusive_acquire_deny_renew_expire_and_reacquire_lifecycle() {
         }
     );
 
-    clock.advance(Duration::from_millis(300));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(300)));
     app.world_mut().write_message(RenewLeaseRequest {
         key: ResourceId("db"),
         holder: "worker-a".into(),
@@ -87,7 +87,7 @@ fn exclusive_acquire_deny_renew_expire_and_reacquire_lifecycle() {
     assert_eq!(renewed[0].entity, lease_entity);
     assert_eq!(renewed[0].expires_at_ms, 10_800);
 
-    clock.advance(Duration::from_millis(500));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(500)));
     app.world_mut().write_message(AcquireLeaseRequest {
         key: ResourceId("db"),
         holder: "worker-b".into(),
@@ -113,7 +113,7 @@ fn exclusive_acquire_deny_renew_expire_and_reacquire_lifecycle() {
 
 #[test]
 fn same_frame_contention_and_explicit_release_hand_off_cleanly() {
-    let clock = Clock::fake(2_000);
+    let clock = Clock::from(2_000);
     let mut app = App::new();
     app.insert_resource(clock)
         .add_plugins(LeasePlugin::<ResourceId>::default());

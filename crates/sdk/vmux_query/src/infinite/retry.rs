@@ -72,7 +72,7 @@ fn failed<Q, K, C, P, E>(
     P: Clone + Send + Sync + 'static,
     E: Clone + Send + Sync + 'static,
 {
-    let now = clock.unix_millis();
+    let now = i64::from(&*clock);
     let mut started = HashSet::new();
     for request in requests.read() {
         for (entity, entry_key, mut pages, mut phase, policy) in &mut entries {
@@ -148,7 +148,7 @@ fn due<Q, K, C, P, E>(
     P: Clone + Send + Sync + 'static,
     E: Clone + Send + Sync + 'static,
 {
-    let now = clock.unix_millis();
+    let now = i64::from(&*clock);
     for (entity, entry_key, pages, mut phase, policy, scheduled) in &mut entries {
         if now < scheduled.retry_at_ms {
             continue;

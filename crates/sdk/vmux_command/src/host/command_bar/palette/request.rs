@@ -72,7 +72,7 @@ impl From<(Entity, u64, String, Option<&Clock>, Duration)> for RequestDelay {
     fn from(
         (target, generation, query, clock, delay): (Entity, u64, String, Option<&Clock>, Duration),
     ) -> Self {
-        let now = clock.map_or_else(Instant::now, |clock| clock.now());
+        let now = clock.map_or_else(Instant::now, Instant::from);
         Self {
             target,
             generation,

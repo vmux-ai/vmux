@@ -196,7 +196,7 @@ fn record_failures<T: Send + Sync + 'static>(
     mut exhausted: MessageWriter<RetryExhausted<T>>,
     mut commands: Commands,
 ) {
-    let now_ms = clock.unix_millis().max(0) as u64;
+    let now_ms = i64::from(&*clock).max(0) as u64;
     for failure in failures.read() {
         let Ok((policy, mut state)) = states.get_mut(failure.entity) else {
             continue;
@@ -242,7 +242,7 @@ fn fire_due_retries<T: Send + Sync + 'static>(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let now_ms = clock.unix_millis().max(0) as u64;
+    let now_ms = i64::from(&*clock).max(0) as u64;
     let mut fired = false;
     for (entity, mut state) in &mut waiting {
         let Some(retry_at_ms) = state.next_retry_at_ms else {

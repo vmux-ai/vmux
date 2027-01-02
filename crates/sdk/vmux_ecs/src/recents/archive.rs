@@ -183,7 +183,7 @@ fn push<T: Clone + Send + Sync + 'static>(
         return;
     };
     let config = configs.iter().next().copied().unwrap_or_default();
-    let now = clock.map_or_else(|| UnixMillis::now().0, |clock| clock.unix_millis());
+    let now = clock.map_or_else(|| UnixMillis::now().0, |clock| i64::from(&*clock));
     for request in requests.read() {
         if config.max_entries == 0 {
             items.entries.clear();
@@ -258,7 +258,7 @@ mod tests {
 
     #[test]
     fn lifo_restore_and_entry_plus_byte_budget_eviction() {
-        let clock = Clock::fake_at(Instant::now(), 9_000);
+        let clock = Clock::from((Instant::now(), 9_000));
         let mut app = App::new();
         app.insert_resource(clock)
             .add_plugins(ArchivePlugin::<String>::default());

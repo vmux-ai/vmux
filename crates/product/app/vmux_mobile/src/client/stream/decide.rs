@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::prelude::*;
 use vmux_api::session::SessionId;
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, Instant};
 use vmux_ecs::{OperationBundle, OperationRetained};
 
 use crate::client::DecideSet;
@@ -150,7 +150,7 @@ fn advance(
             continue;
         };
         if let Some(wait_until) = deadline {
-            if clock.now() < wait_until.at {
+            if Instant::from(&*clock) < wait_until.at {
                 continue;
             }
             commands.entity(owner).remove::<StreamReconnectDeadline>();

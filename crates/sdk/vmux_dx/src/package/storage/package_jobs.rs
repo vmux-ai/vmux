@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use bevy_ecs::prelude::Component;
 use sha2::{Digest, Sha256};
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, Instant};
 use vmux_job::CancelToken;
 
 use crate::environment::{CommandSpec, Environment};
@@ -188,8 +188,8 @@ impl TryFrom<(CleanupCapture, CancelToken)> for Payload<Output> {
         let mut child = command
             .spawn()
             .map_err(|error| Failure::from(error.to_string()))?;
-        let clock = Clock::real();
-        let deadline = clock.now() + Duration::from_secs(15);
+        let clock = Clock::default();
+        let deadline = Instant::from(&*clock) + Duration::from_secs(15);
         loop {
             match child.try_wait() {
                 Ok(Some(status)) => {
@@ -200,7 +200,7 @@ impl TryFrom<(CleanupCapture, CancelToken)> for Payload<Output> {
                         stderr: Vec::new(),
                     }));
                 }
-                Ok(None) if clock.now() < deadline => {
+                Ok(None) if Instant::from(&*clock) < deadline => {
                     thread::sleep(Duration::from_millis(10));
                 }
                 result => {

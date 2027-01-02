@@ -450,7 +450,7 @@ fn present_results(
                         s.profile.as_deref(),
                         artifact,
                         s.free_bytes,
-                        Clock::real().elapsed_since(s.started),
+                        &Clock::default() - s.started,
                     )));
                     output.write_stderr(&card);
                 }

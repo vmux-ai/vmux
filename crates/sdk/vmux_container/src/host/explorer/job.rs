@@ -109,7 +109,7 @@ impl TryFrom<PendingHttpExplorer> for RawHttpOutput {
         if !(url.starts_with("http://") || url.starts_with("https://")) {
             return Err("URL must start with http:// or https://".to_string());
         }
-        let started = Clock::real().now();
+        let started = Instant::from(&Clock::default());
         let mut command = crate::storage::LocalCommand::from("curl").0;
         let _ = RuntimeCommandConfigured::from(&mut command);
         command.args(["-sS", "-i", "-g", "--max-time", "15", "-X", &method]);
@@ -157,8 +157,7 @@ impl TryFrom<PendingHttpExplorer> for RawHttpOutput {
             command,
             label: "curl",
         })?;
-        let elapsed_ms = Clock::real()
-            .now()
+        let elapsed_ms = Instant::from(&Clock::default())
             .saturating_duration_since(started)
             .as_millis() as u64;
         if !output.ok {
@@ -291,8 +290,7 @@ impl TryFrom<PsqlQuery> for SqlExplorerOutput {
             command,
             label: "psql",
         })?;
-        let elapsed_ms = Clock::real()
-            .now()
+        let elapsed_ms = Instant::from(&Clock::default())
             .saturating_duration_since(request.started)
             .as_millis() as u64;
         if !output.ok {
@@ -342,7 +340,7 @@ impl TryFrom<PendingSqlExplorer> for SqlExplorerOutput {
             return Err("Enter a SQL query to run".to_string());
         }
         let target = request.connection.trim();
-        let started = Clock::real().now();
+        let started = Instant::from(&Clock::default());
         if target.starts_with("postgres://") || target.starts_with("postgresql://") {
             if request.readonly {
                 return Err("auto-run is disabled for remote Postgres URLs".to_string());
@@ -372,8 +370,7 @@ impl TryFrom<PendingSqlExplorer> for SqlExplorerOutput {
                 return Ok(SqlExplorerOutput {
                     columns: vec!["rows_affected".to_string()],
                     rows: vec![vec![changed.to_string()]],
-                    elapsed_ms: Clock::real()
-                        .now()
+                    elapsed_ms: Instant::from(&Clock::default())
                         .saturating_duration_since(started)
                         .as_millis() as u64,
                     tables: Vec::new(),
@@ -405,8 +402,7 @@ impl TryFrom<PendingSqlExplorer> for SqlExplorerOutput {
         Ok(SqlExplorerOutput {
             columns,
             rows,
-            elapsed_ms: Clock::real()
-                .now()
+            elapsed_ms: Instant::from(&Clock::default())
                 .saturating_duration_since(started)
                 .as_millis() as u64,
             tables,

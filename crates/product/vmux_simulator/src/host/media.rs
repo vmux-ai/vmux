@@ -7,7 +7,7 @@ use std::time::Duration;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, Instant};
 use vmux_ecs::{JobWake, OperationBundle, UiEvent, UiIpcEventPlugin};
 use vmux_job::{JobSet, WorkerTaskFailed};
 
@@ -72,9 +72,9 @@ impl Drop for SimulatorRecordingState {
         };
         let mut stop = move || {
             let _ = ChildInterrupted::from(&child);
-            let deadline = Clock::real().now() + Duration::from_secs(5);
+            let deadline = Instant::from(&Clock::default()) + Duration::from_secs(5);
             let mut stopped = false;
-            while Clock::real().now() < deadline {
+            while Instant::from(&Clock::default()) < deadline {
                 match child.try_wait() {
                     Ok(Some(_)) => {
                         stopped = true;

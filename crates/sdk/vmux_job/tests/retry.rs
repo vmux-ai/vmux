@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use bevy_app::App;
 use bevy_ecs::message::{Message, Messages};
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, ClockAdvanced};
 use vmux_job::{
     RetryAttemptFailed, RetryExhausted, RetryPlugin, RetryPolicy, RetryReady, RetryScheduled,
     RetryState,
@@ -20,7 +20,7 @@ fn drain<M: Message>(app: &mut App) -> Vec<M> {
 
 #[test]
 fn exponential_backoff_caps_at_max_delay_and_exhausts_deterministically() {
-    let clock = Clock::fake(1_000);
+    let clock = Clock::from(1_000);
     let mut app = App::new();
     app.insert_resource(clock.clone()).add_plugins((
         RetryPlugin::<SyncJob>::default(),
@@ -50,11 +50,11 @@ fn exponential_backoff_caps_at_max_delay_and_exhausts_deterministically() {
     assert_eq!(scheduled[0].retry_at_ms, 1_100);
     assert!(drain::<RetryReady<SyncJob>>(&mut app).is_empty());
 
-    clock.advance(Duration::from_millis(99));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(99)));
     app.update();
     assert!(drain::<RetryReady<SyncJob>>(&mut app).is_empty());
 
-    clock.advance(Duration::from_millis(1));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(1)));
     app.update();
     let ready = drain::<RetryReady<SyncJob>>(&mut app);
     assert_eq!(ready.len(), 1);
@@ -76,7 +76,7 @@ fn exponential_backoff_caps_at_max_delay_and_exhausts_deterministically() {
     assert_eq!(scheduled[0].delay_ms, 200);
     assert_eq!(scheduled[0].retry_at_ms, 1_300);
 
-    clock.advance(Duration::from_millis(200));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(200)));
     app.update();
     assert_eq!(drain::<RetryReady<SyncJob>>(&mut app).len(), 1);
 
@@ -88,7 +88,7 @@ fn exponential_backoff_caps_at_max_delay_and_exhausts_deterministically() {
     assert_eq!(scheduled[0].delay_ms, 250);
     assert_eq!(scheduled[0].retry_at_ms, 1_550);
 
-    clock.advance(Duration::from_millis(250));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(250)));
     app.update();
     assert_eq!(drain::<RetryReady<SyncJob>>(&mut app).len(), 1);
 
@@ -104,7 +104,7 @@ fn exponential_backoff_caps_at_max_delay_and_exhausts_deterministically() {
 
 #[test]
 fn distinct_retry_domains_fire_independently() {
-    let clock = Clock::fake(500);
+    let clock = Clock::from(500);
     let mut app = App::new();
     app.insert_resource(clock.clone()).add_plugins((
         RetryPlugin::<SyncJob>::default(),
@@ -140,12 +140,12 @@ fn distinct_retry_domains_fire_independently() {
         .write_message(RetryAttemptFailed::<IndexJob>::from(index_entity));
     app.update();
 
-    clock.advance(Duration::from_millis(60));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(60)));
     app.update();
     assert_eq!(drain::<RetryReady<SyncJob>>(&mut app).len(), 1);
     assert!(drain::<RetryReady<IndexJob>>(&mut app).is_empty());
 
-    clock.advance(Duration::from_millis(140));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(140)));
     app.update();
     assert!(drain::<RetryReady<SyncJob>>(&mut app).is_empty());
     assert_eq!(drain::<RetryReady<IndexJob>>(&mut app).len(), 1);

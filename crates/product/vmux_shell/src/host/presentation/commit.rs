@@ -7,7 +7,7 @@ pub use vmux_contract::layout::{NativeSelectionCommitted, NativeSurfaceReused};
 use vmux_ecs::LastActivatedAt;
 pub use vmux_ecs::NativePresentationSet;
 use vmux_ecs::page::{HostsPage, PageReady};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineSet, TimeWake};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineSet, Instant, TimeWake};
 use vmux_ecs::{Active, CascadeRemovePlugin, PagePresented, PageTransition};
 use vmux_flex::prelude::*;
 
@@ -161,8 +161,8 @@ fn expire(
     mut commits: MessageWriter<CommitTransitionBatch>,
     mut commands: Commands,
 ) {
-    let fallback = Clock::real();
-    let now = (clock.as_deref().unwrap_or(&fallback)).now();
+    let fallback = Clock::default();
+    let now = Instant::from(clock.as_deref().unwrap_or(&fallback));
     let mut to_commit = Vec::new();
     for (incoming, transition) in &pending {
         if now < transition.deadline {
@@ -205,8 +205,8 @@ fn schedule_deadline_wake(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let fallback = Clock::real();
-    let now = (clock.as_deref().unwrap_or(&fallback)).now();
+    let fallback = Clock::default();
+    let now = Instant::from(clock.as_deref().unwrap_or(&fallback));
     for (entity, transition) in &changed {
         if now >= transition.deadline {
             commands
@@ -300,8 +300,8 @@ fn settle(
     mut commands: Commands,
 ) {
     let ready_descendants = readiness.read().last().map(|batch| &batch.0);
-    let fallback = Clock::real();
-    let now = (clock.as_deref().unwrap_or(&fallback)).now();
+    let fallback = Clock::default();
+    let now = Instant::from(clock.as_deref().unwrap_or(&fallback));
     let mut expired = HashSet::new();
     let mut active_owners = HashMap::new();
     let mut effective = HashMap::new();
@@ -400,8 +400,8 @@ fn settle_native(
 ) {
     let descendants = ready_descendants.read().last().map(|batch| &batch.0);
     let reused = ready_reused.read().last().map(|batch| &batch.0);
-    let fallback = Clock::real();
-    let now = (clock.as_deref().unwrap_or(&fallback)).now();
+    let fallback = Clock::default();
+    let now = Instant::from(clock.as_deref().unwrap_or(&fallback));
     let mut changed = false;
     for (incoming, transition, active) in &pending {
         let cancelable = transition.retire.is_empty()

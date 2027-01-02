@@ -68,7 +68,7 @@ fn record_events(
 ) {
     for req in requests.read() {
         cursor.next_event_seq = cursor.next_event_seq.saturating_add(1);
-        let timestamp_ms = u64::try_from(clock.unix_millis()).unwrap_or(0);
+        let timestamp_ms = u64::try_from(i64::from(&*clock)).unwrap_or(0);
         snapshot.recent_events.push_back(EventRecord {
             seq: cursor.next_event_seq,
             kind: req.kind.clone(),

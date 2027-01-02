@@ -203,7 +203,7 @@ fn store_entries(
     )>,
     mut commands: Commands,
 ) {
-    let now = clock.now();
+    let now = Instant::from(&*clock);
     let mut pending: Vec<(
         ResponseCacheKey,
         CacheTags,
@@ -279,7 +279,7 @@ fn advance_ttls(
     mut entries: Populated<(Entity, &CacheTtl, &mut CacheEntryState)>,
     mut commands: Commands,
 ) {
-    let now = clock.now();
+    let now = Instant::from(&*clock);
     for (entity, ttl, mut state) in &mut entries {
         let elapsed = now.saturating_duration_since(ttl.stored_at);
         let total = ttl.max_age.saturating_add(ttl.stale_while_revalidate);
@@ -305,7 +305,7 @@ fn serve_entries(
     mut requests: Populated<(&Call, &mut Responder)>,
     mut revalidations: MessageWriter<CacheRevalidationRequested>,
 ) {
-    let now = clock.now();
+    let now = Instant::from(&*clock);
     for (call, mut responder) in &mut requests {
         if responder.tx.is_none() || !matches!(call.method, Method::GET | Method::HEAD) {
             continue;

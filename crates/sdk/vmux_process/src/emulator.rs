@@ -3,7 +3,7 @@ use std::io::{self, Write};
 use bevy_ecs::prelude::*;
 use bevy_platform::cell::SyncCell;
 use tokio::sync::broadcast;
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, Instant};
 
 pub(crate) use render::TermRowRef;
 pub(crate) use selection_text::{CellSelection, ExtractedSelection, SignedSelection};
@@ -154,7 +154,7 @@ impl From<(&TerminalEmulator, u16)> for FirstNonBlankCol {
 
 impl Write for TerminalEmulator {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        let now = self.clock.now();
+        let now = Instant::from(&*self.clock);
         let _ = FeedStream::from((&mut self.parser, &mut self.grid, &mut self.modes, now, data));
         for reply in self.grid.pending_replies.drain(..) {
             if let Ok(mut writer) = self.pty_writer.writer.lock() {

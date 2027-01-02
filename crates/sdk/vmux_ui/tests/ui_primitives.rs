@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
-use vmux_ecs::time::{Clock, TimePlugin};
+use vmux_ecs::time::{Clock, ClockAdvanced, TimePlugin};
 use vmux_ecs::{Active, Order};
 use vmux_ui::widgets::{
     KanbanCardEntry, KanbanCardOrder, KanbanMoveCardRequest, KanbanPlugin, PaletteCloseRequest,
@@ -18,7 +18,7 @@ use vmux_ui::widgets::{
 fn toast_plugin_pushes_dedupes_dismisses_and_expires_via_clock() {
     let mut app = App::new();
     app.add_plugins((TimePlugin, ToastPlugin));
-    app.insert_resource(Clock::fake(1_000));
+    app.insert_resource(Clock::from(1_000));
 
     app.world_mut().write_message(ToastPushRequest {
         id: Some("save".into()),
@@ -45,9 +45,10 @@ fn toast_plugin_pushes_dedupes_dismisses_and_expires_via_clock() {
         .count();
     assert_eq!(count, 2);
 
-    app.world()
-        .resource::<Clock>()
-        .advance(Duration::from_millis(3_500));
+    let _ = ClockAdvanced::from((
+        app.world().resource::<Clock>(),
+        Duration::from_millis(3_500),
+    ));
     app.update();
     let remaining: Vec<String> = app
         .world_mut()

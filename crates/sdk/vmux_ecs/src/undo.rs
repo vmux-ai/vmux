@@ -265,7 +265,7 @@ fn record<T: Clone + Send + Sync + 'static>(
         return;
     };
     let config = configs.iter().next().copied().unwrap_or_default();
-    let now = clock.map_or_else(|| UnixMillis::now().0, |clock| clock.unix_millis());
+    let now = clock.map_or_else(|| UnixMillis::now().0, |clock| i64::from(&*clock));
     let ttl_ms = config.toast_ttl.as_millis().min(i64::MAX as u128) as i64;
     for request in requests.read() {
         stack.redo.clear();
@@ -398,7 +398,7 @@ fn expire_toast<T: Clone + Send + Sync + 'static>(
     let Some(expires_at) = toast.expires_at else {
         return;
     };
-    let now = clock.map_or_else(|| UnixMillis::now().0, |clock| clock.unix_millis());
+    let now = clock.map_or_else(|| UnixMillis::now().0, |clock| i64::from(&*clock));
     if now >= expires_at {
         toast.entry = None;
         toast.expires_at = None;
@@ -409,7 +409,7 @@ fn expire_toast<T: Clone + Send + Sync + 'static>(
 mod tests {
     use super::*;
     use bevy_ecs::message::Messages;
-    use vmux_time::Instant;
+    use vmux_time::{ClockAdvanced, Instant};
 
     #[derive(Clone, Debug, PartialEq, Eq)]
     struct TestOp(String);
@@ -447,7 +447,7 @@ mod tests {
 
     #[test]
     fn bounded_history_evicts_oldest_and_record_clears_redo() {
-        let clock = Clock::fake_at(Instant::now(), 1_000);
+        let clock = Clock::from((Instant::now(), 1_000));
         let mut app = undo_app(clock, 2, Duration::from_secs(5));
 
         for name in ["first", "second", "third"] {
@@ -484,7 +484,7 @@ mod tests {
 
     #[test]
     fn undo_and_redo_round_trip_emits_typed_messages() {
-        let clock = Clock::fake_at(Instant::now(), 2_000);
+        let clock = Clock::from((Instant::now(), 2_000));
         let mut app = undo_app(clock, 10, Duration::from_secs(5));
 
         app.world_mut().write_message(RecordUndo {
@@ -529,7 +529,7 @@ mod tests {
 
     #[test]
     fn toast_expires_via_clock_and_supports_dismiss_and_clear() {
-        let clock = Clock::fake_at(Instant::now(), 10_000);
+        let clock = Clock::from((Instant::now(), 10_000));
         let mut app = undo_app(clock.clone(), 10, Duration::from_secs(4));
 
         app.world_mut().write_message(RecordUndo {
@@ -545,11 +545,11 @@ mod tests {
         );
         assert_eq!(toast.expires_at, Some(14_000));
 
-        clock.advance(Duration::from_secs(3));
+        let _ = ClockAdvanced::from((&*clock, Duration::from_secs(3)));
         app.update();
         assert!(toast_of(&mut app).entry.is_some());
 
-        clock.advance(Duration::from_secs(1));
+        let _ = ClockAdvanced::from((&*clock, Duration::from_secs(1)));
         app.update();
         assert!(toast_of(&mut app).entry.is_none());
         assert_eq!(toast_of(&mut app).expires_at, None);

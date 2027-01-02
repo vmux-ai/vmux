@@ -67,9 +67,7 @@ fn acknowledge<R: Send + Sync + 'static>(
             }
         }
     }
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     commands
         .entity(event.entity)
         .remove::<(InspectTask, Deadline<InspectPollDeadline>)>()

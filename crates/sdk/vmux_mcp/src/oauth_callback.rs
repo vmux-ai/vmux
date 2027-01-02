@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use bevy_ecs::prelude::Component;
 use url::Url;
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, Instant};
 
 use crate::platform::{
     BoundOauthCallback, OauthCallbackBind, OauthCallbackExchange, OauthCallbackOutcome,
@@ -118,13 +118,13 @@ impl TryFrom<(OauthCallbackPoller, &str)> for OauthCallbackCode {
     fn try_from(
         (poller, expected_state): (OauthCallbackPoller, &str),
     ) -> Result<Self, Self::Error> {
-        let clock = Clock::real();
-        let deadline = clock.now() + WAIT_TIMEOUT;
+        let clock = Clock::default();
+        let deadline = Instant::from(&*clock) + WAIT_TIMEOUT;
         loop {
             if let Some(code) = OauthCallbackPoll::try_from((&poller, expected_state))?.0 {
                 return Ok(Self(code));
             }
-            if clock.now() >= deadline {
+            if Instant::from(&*clock) >= deadline {
                 return Err("Authentication timed out".to_string());
             }
             thread::sleep(Duration::from_millis(50));
@@ -143,13 +143,13 @@ impl TryFrom<(CancelledWait, &AtomicBool)> for CancelledWaitDone {
     type Error = String;
 
     fn try_from((wait, cancelled): (CancelledWait, &AtomicBool)) -> Result<Self, Self::Error> {
-        let clock = Clock::real();
-        let deadline = clock.now() + wait.duration;
+        let clock = Clock::default();
+        let deadline = Instant::from(&*clock) + wait.duration;
         loop {
             if cancelled.load(Ordering::Acquire) {
                 return Err("Authentication cancelled".to_string());
             }
-            let remaining = deadline.saturating_duration_since(clock.now());
+            let remaining = deadline.saturating_duration_since(Instant::from(&*clock));
             if remaining.is_zero() {
                 return Ok(Self);
             }

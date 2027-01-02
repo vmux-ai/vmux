@@ -346,9 +346,7 @@ fn apply_prepared_pairing(
         }
         match &prepared.result {
             Ok(data) => {
-                let now = clock
-                    .as_deref()
-                    .map_or_else(Instant::now, |clock| clock.now());
+                let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
                 commands
                     .entity(prepared.target)
                     .insert(RemotePairingRegistration {
@@ -394,7 +392,7 @@ fn poll_registration(
             continue;
         }
         if let Some(clock) = clock.as_deref()
-            && poll_deadline.is_some_and(|deadline| clock.now() < deadline.at)
+            && poll_deadline.is_some_and(|deadline| Instant::from(&*clock) < deadline.at)
         {
             continue;
         }
@@ -425,9 +423,7 @@ fn apply_queried_pairing(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for queried in results.read() {
         let Ok((entity, mut state, mut registration, mut visibility, service)) =
             states.get_mut(queried.target)
@@ -450,7 +446,7 @@ fn apply_queried_pairing(
                         let mut poll =
                             Throttle::<AuthorizationPollDeadline>::from(AUTHORIZATION_POLL_POLICY);
                         poll.last_fired = Some(now);
-                        poll.trailing_due = Some(clock.deadline(Duration::from_secs(1)));
+                        poll.trailing_due = Some(clock + Duration::from_secs(1));
                         commands.entity(entity).insert((
                             Deadline::<PairingExpiryDeadline>::from((
                                 clock,

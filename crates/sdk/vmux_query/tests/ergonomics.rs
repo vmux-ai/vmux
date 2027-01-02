@@ -39,7 +39,7 @@ fn fetch_auto(key: u32) -> Result<String, String> {
 fn query_plugin_auto_registers_runtime_and_subscription_from_key_needs_no_phantom_data() {
     let mut app = App::new();
     app.add_plugins(QueryPlugin::for_query(AutoRuntimeQuery, fetch_auto));
-    app.insert_resource(Clock::fake(1_000));
+    app.insert_resource(Clock::from(1_000));
 
     assert!(app.is_plugin_added::<QueryRuntimePlugin>());
     assert!(app.is_plugin_added::<TimePlugin>());
@@ -89,7 +89,7 @@ fn query_plugin_for_query_applies_tags_policy_and_invalidates_cleanly() {
             })
             .with_tags(crate_tags),
     );
-    app.insert_resource(Clock::fake(2_000));
+    app.insert_resource(Clock::from(2_000));
 
     let key_component = Key::<CrateInfoQuery, _>::from("vmux_query".to_string());
     assert_eq!(key_component.key, "vmux_query");
@@ -164,7 +164,7 @@ fn infinite_query_for_query_auto_registers_runtime_pages_and_invalidates() {
     app.add_plugins(
         InfiniteQueryPlugin::for_query(FeedQuery, fetch_feed_page).with_tags(feed_tags),
     );
-    app.insert_resource(Clock::fake(3_000));
+    app.insert_resource(Clock::from(3_000));
 
     let key_component = InfiniteQueryKey::<FeedQuery, _>::from("timeline".to_string());
     assert_eq!(key_component.key, "timeline");

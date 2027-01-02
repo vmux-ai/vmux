@@ -15,7 +15,7 @@ use vmux_contract::layout::{
     LayoutSettings, NativeSelectionCommitted, NativeSurfaceReused, PendingWebviewReveal,
 };
 use vmux_ecs::page::{HostsPage, PageReady};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, Instant};
 use vmux_ecs::{CascadeRemovePlugin, PagePresented, PageTransition, UiStateFlushSet};
 use vmux_page::{
     PagePlacement, PlatformWebView, SiblingOrder, WebViewPresentationSettled, WryWebViews,
@@ -220,7 +220,7 @@ fn collect(
     proxy: Option<Res<EventLoopProxyWrapper>>,
     mut commands: Commands,
 ) {
-    let now = clock.now();
+    let now = Instant::from(&*clock);
     let stale = views
         .active
         .keys()
@@ -258,7 +258,7 @@ fn place(
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
-    let now = clock.now();
+    let now = Instant::from(&*clock);
     let radius = settings
         .iter()
         .next()
@@ -453,6 +453,6 @@ fn confirm(
     {
         renderer
             .retired
-            .push(RetiredPage::from((surface, clock.now())));
+            .push(RetiredPage::from((surface, Instant::from(&*clock))));
     }
 }

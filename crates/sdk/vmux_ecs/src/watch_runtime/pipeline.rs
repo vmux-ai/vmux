@@ -99,7 +99,7 @@ pub(super) struct SuppressionStore<'w, 's> {
 
 impl SuppressionStore<'_, '_> {
     fn expire_due(&mut self) {
-        let now = self.clock.now();
+        let now = Instant::from(&*self.clock);
         for (entity, suppression) in &self.suppressions {
             if suppression.expires_at <= now {
                 self.commands.entity(entity).try_despawn();
@@ -112,7 +112,7 @@ impl SuppressionStore<'_, '_> {
             return;
         }
         let path = request.path.clone();
-        let expires_at = self.clock.deadline(request.ttl);
+        let expires_at = &*self.clock + request.ttl;
         for (entity, mut existing) in &mut self.suppressions {
             if existing.path == path && existing.author == request.author {
                 existing.expires_at = existing.expires_at.max(expires_at);
@@ -141,7 +141,7 @@ impl SuppressionStore<'_, '_> {
         if let Some(&suppressed) = cache.get(path) {
             return suppressed;
         }
-        let now = self.clock.now();
+        let now = Instant::from(&*self.clock);
         let mut suppressed = false;
         let mut stale = Vec::new();
         for (entity, entry) in &self.suppressions {
@@ -172,7 +172,7 @@ impl SuppressionStore<'_, '_> {
     }
 
     fn is_suppressed_for_watcher(&self, watcher: Entity, path: &Path) -> bool {
-        let now = self.clock.now();
+        let now = Instant::from(&*self.clock);
         self.suppressions.iter().any(|(_, entry)| {
             entry.path == path && entry.expires_at > now && entry.author == Some(watcher)
         })
@@ -241,7 +241,7 @@ impl WatchRouter<'_, '_> {
         changes: &[(PathBuf, FileWatchEventKind)],
         need_rescan: bool,
     ) -> Instant {
-        let started = *state.started_at.get_or_insert(clock.now());
+        let started = *state.started_at.get_or_insert(Instant::from(clock));
         state.need_rescan |= need_rescan;
         for (path, kind) in changes {
             if state.overflow {
@@ -257,7 +257,7 @@ impl WatchRouter<'_, '_> {
             }
             state.paths.insert(path.clone(), *kind);
         }
-        let quiet_due = clock.deadline(coalesce.window);
+        let quiet_due = clock + coalesce.window;
         let due = coalesce.max_latency.map_or(quiet_due, |max_latency| {
             quiet_due.min(started.checked_add(max_latency).unwrap_or(quiet_due))
         });
@@ -327,7 +327,7 @@ fn normalize_events(
     let Some(mut tracker) = trackers.iter_mut().next() else {
         return;
     };
-    let now = clock.now();
+    let now = Instant::from(&*clock);
     tracker.pending_by_dir.retain(|_, expiries| {
         expiries.retain(|&expires_at| expires_at > now);
         !expiries.is_empty()
@@ -354,7 +354,7 @@ fn normalize_events(
             });
             continue;
         }
-        let expiry = clock.deadline(ATOMIC_RENAME_WINDOW);
+        let expiry = &*clock + ATOMIC_RENAME_WINDOW;
         let (mut kept, mut saw_temp) = (Vec::with_capacity(resolved.len()), false);
         for path in resolved {
             let is_temp = !watched_roots.contains(&path)
@@ -397,7 +397,7 @@ fn normalize_events(
                 .parent()
                 .and_then(|parent| tracker.pending_by_dir.get_mut(parent))
                 .is_some_and(|expiries| {
-                    let now = clock.now();
+                    let now = Instant::from(&*clock);
                     expiries.retain(|&expires_at| expires_at > now);
                     expiries.pop().is_some()
                 });
@@ -499,7 +499,7 @@ fn flush_coalesced(
     mut batches: MessageWriter<FileWatchBatch>,
     mut commands: Commands,
 ) {
-    let now = clock.now();
+    let now = Instant::from(&*clock);
     for (entity, watch, mut state) in &mut pending {
         if state.due_at.is_none_or(|due| now < due) {
             continue;

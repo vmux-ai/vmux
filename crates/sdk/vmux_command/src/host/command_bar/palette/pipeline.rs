@@ -131,9 +131,7 @@ fn queue_results(
     mut palettes: Populated<(&PaletteOpen, &mut PaletteDraftInput), With<PaletteSnapshot>>,
     clock: Option<Res<Clock>>,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for (opened, mut input) in &mut palettes {
         if input.open_id != opened.0.open_id {
             continue;

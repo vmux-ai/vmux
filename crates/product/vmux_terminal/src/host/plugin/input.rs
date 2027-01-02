@@ -271,7 +271,7 @@ fn term_key(
     let Ok((_, pid, mut mode, mut copy_mode, mut shortcuts, _)) = terminals.get_mut(entity) else {
         return;
     };
-    let now = clock.as_deref().map(|clock| clock.now());
+    let now = clock.as_deref().map(Instant::from);
     let ShortcutResolution { consumed, command } =
         ShortcutResolution::from((&mut *shortcuts, event, keymap, now));
     if let Some(id) = command {

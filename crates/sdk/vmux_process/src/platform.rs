@@ -18,7 +18,7 @@ use tokio::runtime::Handle as TokioHandle;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time;
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, Instant};
 use vmux_profile::Paths;
 
 #[cfg(unix)]
@@ -134,9 +134,9 @@ impl From<Option<JoinHandle<()>>> for JoinedPtyReader {
         let Some(handle) = handle else {
             return Self(());
         };
-        let clock = Clock::real();
-        let deadline = clock.now() + Duration::from_secs(2);
-        while !handle.is_finished() && clock.now() < deadline {
+        let clock = Clock::default();
+        let deadline = Instant::from(&*clock) + Duration::from_secs(2);
+        while !handle.is_finished() && Instant::from(&*clock) < deadline {
             thread::sleep(Duration::from_millis(1));
         }
         Self(())

@@ -106,9 +106,7 @@ fn start(
     mut commands: Commands,
 ) {
     let wake = wake.as_deref().map(|wake| wake.0.clone());
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     let mut roots = HashSet::new();
     let mut retained = HashMap::new();
     for (_, subscription, state) in &subscriptions {
@@ -188,9 +186,7 @@ fn finish(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for (entity, mut state, mut task) in &mut entries {
         let Some(result) = task.0.next() else {
             continue;

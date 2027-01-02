@@ -116,9 +116,7 @@ fn recover_renderers(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     let mut terminated = EntityHashMap::default();
     while let Some(event) = receiver.0.try_recv() {
         terminated.insert(event.webview, event);

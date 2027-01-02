@@ -97,7 +97,7 @@ fn emit(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     let user_profile = user_profiles.single().ok();
     let user_moved = user_profile.as_ref().is_some_and(Ref::is_changed);
     for (row, mut push) in &mut sessions {
@@ -204,7 +204,7 @@ fn schedule_flush(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for (session, push, has_deadline) in &sessions {
         let has_views = stacks.iter().any(|(target, children)| {
             Entity::from(*target) == session && children.iter().any(|entity| views.contains(entity))

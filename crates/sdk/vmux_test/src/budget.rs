@@ -68,8 +68,8 @@ pub struct PerfViolation {
 
 fn mark_tick_start(clock: Option<Res<Clock>>, mut histories: Query<&mut PerfSampleHistory>) {
     let now = match clock {
-        Some(ref clock) => clock.now(),
-        None => Clock::real().now(),
+        Some(ref clock) => Instant::from(&**clock),
+        None => Instant::from(&Clock::default()),
     };
     for mut history in &mut histories {
         history.last_tick_instant = Some(now);
@@ -83,8 +83,8 @@ fn sample_perf_budgets(
     mut violations: MessageWriter<PerfViolation>,
 ) {
     let now = match clock {
-        Some(ref clock) => clock.now(),
-        None => Clock::real().now(),
+        Some(ref clock) => Instant::from(&**clock),
+        None => Instant::from(&Clock::default()),
     };
     let mut entity_count = 0usize;
     for archetype in archetypes.iter() {

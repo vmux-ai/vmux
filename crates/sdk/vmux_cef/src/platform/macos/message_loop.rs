@@ -204,7 +204,7 @@ extern "C" fn pump(_timer: CFRunLoopTimerRef, info: *mut c_void) {
         return;
     }
     let _reentrancy_guard = PumpGuard;
-    let now = ClockHandle::default().now();
+    let now = Instant::from(&ClockHandle::default());
     let should_pump = PumpDecision::from((unsafe { &mut *info.cast::<PumpState>() }, now)).0;
     if should_pump {
         cef::do_message_loop_work();
@@ -252,7 +252,7 @@ pub fn install_message_loop_pump(
     let state = Box::into_raw(Box::new(PumpState {
         receiver,
         next: Some(MessageLoopTimer::from(0)),
-        last_pump: ClockHandle::default().now(),
+        last_pump: Instant::from(&ClockHandle::default()),
         wake_policy,
     }));
     let mut context = CFRunLoopTimerContext {
@@ -348,7 +348,7 @@ mod tests {
         PumpState {
             receiver,
             next: None,
-            last_pump: ClockHandle::default().now(),
+            last_pump: Instant::from(&ClockHandle::default()),
             wake_policy: MessageLoopWake::default(),
         }
     }
@@ -359,10 +359,11 @@ mod tests {
         tx.send(MessageLoopTimer::from(0)).unwrap();
         tx.send(MessageLoopTimer::from(0)).unwrap();
         let mut state = state(rx);
-        state.last_pump = ClockHandle::default().now() - Duration::from(&state.wake_policy);
+        state.last_pump =
+            Instant::from(&ClockHandle::default()) - Duration::from(&state.wake_policy);
 
-        assert!(PumpDecision::from((&mut state, ClockHandle::default().now())).0);
-        assert!(!PumpDecision::from((&mut state, ClockHandle::default().now())).0);
+        assert!(PumpDecision::from((&mut state, Instant::from(&ClockHandle::default()))).0);
+        assert!(!PumpDecision::from((&mut state, Instant::from(&ClockHandle::default()))).0);
     }
 
     #[test]
@@ -371,16 +372,16 @@ mod tests {
         tx.send(MessageLoopTimer::from(100)).unwrap();
         let mut state = state(rx);
 
-        assert!(!PumpDecision::from((&mut state, ClockHandle::default().now())).0);
+        assert!(!PumpDecision::from((&mut state, Instant::from(&ClockHandle::default()))).0);
     }
 
     #[test]
     fn idle_fallback_keeps_cef_alive() {
         let (_tx, rx) = mpsc::channel();
         let mut state = state(rx);
-        state.last_pump = ClockHandle::default().now() - IDLE_PUMP_INTERVAL;
+        state.last_pump = Instant::from(&ClockHandle::default()) - IDLE_PUMP_INTERVAL;
 
-        assert!(PumpDecision::from((&mut state, ClockHandle::default().now())).0);
+        assert!(PumpDecision::from((&mut state, Instant::from(&ClockHandle::default()))).0);
     }
 
     #[test]
@@ -390,8 +391,8 @@ mod tests {
         let _ = MessageLoopWake::from((&state.wake_policy, Duration::from_millis(100)));
         tx.send(MessageLoopTimer::from(0)).unwrap();
 
-        assert!(!PumpDecision::from((&mut state, ClockHandle::default().now())).0);
-        state.last_pump = ClockHandle::default().now() - Duration::from_millis(100);
-        assert!(PumpDecision::from((&mut state, ClockHandle::default().now())).0);
+        assert!(!PumpDecision::from((&mut state, Instant::from(&ClockHandle::default()))).0);
+        state.last_pump = Instant::from(&ClockHandle::default()) - Duration::from_millis(100);
+        assert!(PumpDecision::from((&mut state, Instant::from(&ClockHandle::default()))).0);
     }
 }

@@ -29,7 +29,7 @@ use vmux_contract::session::remote::{
     PublishComposerEffect, RemoveAttachment, Reported, RepublishChatUiState, Submitted,
 };
 use vmux_contract::session::state::ChatUiState;
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, ClockAdvanced};
 use vmux_ecs::{OperationRetained, OperationState};
 use vmux_transport::{ClientCredential, DeviceId};
 use vmux_ui::hooks::transport::HostBinding;
@@ -149,7 +149,7 @@ struct MobileFixture {
 impl MobileFixture {
     fn start() -> Self {
         let _ = CurrentLocale::from(&Locale::from("en-US"));
-        let clock = Clock::fake(1_000);
+        let clock = Clock::from(1_000);
         let mut app = App::new();
         app.insert_resource(clock.clone())
             .add_plugins((MobileChatSinkPlugin, RemoteClientDomainPlugin));
@@ -160,7 +160,7 @@ impl MobileFixture {
     }
 
     fn advance(&self, duration: Duration) {
-        self.clock.advance(duration);
+        let _ = ClockAdvanced::from((&*self.clock, duration));
     }
 
     fn mount(&self) -> (HostBinding, MountLease) {

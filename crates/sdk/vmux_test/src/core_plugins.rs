@@ -44,7 +44,7 @@ mod tests {
     #[test]
     fn test_core_plugins_compose_and_finish_cleanly() {
         let mut app = App::new();
-        let clock = Clock::fake(42_000);
+        let clock = Clock::from(42_000);
         app.insert_resource(clock.clone());
         app.add_plugins(TestCorePlugins);
         Driver(&mut app)
@@ -62,7 +62,7 @@ mod tests {
         assert!(app.is_plugin_added::<UiIpcPlugin>());
         assert!(app.is_plugin_added::<TestPagePlugin>());
         assert_eq!(
-            Driver(&mut app).assert_resource::<Clock>().unix_millis(),
+            i64::from(Driver(&mut app).assert_resource::<Clock>()),
             42_000
         );
     }

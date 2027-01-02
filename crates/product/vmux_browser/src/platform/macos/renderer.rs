@@ -117,9 +117,7 @@ fn collect_retired(
     clock: Option<Res<Clock>>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     renderer.retired.retain(|surface| surface.expires_at > now);
     let _ = renderer
         .retirement_wake_task

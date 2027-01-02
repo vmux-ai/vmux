@@ -12,7 +12,7 @@ use vmux_api::command_bar::{
 use vmux_api::open_target::OpenTarget;
 use vmux_api::prompt_media::ChatAttachPaths;
 use vmux_ecs::UiStateWrite;
-use vmux_ecs::time::{Deadline, TimePlugin};
+use vmux_ecs::time::{ClockAdvanced, Deadline, TimePlugin};
 
 #[derive(Component, Default)]
 struct CapturedPaletteOutputs {
@@ -920,7 +920,7 @@ fn palette_history_clamps_stale_cursor_and_resets_on_context_change() {
 
 #[test]
 fn start_results_debounce_rearms_on_shift_and_settles_on_fake_clock() {
-    let clock = Clock::fake(1_000);
+    let clock = Clock::from(1_000);
     let mut app = CapturedPaletteOutputs::app();
     app.insert_resource(clock.clone());
     let page = app.world_mut().spawn(HostsLauncher).id();
@@ -948,7 +948,7 @@ fn start_results_debounce_rearms_on_shift_and_settles_on_fake_clock() {
         .get::<Deadline<StartResultsDebounce>>(page)
         .expect("debounce deadline should be armed")
         .at;
-    clock.advance(Duration::from_millis(60));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(60)));
     app.world_mut()
         .get_mut::<PaletteDraftInput>(page)
         .unwrap()
@@ -960,7 +960,7 @@ fn start_results_debounce_rearms_on_shift_and_settles_on_fake_clock() {
         .expect("debounce deadline should be re-armed")
         .at;
     assert!(shifted_due > first_due);
-    clock.advance(Duration::from_millis(120));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(120)));
     app.update();
     assert_eq!(
         app.world()

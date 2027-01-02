@@ -55,7 +55,7 @@ pub(crate) fn wait_remaining_interval(
 ) -> bool {
     loop {
         let min_interval = Duration::from_nanos(min_interval_nanos.load(Ordering::Acquire));
-        let elapsed = clock.now().saturating_duration_since(last_fire);
+        let elapsed = Instant::from(clock).saturating_duration_since(last_fire);
         if elapsed >= min_interval {
             return true;
         }
@@ -91,7 +91,7 @@ pub(crate) fn spawn_texture_wake_throttler(
                 }
                 while rx.try_recv().is_ok() {}
                 let _ = proxy.send_event(WinitUserEvent::WakeUp);
-                last_fire = Some(clock.now());
+                last_fire = Some(Instant::from(&clock));
             }
         })
         .expect("failed to spawn cef-texture-wake-throttle thread");
@@ -109,7 +109,7 @@ mod tests {
     use std::thread;
     use std::time::Duration;
 
-    use vmux_time::ClockHandle;
+    use vmux_time::{ClockHandle, Instant};
 
     use super::{
         TextureIntervalWake, WakeSignal, set_texture_wake_min_interval, wait_remaining_interval,
@@ -137,7 +137,7 @@ mod tests {
         set_texture_wake_min_interval(&policy, Duration::from_secs(5));
         let nanos = Arc::clone(&policy.min_interval_nanos);
         let clock = ClockHandle::default();
-        let start = clock.now();
+        let start = Instant::from(&clock);
         let handle = thread::spawn(move || {
             let thread_clock = ClockHandle::default();
             wait_remaining_interval(&nanos, &rx, start, &thread_clock);
@@ -145,6 +145,6 @@ mod tests {
         thread::sleep(Duration::from_millis(20));
         set_texture_wake_min_interval(&policy, Duration::from_millis(1));
         handle.join().expect("join waiter thread");
-        assert!(clock.now().saturating_duration_since(start) < Duration::from_secs(1));
+        assert!(Instant::from(&clock).saturating_duration_since(start) < Duration::from_secs(1));
     }
 }

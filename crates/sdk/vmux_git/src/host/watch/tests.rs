@@ -3,7 +3,7 @@ use std::slice;
 use std::sync::{Arc, mpsc};
 use std::task::{Wake, Waker};
 use std::time::Duration;
-use vmux_ecs::time::TimePlugin;
+use vmux_ecs::time::{ClockAdvanced, TimePlugin};
 
 use vmux_ecs::channel::ChannelWake;
 use vmux_ecs::time::Clock;
@@ -426,7 +426,7 @@ fn event_burst_collapses_to_one_overflow_refresh() {
     let repo = test_repo::init();
     let info = super::super::worktree::RepoInfo::try_from(repo.path()).unwrap();
     let root = PathBuf::from(PathIdentity::resolve(repo.path()));
-    let clock = Clock::fake_at(Instant::now(), 1_700_000_000_000);
+    let clock = Clock::from((Instant::now(), 1_700_000_000_000));
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .add_plugins((TimePlugin, WatchPlugin));
@@ -476,7 +476,7 @@ fn event_burst_collapses_to_one_overflow_refresh() {
             .contains_key(&entry_path)
     );
 
-    clock.advance(RepoInfoCache::WATCH_DEBOUNCE);
+    let _ = ClockAdvanced::from((&*clock, RepoInfoCache::WATCH_DEBOUNCE));
     app.update();
 
     let cache = app

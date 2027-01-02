@@ -194,7 +194,7 @@ mod tests {
     use bevy_asset::io::memory::MemoryAssetReader;
     use bevy_asset::{AssetApp, AssetPlugin};
     use vmux_ecs::channel::ChannelSender;
-    use vmux_time::ClockHandle;
+    use vmux_time::{ClockHandle, Instant};
 
     use super::CustomSchemeProxy;
     use crate::browser_process::custom_scheme::{SchemeRequest, SchemeRequestSender};
@@ -230,12 +230,15 @@ mod tests {
 
         assert_eq!(Duration::from(&policy), Duration::from_millis(16));
         let clock = ClockHandle::default();
-        let deadline = clock.now() + Duration::from_secs(2);
+        let deadline = Instant::from(&clock) + Duration::from_secs(2);
         let response = loop {
             if let Some(response) = rx.try_recv() {
                 break response;
             }
-            assert!(clock.now() < deadline, "CSS response was not delivered");
+            assert!(
+                Instant::from(&clock) < deadline,
+                "CSS response was not delivered"
+            );
             thread::yield_now();
             app.update();
         };

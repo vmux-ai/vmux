@@ -5,7 +5,7 @@ use std::time::Duration;
 use bevy_app::App;
 use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::{ChildOf, Entity};
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, ClockAdvanced};
 use vmux_terminal::grid::{
     CellFlags, CommandBlock, CommandBlockCompleted, CommandBlockPhase, HyperlinkSpan,
     TerminalBytesReceived, TerminalGrid, TerminalGridPlugin, TerminalModes, TerminalParser,
@@ -200,7 +200,7 @@ fn osc_8_hyperlinks_and_osc_title_create_child_spans() {
 
 #[test]
 fn mode_2026_buffers_atomically_and_flushes_on_clock_timeout() {
-    let clock = Clock::fake(1_000);
+    let clock = Clock::from(1_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .add_plugins(TerminalGridPlugin);
@@ -228,7 +228,7 @@ fn mode_2026_buffers_atomically_and_flushes_on_clock_timeout() {
     let grid = app.world().get::<TerminalGrid>(terminal).expect("grid");
     assert_eq!(row_text(&grid.primary.rows[1]), "");
 
-    clock.advance(Duration::from_millis(600));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(600)));
     app.update();
     let grid = app.world().get::<TerminalGrid>(terminal).expect("grid");
     let modes = app.world().get::<TerminalModes>(terminal).expect("modes");

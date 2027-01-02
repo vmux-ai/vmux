@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use super::*;
 use vmux_ecs::OperationState;
-use vmux_ecs::time::{self, BackoffPolicy, TimePlugin};
+use vmux_ecs::time::{self, BackoffPolicy, ClockAdvanced, TimePlugin};
 
 const PACKAGE_ID: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
@@ -820,7 +820,7 @@ fn canceled_successful_io_is_compensated_with_the_canonical_snapshot() {
 
 #[test]
 fn autosave_retries_with_backoff_and_flushes_on_exit() {
-    let clock = time::Clock::fake(1_700_000_000_000);
+    let clock = time::Clock::from(1_700_000_000_000);
     let mut fixture = Fixture::new();
     fixture.app.insert_resource(clock.clone());
     fixture.app.world_mut().entity_mut(fixture.root).insert((
@@ -853,7 +853,7 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
             .is_none()
     );
 
-    clock.advance(Duration::from_millis(100));
+    let _ = ClockAdvanced::from((&clock, Duration::from_millis(100)));
     fixture.app.update();
     let first = fixture.write();
     fixture.finish(&first, Err("disk full".into()));
@@ -867,7 +867,7 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
             .is_some()
     );
 
-    clock.advance(Duration::from_millis(500));
+    let _ = ClockAdvanced::from((&clock, Duration::from_millis(500)));
     fixture.app.update();
     assert!(
         fixture
@@ -879,7 +879,7 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
             .is_none()
     );
 
-    clock.advance(Duration::from_millis(500));
+    let _ = ClockAdvanced::from((&clock, Duration::from_millis(500)));
     fixture.app.update();
     let retry = fixture.write();
     fixture.finish(&retry, Ok(()));

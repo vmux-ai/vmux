@@ -14,7 +14,7 @@ use vmux_query::{
     InfiniteQueryPlugin, InfiniteQuerySubscription, PagedListSnapshot, Phase, Policy,
     QueryRuntimePlugin,
 };
-use vmux_time::{Clock, TimePlugin};
+use vmux_time::{Clock, ClockAdvanced, TimePlugin};
 
 fn wait_until(app: &mut App, mut predicate: impl FnMut(&mut World) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -58,7 +58,7 @@ fn max_pages_sliding_window_evicts_oldest_and_preserves_cursor_consistency() {
         QueryRuntimePlugin,
         InfiniteQueryPlugin::<WindowFeed, String, u32, Vec<String>>::new(fetch_window_feed),
     ));
-    app.insert_resource(Clock::fake(10_000));
+    app.insert_resource(Clock::from(10_000));
 
     app.world_mut()
         .spawn(InfiniteQuerySubscription::<WindowFeed, String> {
@@ -205,7 +205,7 @@ fn subscription_key_change_cancels_inflight_and_resets_cursor_for_new_key() {
         QueryRuntimePlugin,
         InfiniteQueryPlugin::<SwitchFeed, String, u32, Vec<String>>::new(fetch_switch_feed),
     ));
-    app.insert_resource(Clock::fake(20_000));
+    app.insert_resource(Clock::from(20_000));
 
     let sub = app
         .world_mut()
@@ -310,7 +310,7 @@ fn duplicate_scroll_triggers_are_deduplicated_same_frame_and_in_flight() {
         QueryRuntimePlugin,
         InfiniteQueryPlugin::<DedupeFeed, String, u32, Vec<String>>::new(fetch_dedupe_feed),
     ));
-    app.insert_resource(Clock::fake(30_000));
+    app.insert_resource(Clock::from(30_000));
 
     app.world_mut()
         .run_system_once(
@@ -419,7 +419,7 @@ fn inline_page_failure_and_retry_preserve_already_loaded_items() {
                 ..Policy::default()
             }),
     ));
-    app.insert_resource(Clock::fake(40_000));
+    app.insert_resource(Clock::from(40_000));
 
     app.world_mut()
         .run_system_once(
@@ -454,9 +454,7 @@ fn inline_page_failure_and_retry_preserve_already_loaded_items() {
                 .any(|(k, in_flight)| k.key == "commits" && in_flight.is_none())
     });
 
-    app.world()
-        .resource::<Clock>()
-        .advance(Duration::from_millis(150));
+    let _ = ClockAdvanced::from((app.world().resource::<Clock>(), Duration::from_millis(150)));
 
     wait_until(&mut app, |world| {
         world

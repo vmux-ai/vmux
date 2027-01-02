@@ -101,7 +101,7 @@ fn invalidate<
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
-    let now = clock.unix_millis();
+    let now = i64::from(&*clock);
     let mut started = HashSet::new();
     for request in requests.read() {
         for (entity, entry_key, mut meta, mut phase, has_value, is_active, is_pending) in
@@ -155,7 +155,7 @@ fn invalidate_by_tag<
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
-    let now = clock.unix_millis();
+    let now = i64::from(&*clock);
     let mut started = HashSet::new();
     for request in requests.read() {
         for (entity, tags, mut meta, mut phase, has_value, is_active, is_pending) in &mut entries {
@@ -227,7 +227,7 @@ fn dispatch<
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
-    let now = clock.unix_millis();
+    let now = i64::from(&*clock);
     let (mut spawned_keys, mut dispatched) = (HashSet::<K>::new(), HashSet::<Entity>::new());
     for request in requests.read() {
         let mut matched = false;
@@ -316,7 +316,7 @@ fn retry_due<
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
-    let now = clock.unix_millis();
+    let now = i64::from(&*clock);
     for (entity, mut phase, scheduled, has_value) in &mut entries {
         if now < scheduled.retry_at_ms {
             continue;

@@ -187,7 +187,7 @@ fn show_pairing(
 ) {
     let (entity, state, mut visibility) = state.into_inner();
     if state.phase == RemotePhase::Enabled {
-        let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
+        let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
         visibility.0 = Some(now + PairingVisibility::DURATION);
         if let Some(clock) = clock.as_deref() {
             commands
@@ -240,7 +240,7 @@ fn poll_authorizations(
     } else {
         IDLE_POLL_POLICY
     };
-    let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     if !ThrottleDecision::from((&mut throttles, &mut commands, entity, policy, now)).fire_now {
         return;
     }
@@ -286,7 +286,7 @@ fn apply_polled_authorizations(
     mut commands: Commands,
     devices_before: Query<(&Name, &ChildOf, &Order), With<Authorized>>,
 ) {
-    let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for polled in results.read() {
         let Ok((entity, state, pairing, mut visibility)) = states.get_mut(polled.target) else {
             continue;
@@ -351,9 +351,7 @@ fn expire_pairing(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     let Some(deadline) = visibility.1.0 else {
         return;
     };
@@ -387,9 +385,7 @@ fn project(
     devices: Query<(&Name, &ChildOf, &Order), With<Authorized>>,
     clock: Option<Res<Clock>>,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for (entity, state, pairing, visibility, previous, account) in &states {
         let signed_in = account.signed_in;
         let available = account.flag_enabled && signed_in;

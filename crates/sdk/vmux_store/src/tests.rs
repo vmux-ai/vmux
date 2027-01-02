@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::reflect::AppTypeRegistry;
 use bevy_reflect::{Reflect, Typed, tuple_struct::DynamicTupleStruct};
 use bevy_world_serialization::{DynamicEntity, DynamicWorld};
-use vmux_time::{BackoffPolicy, Clock};
+use vmux_time::{BackoffPolicy, Clock, ClockAdvanced};
 
 use super::*;
 
@@ -17,7 +17,7 @@ type SharedStored = StoreDomain<SharedDomain>;
 
 #[test]
 fn restoration_blocks_saves_until_runtime_resolution_commits() {
-    let clock = Clock::fake(1_700_000_000_000);
+    let clock = Clock::from(1_700_000_000_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .init_resource::<RecordedWrites>()
@@ -287,7 +287,7 @@ fn record_note_write(
 
 #[test]
 fn autosave_tracks_macro_changes_debounces_and_flushes_periodically() {
-    let clock = Clock::fake(1_700_000_000_000);
+    let clock = Clock::from(1_700_000_000_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .init_resource::<RecordedWrites>()
@@ -318,16 +318,16 @@ fn autosave_tracks_macro_changes_debounces_and_flushes_periodically() {
     assert!(app.world().get::<State>(store).unwrap().dirty.is_some());
     assert!(app.world().resource::<RecordedWrites>().0.is_empty());
 
-    clock.advance(Duration::from_millis(300));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(300)));
     app.world_mut().get_mut::<NoteBody>(note).unwrap().0 = "v2".into();
     app.update();
     assert!(app.world().resource::<RecordedWrites>().0.is_empty());
 
-    clock.advance(Duration::from_millis(300));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(300)));
     app.update();
     assert!(app.world().resource::<RecordedWrites>().0.is_empty());
 
-    clock.advance(Duration::from_millis(200));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(200)));
     app.update();
     let writes = &app.world().resource::<RecordedWrites>().0;
     assert_eq!(writes.len(), 1);
@@ -361,7 +361,7 @@ fn autosave_tracks_macro_changes_debounces_and_flushes_periodically() {
     app.update();
     assert!(app.world().get::<State>(store).unwrap().dirty.is_some());
 
-    clock.advance(Duration::from_millis(500));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(500)));
     app.update();
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 2);
     let second_rev = app.world().resource::<RecordedWrites>().0[1].2;
@@ -379,7 +379,7 @@ fn autosave_tracks_macro_changes_debounces_and_flushes_periodically() {
     app.update();
     assert!(app.world().get::<State>(store).unwrap().dirty.is_some());
     for _ in 0..5 {
-        clock.advance(Duration::from_millis(400));
+        let _ = ClockAdvanced::from((&*clock, Duration::from_millis(400)));
         app.world_mut().trigger(Dirty::<NoteStore>::default());
         app.update();
     }
@@ -388,7 +388,7 @@ fn autosave_tracks_macro_changes_debounces_and_flushes_periodically() {
 
 #[test]
 fn autosave_retries_with_backoff_and_flushes_on_exit() {
-    let clock = Clock::fake(1_700_000_000_000);
+    let clock = Clock::from(1_700_000_000_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .init_resource::<RecordedWrites>()
@@ -416,7 +416,7 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
 
     app.world_mut().spawn((Note, NoteBody("initial".into())));
     app.update();
-    clock.advance(Duration::from_millis(100));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(100)));
     app.update();
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 1);
     let rev = app.world().resource::<RecordedWrites>().0[0].2;
@@ -434,11 +434,11 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
         Some("disk full")
     );
 
-    clock.advance(Duration::from_millis(500));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(500)));
     app.update();
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 1);
 
-    clock.advance(Duration::from_millis(500));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(500)));
     app.update();
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 2);
 
@@ -450,11 +450,11 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
         )));
     app.update();
 
-    clock.advance(Duration::from_secs(1));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_secs(1)));
     app.update();
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 2);
 
-    clock.advance(Duration::from_secs(1));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_secs(1)));
     app.update();
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 3);
 
@@ -466,7 +466,7 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
         )));
     app.update();
 
-    clock.advance(Duration::from_secs(10));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_secs(10)));
     app.update();
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 3);
 
@@ -479,7 +479,7 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
 
 #[test]
 fn periodic_save_runs_when_mutation_occurs_on_periodic_deadline_frame() {
-    let clock = Clock::fake(1_700_000_000_000);
+    let clock = Clock::from(1_700_000_000_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .init_resource::<RecordedWrites>()
@@ -504,13 +504,13 @@ fn periodic_save_runs_when_mutation_occurs_on_periodic_deadline_frame() {
     assert!(app.world().resource::<RecordedWrites>().0.is_empty());
 
     for step in 1..=4 {
-        clock.advance(Duration::from_millis(400));
+        let _ = ClockAdvanced::from((&*clock, Duration::from_millis(400)));
         app.world_mut().get_mut::<NoteBody>(note).unwrap().0 = format!("v{step}");
         app.update();
         assert!(app.world().resource::<RecordedWrites>().0.is_empty());
     }
 
-    clock.advance(Duration::from_millis(400));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(400)));
     app.world_mut().get_mut::<NoteBody>(note).unwrap().0 = "v5".into();
     app.update();
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 1);
@@ -518,7 +518,7 @@ fn periodic_save_runs_when_mutation_occurs_on_periodic_deadline_frame() {
 
 #[test]
 fn retry_save_runs_when_mutation_occurs_on_retry_deadline_frame() {
-    let clock = Clock::fake(1_700_000_000_000);
+    let clock = Clock::from(1_700_000_000_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .init_resource::<RecordedWrites>()
@@ -546,7 +546,7 @@ fn retry_save_runs_when_mutation_occurs_on_retry_deadline_frame() {
 
     let note = app.world_mut().spawn((Note, NoteBody("v0".into()))).id();
     app.update();
-    clock.advance(Duration::from_millis(500));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(500)));
     app.update();
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 1);
     let rev = app.world().resource::<RecordedWrites>().0[0].2;
@@ -559,7 +559,7 @@ fn retry_save_runs_when_mutation_occurs_on_retry_deadline_frame() {
         )));
     app.update();
 
-    clock.advance(Duration::from_secs(1));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_secs(1)));
     app.world_mut().get_mut::<NoteBody>(note).unwrap().0 = "v1".into();
     app.update();
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 2);
@@ -567,7 +567,7 @@ fn retry_save_runs_when_mutation_occurs_on_retry_deadline_frame() {
 
 #[test]
 fn flush_on_exit_flushes_dirty_edit_made_while_async_save_is_in_flight() {
-    let clock = Clock::fake(1_700_000_000_000);
+    let clock = Clock::from(1_700_000_000_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .init_resource::<RecordedWrites>()
@@ -592,7 +592,7 @@ fn flush_on_exit_flushes_dirty_edit_made_while_async_save_is_in_flight() {
 
     let note = app.world_mut().spawn((Note, NoteBody("v0".into()))).id();
     app.update();
-    clock.advance(Duration::from_millis(500));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(500)));
     app.update();
     let writes = &app.world().resource::<RecordedWrites>().0;
     assert_eq!(writes.len(), 1);
@@ -619,7 +619,7 @@ fn flush_on_exit_flushes_dirty_edit_made_while_async_save_is_in_flight() {
 
 #[test]
 fn store_plugin_composes_schema_and_autosave_and_raw_reexports_plumbing() {
-    let clock = Clock::fake(1_700_000_000_000);
+    let clock = Clock::from(1_700_000_000_000);
     let mut app = App::new();
     app.insert_resource(clock)
         .init_resource::<RecordedWrites>()

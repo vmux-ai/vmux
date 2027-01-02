@@ -6,7 +6,7 @@ use bevy_ecs::message::MessageUpdateSystems;
 use bevy_ecs::prelude::{
     Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, Name, On, Query, Res, SystemSet,
 };
-use vmux_time::{Clock, Deadline, DeadlineSet, TimePlugin, TimeWake};
+use vmux_time::{Clock, Deadline, DeadlineSet, Instant, TimePlugin, TimeWake};
 
 use crate::time::DeadlinePlugin;
 use crate::{CascadeRemovePlugin, JobWake};
@@ -225,7 +225,7 @@ fn publish<M: Send + Sync + 'static>(
     mut commands: Commands,
 ) {
     for (target, state, pending, deadline) in &pending {
-        if deadline.is_some_and(|deadline| clock.now() < deadline.at) {
+        if deadline.is_some_and(|deadline| Instant::from(&*clock) < deadline.at) {
             continue;
         }
         let ready = pending.revision != 0

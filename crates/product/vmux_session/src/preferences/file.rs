@@ -78,7 +78,7 @@ impl TryFrom<(&FileJob, Instant, &vmux_job::CancelToken)> for Content {
         }
         let _guard = PreferenceLock::try_from(PreferenceLockRequest {
             path: &job.path,
-            deadline: deadline.min(Clock::real().deadline(FileJob::LOCK_TIMEOUT)),
+            deadline: deadline.min(&Clock::default() + FileJob::LOCK_TIMEOUT),
             cancel,
         })?;
         if bool::from(&cancel) {
@@ -125,7 +125,7 @@ impl TryFrom<OnboardingFile<'_>> for StoredOnboarding {
         let cancel = vmux_job::CancelToken::default();
         let _guard = PreferenceLock::try_from(PreferenceLockRequest {
             path: file.0,
-            deadline: Clock::real().deadline(FileJob::INTERACTIVE_LOCK_TIMEOUT),
+            deadline: &Clock::default() + FileJob::INTERACTIVE_LOCK_TIMEOUT,
             cancel: &cancel,
         })?;
         let (store, _) = <(StoredSessionPreferences, bool)>::try_from(PreferenceMigration {
@@ -153,7 +153,7 @@ impl TryFrom<OnboardingSave<'_>> for () {
         let cancel = vmux_job::CancelToken::default();
         let _guard = PreferenceLock::try_from(PreferenceLockRequest {
             path: save.path,
-            deadline: Clock::real().deadline(FileJob::INTERACTIVE_LOCK_TIMEOUT),
+            deadline: &Clock::default() + FileJob::INTERACTIVE_LOCK_TIMEOUT,
             cancel: &cancel,
         })?;
         let (mut store, complete) =
@@ -216,7 +216,7 @@ fn submit_preference_io(
             move |cancel: vmux_job::CancelToken| {
                 PreferenceIoOutcome(Some(Content::try_from((
                     &job,
-                    Clock::real().deadline(FileJob::LOCK_TIMEOUT),
+                    &Clock::default() + FileJob::LOCK_TIMEOUT,
                     &cancel,
                 ))))
             },
@@ -257,12 +257,12 @@ impl TryFrom<PreferenceLockRequest<'_>> for PreferenceLock {
             .to_string_lossy();
         let lock_path = parent.join(format!(".{name}.lock"));
         let lock = FileLock::open_regular(&lock_path).map_err(|error| error.to_string())?;
-        let clock = Clock::real();
+        let clock = Clock::default();
         loop {
             if bool::from(&request.cancel) {
                 return Err("preference IO canceled while waiting for the file lock".to_string());
             }
-            if clock.now() >= request.deadline {
+            if Instant::from(&*clock) >= request.deadline {
                 return Err("preference file lock timed out".to_string());
             }
             match lock.try_lock() {

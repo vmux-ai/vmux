@@ -65,5 +65,3 @@ crates/sdk/vmux_test/src/lib.rs|Driver|12
 crates/sdk/vmux_test/src/page_harness.rs|PageHandle|5
 crates/sdk/vmux_test/src/temp_dir.rs|TempDir|5
 crates/sdk/vmux_test/src/wake.rs|JobWake|2
-crates/sdk/vmux_time/src/clock.rs|Clock|3
-crates/sdk/vmux_time/src/clock.rs|ClockHandle|6

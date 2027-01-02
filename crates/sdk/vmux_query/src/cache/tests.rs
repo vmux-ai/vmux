@@ -8,7 +8,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
 use vmux_ecs::{AsyncIoTask, TaskError};
-use vmux_time::Clock;
+use vmux_time::{Clock, ClockAdvanced};
 
 use crate::{
     CacheCancel, CacheFetch, CacheInvalidate, CacheMeta, CacheSubscription, FetchPending,
@@ -94,7 +94,7 @@ fn wait_until(app: &mut App, check: impl Fn(&World) -> bool) {
 #[test]
 fn sync_fetch_deduplicates_and_swr_revalidates_after_stale_ms() {
     let mut app = App::new();
-    let clock = Clock::fake(1_000);
+    let clock = Clock::from(1_000);
     app.insert_resource(clock)
         .init_resource::<FetchCount>()
         .add_plugins((
@@ -160,9 +160,10 @@ fn sync_fetch_deduplicates_and_swr_revalidates_after_stale_ms() {
         1
     );
 
-    app.world()
-        .resource::<Clock>()
-        .advance(Duration::from_millis(31_000));
+    let _ = ClockAdvanced::from((
+        app.world().resource::<Clock>(),
+        Duration::from_millis(31_000),
+    ));
     app.world_mut()
         .run_system_once(
             |mut writer: MessageWriter<CacheFetch<GreetingKey, Greeting>>| {
@@ -236,7 +237,7 @@ fn async_io_task_resolves_directly_into_value_component() {
 #[test]
 fn retry_backoff_recovers_after_transient_errors() {
     let mut app = App::new();
-    let clock = Clock::fake(5_000);
+    let clock = Clock::from(5_000);
     app.insert_resource(clock)
         .init_resource::<FetchCount>()
         .insert_resource(FailUntil(2))
@@ -285,9 +286,7 @@ fn retry_backoff_recovers_after_transient_errors() {
     assert_eq!(phase, Phase::Pending);
     assert_eq!(error.as_deref(), Some("temporary failure #1"));
 
-    app.world()
-        .resource::<Clock>()
-        .advance(Duration::from_millis(100));
+    let _ = ClockAdvanced::from((app.world().resource::<Clock>(), Duration::from_millis(100)));
     app.update();
     app.update();
     assert_eq!(
@@ -298,9 +297,7 @@ fn retry_backoff_recovers_after_transient_errors() {
         2
     );
 
-    app.world()
-        .resource::<Clock>()
-        .advance(Duration::from_millis(200));
+    let _ = ClockAdvanced::from((app.world().resource::<Clock>(), Duration::from_millis(200)));
     app.update();
     app.update();
 
@@ -329,7 +326,7 @@ fn retry_backoff_recovers_after_transient_errors() {
 #[test]
 fn subscription_tag_invalidation_cancel_and_gc_eviction() {
     let mut app = App::new();
-    let clock = Clock::fake(10_000);
+    let clock = Clock::from(10_000);
     app.insert_resource(clock)
         .init_resource::<FetchCount>()
         .add_plugins((
@@ -404,9 +401,7 @@ fn subscription_tag_invalidation_cancel_and_gc_eviction() {
     app.world_mut().entity_mut(subscriber).despawn();
     app.update();
     app.update();
-    app.world()
-        .resource::<Clock>()
-        .advance(Duration::from_millis(600));
+    let _ = ClockAdvanced::from((app.world().resource::<Clock>(), Duration::from_millis(600)));
     app.update();
 
     let remaining = app

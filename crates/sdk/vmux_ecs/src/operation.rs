@@ -386,7 +386,7 @@ fn finish(
         if matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(entity).try_remove::<OperationExpiresAt>();
         } else {
-            let deadline = clock.deadline(OPERATION_RETENTION);
+            let deadline = &*clock + OPERATION_RETENTION;
             if let Some(expiry) = expiry.as_deref_mut()
                 && expiry.0.is_none_or(|current| deadline < current)
             {
@@ -429,7 +429,7 @@ fn cleanup(
     let Some(mut expiry) = expiries.iter_mut().next() else {
         return;
     };
-    let now = clock.now();
+    let now = Instant::from(&*clock);
     if expiry.0.is_none_or(|deadline| now < deadline) {
         return;
     }

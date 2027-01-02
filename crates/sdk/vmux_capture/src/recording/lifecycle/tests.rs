@@ -8,7 +8,7 @@ use std::task::{Wake, Waker};
 use std::time::{Duration, Instant};
 
 use vmux_ecs::OperationState;
-use vmux_ecs::time::{Clock, TimePlugin};
+use vmux_ecs::time::{Clock, ClockAdvanced, TimePlugin};
 
 use super::*;
 use crate::recording::ports::{
@@ -870,7 +870,7 @@ fn opened_capture_timeout_follows_fake_clock_and_sync_wake_updates_active_and_re
     }
 
     let mut fixture = Fixture::new();
-    let clock = Clock::fake(1_000);
+    let clock = Clock::from(1_000);
     fixture.app.insert_resource(clock.clone());
     fixture.start([41; 16], false);
 
@@ -882,7 +882,7 @@ fn opened_capture_timeout_follows_fake_clock_and_sync_wake_updates_active_and_re
     fixture.opened();
     assert!(first_wake.0.load(Ordering::SeqCst) > 0);
 
-    clock.advance(Duration::from_secs(30));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_secs(30)));
     fixture.app.update();
     assert_eq!(
         fixture

@@ -82,7 +82,7 @@ pub fn TodoPageView() -> Element {
 #[test]
 fn add_todo_event_spawns_item_and_emits_ui_state_headlessly() {
     let mut app = App::new();
-    app.insert_resource(Clock::fake(1_760_000_000_000))
+    app.insert_resource(Clock::from(1_760_000_000_000))
         .add_plugins((
             WindowPlugins::new("Todo", TodoPageView::PAGE).headless(),
             TodoPlugin,

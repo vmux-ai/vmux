@@ -8,7 +8,7 @@ use bevy_ecs::schedule::ApplyDeferred;
 use vmux_api::media::{MediaKind, MediaPath};
 use vmux_cef::prelude::{Browsers, can_emit_to};
 use vmux_contract::event::*;
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, Instant};
 use vmux_ecs::watch::{FileWatchBatch, FileWatchReconciled, WatchSuppression};
 use vmux_ecs::{Dirty, UiPageReady};
 
@@ -214,7 +214,7 @@ fn drain_file_changes(
     if changed.is_empty() && reconciled_dirs.is_empty() {
         return;
     }
-    let now = clock.as_deref().map(|clock| clock.now());
+    let now = clock.as_deref().map(Instant::from);
     for (entity, file, missing) in &views {
         let path = PathBuf::from(vmux_path::PathIdentity::resolve(&file.path));
         let self_written = now.is_some_and(|now| {

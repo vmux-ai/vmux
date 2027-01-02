@@ -82,7 +82,7 @@ impl
             Option<ListValue>,
         ),
     ) -> Self {
-        let at = ClockHandle::default().now();
+        let at = Instant::from(&ClockHandle::default());
         if frame.is_main() == 0 {
             return Self;
         }
@@ -110,7 +110,7 @@ mod tests {
 
     #[test]
     fn the_history_channel_accepts_only_a_direction_and_fixed_size_document_token() {
-        let at = ClockHandle::default().now();
+        let at = Instant::from(&ClockHandle::default());
         let valid_token = "0123456789abcdef0123456789abcdef";
         assert_eq!(
             HistorySwipeDirection::try_from("back"),

@@ -14,7 +14,7 @@ use vmux_api::input::{KeyContextRequest, KeyModifiers, KeyStroke};
 #[cfg(feature = "host")]
 use vmux_ecs::UiIpcEventPlugin;
 #[cfg(feature = "host")]
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, Instant};
 
 #[cfg(feature = "host")]
 pub use native_key::{
@@ -97,7 +97,7 @@ fn receive_wheel(
     if lost {
         let at = clock
             .as_deref()
-            .map_or_else(|| Clock::real().now(), |clock| clock.now());
+            .map_or_else(|| Instant::from(&Clock::default()), Instant::from);
         inputs.write(NativeWheelInput {
             window: None,
             position: Vec2::ZERO,

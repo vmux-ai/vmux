@@ -450,7 +450,7 @@ fn request(
         }
     }
     for (entity, delay, has_deadline) in &delays {
-        let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
+        let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
         if now < delay.0.due {
             let remaining = delay.0.due.saturating_duration_since(now);
             if !has_deadline && let Some(clock) = clock.as_deref() {

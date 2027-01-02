@@ -190,7 +190,7 @@ fn on_claim(
         && scaled.height.is_finite()
         && scaled.width > 0.0
         && scaled.height > 0.0;
-    let processed_at = clock.now();
+    let processed_at = Instant::from(&*clock);
     let direction_matches = match event.operation {
         NavigationOperation::Back => gesture.delta.x < 0.0,
         NavigationOperation::Forward => gesture.delta.x > 0.0,
@@ -400,7 +400,7 @@ fn publish(
                 if region.window != window || region.frame != frame {
                     region.window = window;
                     region.frame = frame;
-                    region.invalidated_at = Some(clock.now());
+                    region.invalidated_at = Some(Instant::from(&*clock));
                 }
             }
             Err(_) => {

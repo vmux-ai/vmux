@@ -7,7 +7,7 @@ use std::thread;
 use std::time::Duration;
 
 use bevy_tasks::{IoTaskPool, Task, TaskPool, block_on};
-use vmux_time::Clock;
+use vmux_time::{Clock, Instant};
 
 #[derive(Clone, Default)]
 pub struct MockHttpRequests {
@@ -33,15 +33,15 @@ impl TryFrom<(&MockHttpRequests, Duration)> for ReceivedMockHttpRequest {
     type Error = &'static str;
 
     fn try_from((requests, timeout): (&MockHttpRequests, Duration)) -> Result<Self, Self::Error> {
-        let clock = Clock::real();
-        let deadline = clock.deadline(timeout);
+        let clock = Clock::default();
+        let deadline = &*clock + timeout;
         let (lock, ready) = &*requests.shared;
         let mut queue = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         loop {
             if let Some(request) = queue.pop_front() {
                 return Ok(Self(request));
             }
-            let remaining = deadline.saturating_duration_since(clock.now());
+            let remaining = deadline.saturating_duration_since(Instant::from(&*clock));
             if remaining.is_zero() {
                 return Err("mock HTTP request timed out");
             }

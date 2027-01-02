@@ -206,7 +206,7 @@ impl TryFrom<&mut KeyReader> for Vec<CockpitInput> {
     type Error = io::Error;
 
     fn try_from(reader: &mut KeyReader) -> io::Result<Self> {
-        let clock = Clock::real();
+        let clock = Clock::default();
         let mut out = Self::new();
         out.extend(&mut *reader);
         loop {
@@ -223,12 +223,12 @@ impl TryFrom<&mut KeyReader> for Vec<CockpitInput> {
             reader
                 .pending
                 .extend_from_slice(&buffer[..count.min(remaining)]);
-            reader.pending_since = Some(clock.now());
+            reader.pending_since = Some(Instant::from(&*clock));
             out.extend(&mut *reader);
         }
         if !reader.pending.is_empty()
             && reader.pending_since.is_some_and(|since| {
-                clock.now().saturating_duration_since(since) >= Duration::from_millis(25)
+                Instant::from(&*clock).saturating_duration_since(since) >= Duration::from_millis(25)
             })
         {
             while !reader.pending.is_empty() {

@@ -243,7 +243,7 @@ fn schedule_probes(
     mut commands: Commands,
 ) {
     let forced = refreshes.read().count() > 0;
-    let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for (entity, endpoint, mut status) in &mut endpoints {
         if status.probing {
             continue;
@@ -295,7 +295,7 @@ fn receive_probes(
     mut throttles: Query<&mut Throttle<LocalModelProbeDeadline>>,
     mut commands: Commands,
 ) {
-    let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for probe in &probes {
         if *probe.state != OperationState::Running {
             continue;

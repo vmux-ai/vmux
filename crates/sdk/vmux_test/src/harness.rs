@@ -215,7 +215,7 @@ mod tests {
             ],
         );
         harness.advance(Duration::from_secs(2));
-        assert_eq!(harness.assert_resource::<Clock>().unix_millis(), 12_000);
+        assert_eq!(i64::from(harness.assert_resource::<Clock>()), 12_000);
 
         harness.send_ui_event(page, &HarnessBumpEvent { delta: 5 });
         let latest = harness

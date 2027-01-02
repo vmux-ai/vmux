@@ -3,7 +3,7 @@ use std::time::Duration;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_app::VmuxEcsPlugin;
-use vmux_app::ecs::time::{BackoffPolicy, Clock, DeadlineScheduler};
+use vmux_app::ecs::time::{BackoffPolicy, Clock, ClockAdvanced, DeadlineScheduler};
 use vmux_app::ecs::{
     OperationAdmitted, OperationBundle, OperationCompleted, OperationError, OperationPolicy,
     OperationRetry, OperationRetryRequested, OperationRetryWaiting, OperationSet, OperationState,
@@ -25,7 +25,7 @@ fn record_admitted(admitted: Query<&Label, Added<OperationAdmitted>>, mut log: R
 
 #[test]
 fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_vmux_app() {
-    let clock = Clock::fake(1_700_000_000_000);
+    let clock = Clock::from(1_700_000_000_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .init_resource::<Log>()
@@ -160,13 +160,13 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
             OperationTimeout::from(Duration::from_secs(4)),
         ))
         .id();
-    clock.advance(Duration::from_secs(3));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_secs(3)));
     app.update();
     assert_eq!(
         app.world().get::<OperationState>(timed),
         Some(&OperationState::Running)
     );
-    clock.advance(Duration::from_secs(1));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_secs(1)));
     app.update();
     assert_eq!(
         app.world().get::<OperationState>(timed),
@@ -197,7 +197,7 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
         Some(&OperationState::Pending)
     );
     assert!(app.world().get::<OperationRetryWaiting>(retried).is_some());
-    clock.advance(Duration::from_secs(2));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_secs(2)));
     app.update();
     assert!(app.world().get::<OperationRetryWaiting>(retried).is_none());
     app.world_mut()
@@ -208,7 +208,7 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
         error: "transient 502".into(),
     });
     app.update();
-    clock.advance(Duration::from_secs(4));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_secs(4)));
     app.update();
     assert!(app.world().get::<OperationRetryWaiting>(retried).is_none());
     app.world_mut()

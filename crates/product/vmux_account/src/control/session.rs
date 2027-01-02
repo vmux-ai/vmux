@@ -127,9 +127,7 @@ fn configure(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for (broker, root, declaration, next) in &brokers {
         if next.is_some_and(|next| next.0 > now)
             || peers.iter().any(|owner| owner.parent() == broker)

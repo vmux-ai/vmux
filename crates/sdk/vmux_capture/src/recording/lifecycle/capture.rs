@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::NonSendMarker;
 use bevy_window::Window;
 use tracing::warn;
-use vmux_ecs::time::{Clock, Deadline};
+use vmux_ecs::time::{Clock, Deadline, Instant};
 use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState};
 
 use super::control::RecordingControlPlugin;
@@ -423,7 +423,8 @@ fn expire(
             continue;
         }
         let owner = windows.contains(Entity::from(source.window));
-        let expired = timed_out || deadline.is_some_and(|deadline| clock.now() >= deadline.at);
+        let expired =
+            timed_out || deadline.is_some_and(|deadline| Instant::from(&*clock) >= deadline.at);
         if !owner || *operation == OperationState::Canceled || expired && *phase == Phase::Preparing
         {
             let error = if !owner {

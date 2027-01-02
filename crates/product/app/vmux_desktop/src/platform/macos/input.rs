@@ -49,7 +49,8 @@ impl<F: Fn() + Send + 'static> From<(&vmux_ecs::AsyncRuntime, F)> for WakeThrott
                 loop {
                     let interval = Duration::from_nanos(interval_ns);
                     if let Some(last) = last_fire {
-                        let elapsed = Clock::real().now().saturating_duration_since(last);
+                        let elapsed =
+                            Instant::from(&Clock::default()).saturating_duration_since(last);
                         if elapsed < interval
                             && time::timeout(interval - elapsed, task_notify.notified())
                                 .await
@@ -61,7 +62,7 @@ impl<F: Fn() + Send + 'static> From<(&vmux_ecs::AsyncRuntime, F)> for WakeThrott
                         }
                     }
                     callback();
-                    last_fire = Some(Clock::real().now());
+                    last_fire = Some(Instant::from(&Clock::default()));
                     interval_ns = task_pending_interval_ns.swap(u64::MAX, Ordering::AcqRel);
                     if interval_ns == u64::MAX {
                         break;
@@ -288,7 +289,7 @@ impl From<(&WheelHistoryScroll, Option<Entity>)> for WheelRecorded {
                 position: Vec2::ZERO,
                 delta: Vec2::ZERO,
                 phase: WheelPhase::Cancel,
-                at: Clock::real().now(),
+                at: Instant::from(&Clock::default()),
                 has_native_event: false,
                 precise: false,
                 modifiers: KeyModifiers::default(),
@@ -360,7 +361,7 @@ impl From<(&WheelHistoryScroll, &NSEvent, Entity)> for WheelRecorded {
                 position,
                 delta,
                 phase,
-                at: Clock::real().now(),
+                at: Instant::from(&Clock::default()),
                 has_native_event: source.is_some(),
                 precise: event.hasPreciseScrollingDeltas(),
                 modifiers: KeyModifiers {

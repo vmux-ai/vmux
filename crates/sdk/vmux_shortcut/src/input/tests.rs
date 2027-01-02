@@ -518,7 +518,7 @@ fn repeat_window_cancels_on_escape_non_repeatable_key_blur_and_timeout() {
     settings.repeat_timeout_ms = 200;
     let mut app = ShortcutFixture::app(Some(settings));
     let start = Instant::now();
-    app.insert_resource(Clock::fake_at(start, 0));
+    app.insert_resource(Clock::from((start, 0)));
     let window = app.world_mut().spawn((Window::default(), Active)).id();
 
     let arm_repeat = |app: &mut App| {
@@ -569,7 +569,7 @@ fn repeat_window_cancels_on_escape_non_repeatable_key_blur_and_timeout() {
     ShortcutFixture::clear_input_frame(&mut app);
 
     arm_repeat(&mut app);
-    app.insert_resource(Clock::fake_at(start + Duration::from_millis(250), 250));
+    app.insert_resource(Clock::from((start + Duration::from_millis(250), 250)));
     app.update();
     ShortcutFixture::press(&mut app, KeyCode::KeyH);
     app.update();

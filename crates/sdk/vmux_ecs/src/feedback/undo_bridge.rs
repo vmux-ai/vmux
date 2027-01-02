@@ -90,7 +90,7 @@ fn sync<T: Clone + Send + Sync + 'static>(
     let Some(mut state) = states.iter_mut().next() else {
         return;
     };
-    let now = clock.map_or_else(|| UnixMillis::now().0, |clock| clock.unix_millis());
+    let now = clock.map_or_else(|| UnixMillis::now().0, |clock| i64::from(&*clock));
     match undo_toast.entry.as_ref() {
         Some(entry) => {
             if state.last_entry_id == Some(entry.id) {
@@ -165,7 +165,7 @@ mod tests {
 
     #[test]
     fn bridges_undo_toast_into_global_queue_and_triggers_undo_on_action() {
-        let clock = Clock::fake_at(Instant::now(), 5_000);
+        let clock = Clock::from((Instant::now(), 5_000));
         let mut app = App::new();
         app.insert_resource(clock.clone()).add_plugins((
             UndoPlugin::<SampleDeleted>::default(),

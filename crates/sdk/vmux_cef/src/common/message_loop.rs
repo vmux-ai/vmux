@@ -14,7 +14,7 @@ use bevy_window::ExitSystems;
 use bevy_winit::EventLoopProxyWrapper;
 use cef::args::Args;
 use cef::{api_hash, sys};
-use vmux_time::ClockHandle;
+use vmux_time::{ClockHandle, Instant};
 
 use crate::OsCryptKeyProvider;
 use crate::RunOnMainThread;
@@ -118,7 +118,7 @@ fn cef_do_message_loop_work(
     while let Ok(t) = receiver.try_recv() {
         timer.replace(t);
     }
-    let now = ClockHandle::default().now();
+    let now = Instant::from(&ClockHandle::default());
     if timer.as_ref().is_some_and(|t| t.0 <= now) || max_delay_timer.0 <= now {
         *max_delay_timer = MessageLoopWorkingMaxDelayTimer::default();
         timer.take();
@@ -193,8 +193,8 @@ where
     }
     release_shared_context(browsers);
     let clock = ClockHandle::default();
-    let deadline = clock.now() + hooks.timeout;
-    while (hooks.open_browser_count)() > 0 && clock.now() < deadline {
+    let deadline = Instant::from(&clock) + hooks.timeout;
+    while (hooks.open_browser_count)() > 0 && Instant::from(&clock) < deadline {
         (hooks.pump_iteration)();
     }
     let remaining = (hooks.open_browser_count)();

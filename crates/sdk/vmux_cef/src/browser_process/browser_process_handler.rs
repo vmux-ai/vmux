@@ -106,7 +106,7 @@ pub(crate) fn spawn_wake_throttler(
                     break;
                 }
                 let _ = proxy.send_event(WinitUserEvent::WakeUp);
-                last_fire = Some(clock.now());
+                last_fire = Some(Instant::from(&clock));
             }
         })
         .expect("failed to spawn cef-wake-throttle thread");
@@ -123,7 +123,7 @@ fn wait_for_wake_deadline(
     loop {
         timer = drain_earliest_timer(rx, timer);
         let deadline = wake_deadline(timer, last_fire, Duration::from(wake_policy), clock);
-        let remaining = deadline.saturating_duration_since(clock.now());
+        let remaining = deadline.saturating_duration_since(Instant::from(clock));
         if remaining.is_zero() {
             return Some(drain_earliest_timer(rx, timer));
         }
@@ -153,7 +153,7 @@ fn wake_deadline(
 ) -> Instant {
     let earliest_interval = last_fire
         .and_then(|instant| instant.checked_add(min_interval))
-        .unwrap_or_else(|| clock.now());
+        .unwrap_or_else(|| Instant::from(clock));
     timer.0.max(earliest_interval)
 }
 
@@ -234,7 +234,7 @@ mod tests {
     #[test]
     fn cef_wake_throttle_uses_policy_interval() {
         let clock = ClockHandle::default();
-        let now = clock.now();
+        let now = Instant::from(&clock);
         let timer = MessageLoopTimer::from(0);
         let deadline = wake_deadline(timer, Some(now), Duration::from_millis(250), &clock);
 

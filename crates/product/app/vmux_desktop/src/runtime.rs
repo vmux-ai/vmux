@@ -266,9 +266,7 @@ fn keep_awake_while_revealing(
     if let Some(wake_policy) = wake_policy {
         let () = (&*wake_policy).into();
     }
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for (entity, mut owner, deadline) in &mut owners {
         let started = *owner.started_at.get_or_insert(now);
         if now.saturating_duration_since(started) >= Duration::from_secs(10) {

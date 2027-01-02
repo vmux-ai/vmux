@@ -11,7 +11,7 @@ use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, If, Populated, Query, Res, Single};
 use vmux_api::session::{ClientOpId, SessionId};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, Instant};
 use vmux_ecs::{OperationBundle, OperationError, OperationRetained, OperationState};
 use vmux_ui::i18n::translate;
 
@@ -201,7 +201,7 @@ fn poll_created(
         let Some(_) = op.created_session_id.as_ref() else {
             continue;
         };
-        if op.polling || deadline.is_some_and(|deadline| clock.now() < deadline.at) {
+        if op.polling || deadline.is_some_and(|deadline| Instant::from(&*clock) < deadline.at) {
             continue;
         }
         let Ok(source) = sources.get(op.source) else {
@@ -306,7 +306,7 @@ fn adopt_start_chat_poll(
                     commands
                         .entity(entity)
                         .insert(Deadline::<StartChatPoll>::from(
-                            clock.deadline(StartChatOperation::POLL_INTERVAL),
+                            &*clock + StartChatOperation::POLL_INTERVAL,
                         ));
                 }
             }
@@ -334,7 +334,7 @@ fn adopt_start_chat_poll(
                     commands
                         .entity(entity)
                         .insert(Deadline::<StartChatPoll>::from(
-                            clock.deadline(StartChatOperation::POLL_INTERVAL),
+                            &*clock + StartChatOperation::POLL_INTERVAL,
                         ));
                 }
             }

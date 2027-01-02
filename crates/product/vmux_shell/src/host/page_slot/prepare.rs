@@ -53,7 +53,7 @@ fn prepare(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for (incoming, handoff, parent) in &handoffs {
         let stack = parent.parent();
         let Ok(stack_node) = nodes.get(stack) else {

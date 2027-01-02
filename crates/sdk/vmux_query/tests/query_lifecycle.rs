@@ -16,7 +16,7 @@ use vmux_query::{
     MutationFailed, MutationPhase, MutationPlugin, MutationRecord, MutationRequest, Phase, Policy,
     QueryPlugin, QueryRuntimePlugin, Snapshot, Subscription,
 };
-use vmux_time::{Clock, TimePlugin};
+use vmux_time::{Clock, ClockAdvanced, TimePlugin};
 
 static ITEM_CALLS: AtomicUsize = AtomicUsize::new(0);
 
@@ -180,7 +180,7 @@ fn query_caches_fresh_hits_performs_swr_refreshes_on_tag_invalidation_and_evicts
             .with_policy(item_policy())
             .with_tags(swr_tags),
     ));
-    app.insert_resource(Clock::fake(10_000));
+    app.insert_resource(Clock::from(10_000));
 
     app.world_mut()
         .run_system_once(|mut client: Client<SwrItemQuery, u32, String>| client.fetch(42))
@@ -201,9 +201,10 @@ fn query_caches_fresh_hits_performs_swr_refreshes_on_tag_invalidation_and_evicts
     app.update();
     assert_eq!(SWR_CALLS.load(Ordering::Acquire), calls_after_first);
 
-    app.world()
-        .resource::<Clock>()
-        .advance(Duration::from_millis(1_500));
+    let _ = ClockAdvanced::from((
+        app.world().resource::<Clock>(),
+        Duration::from_millis(1_500),
+    ));
     let (swr_tx, swr_rx) = mpsc::channel();
     *SWR_GATE.lock().unwrap() = Some(swr_rx);
     app.world_mut()
@@ -231,9 +232,10 @@ fn query_caches_fresh_hits_performs_swr_refreshes_on_tag_invalidation_and_evicts
     app.update();
     assert!(query_phase::<SwrItemQuery, u32, String, String>(app.world_mut(), &42).is_some());
 
-    app.world()
-        .resource::<Clock>()
-        .advance(Duration::from_millis(5_500));
+    let _ = ClockAdvanced::from((
+        app.world().resource::<Clock>(),
+        Duration::from_millis(5_500),
+    ));
     app.update();
     assert!(query_phase::<SwrItemQuery, u32, String, String>(app.world_mut(), &42).is_none());
 }
@@ -249,7 +251,7 @@ fn query_retries_with_deterministic_backoff_and_settles_on_permanent_error() {
         QueryPlugin::<FlakyQuery, u32, String>::new(fetch_flaky).with_policy(flaky_policy()),
         QueryPlugin::<FailingQuery, u32, String>::new(fetch_failing).with_policy(failing_policy()),
     ));
-    app.insert_resource(Clock::fake(20_000));
+    app.insert_resource(Clock::from(20_000));
 
     app.world_mut()
         .run_system_once(|mut client: Client<FlakyQuery, u32, String>| client.fetch(7))
@@ -261,9 +263,7 @@ fn query_retries_with_deterministic_backoff_and_settles_on_permanent_error() {
     });
     assert_eq!(FLAKY_CALLS.load(Ordering::Acquire), 1);
 
-    app.world()
-        .resource::<Clock>()
-        .advance(Duration::from_millis(250));
+    let _ = ClockAdvanced::from((app.world().resource::<Clock>(), Duration::from_millis(250)));
     wait_until(&mut app, |world| {
         FLAKY_CALLS.load(Ordering::Acquire) >= 2
             && world
@@ -272,9 +272,7 @@ fn query_retries_with_deterministic_backoff_and_settles_on_permanent_error() {
                 .any(|(k, inflight)| k.key == 7 && inflight.is_none())
     });
 
-    app.world()
-        .resource::<Clock>()
-        .advance(Duration::from_millis(500));
+    let _ = ClockAdvanced::from((app.world().resource::<Clock>(), Duration::from_millis(500)));
     wait_until(&mut app, |world| {
         query_phase::<FlakyQuery, u32, String, String>(world, &7)
             .is_some_and(|(_, phase, _)| phase == Phase::Ready)
@@ -292,9 +290,7 @@ fn query_retries_with_deterministic_backoff_and_settles_on_permanent_error() {
             .iter(world)
             .any(|(k, inflight)| k.key == 9 && inflight.is_none())
     });
-    app.world()
-        .resource::<Clock>()
-        .advance(Duration::from_millis(150));
+    let _ = ClockAdvanced::from((app.world().resource::<Clock>(), Duration::from_millis(150)));
     wait_until(&mut app, |world| {
         query_phase::<FailingQuery, u32, String, String>(world, &9)
             .is_some_and(|(_, phase, _)| phase == Phase::Error)
@@ -327,7 +323,7 @@ fn query_cancel_and_explicit_invalidate_work_cleanly() {
         QueryRuntimePlugin,
         QueryPlugin::<BlockedQuery, u32, String>::new(fetch_blocked),
     ));
-    app.insert_resource(Clock::fake(30_000));
+    app.insert_resource(Clock::from(30_000));
 
     app.world_mut()
         .run_system_once(|mut client: Client<BlockedQuery, u32, String>| client.fetch(11))
@@ -364,7 +360,7 @@ fn infinite_query_appends_next_pages_and_prepends_previous_pages() {
         InfiniteQueryPlugin::<FeedQuery, String, u32, Vec<String>>::new(fetch_feed_page)
             .with_tags(feed_tags),
     ));
-    app.insert_resource(Clock::fake(40_000));
+    app.insert_resource(Clock::from(40_000));
 
     app.world_mut()
         .run_system_once(
@@ -448,7 +444,7 @@ fn mutation_invalidates_matching_queries_on_success_and_emits_rollback_on_failur
         MutationPlugin::<RenameMutation, (u32, String), String, String>::new(run_rename)
             .with_invalidate_tags(rename_invalidate_tags),
     ));
-    app.insert_resource(Clock::fake(50_000));
+    app.insert_resource(Clock::from(50_000));
 
     app.world_mut()
         .run_system_once(|mut client: Client<ItemQuery, u32, String>| client.fetch(5))
@@ -552,7 +548,7 @@ fn query_subscription_component_drives_auto_fetch_key_switch_and_despawn_gc_in_e
         InfiniteQueryPlugin::<FeedQuery, String, u32, Vec<String>>::new(fetch_feed_page)
             .with_tags(feed_tags),
     ));
-    app.insert_resource(Clock::fake(60_000));
+    app.insert_resource(Clock::from(60_000));
 
     let page = app
         .world_mut()
@@ -605,18 +601,20 @@ fn query_subscription_component_drives_auto_fetch_key_switch_and_despawn_gc_in_e
             .is_some_and(|(_, p, _)| p == Phase::Ready)
     });
 
-    app.world()
-        .resource::<Clock>()
-        .advance(Duration::from_millis(5_500));
+    let _ = ClockAdvanced::from((
+        app.world().resource::<Clock>(),
+        Duration::from_millis(5_500),
+    ));
     app.update();
     assert!(query_phase::<ItemQuery, u32, String, String>(app.world_mut(), &101).is_none());
     assert!(query_phase::<ItemQuery, u32, String, String>(app.world_mut(), &202).is_some());
 
     app.world_mut().entity_mut(page).despawn();
     app.update();
-    app.world()
-        .resource::<Clock>()
-        .advance(Duration::from_millis(5_500));
+    let _ = ClockAdvanced::from((
+        app.world().resource::<Clock>(),
+        Duration::from_millis(5_500),
+    ));
     app.update();
     assert!(query_phase::<ItemQuery, u32, String, String>(app.world_mut(), &202).is_none());
     let feed_remaining = app
@@ -645,7 +643,7 @@ fn query_worker_panic_surfaces_as_error_via_blocking_task_plugin() {
             ..Policy::default()
         }),
     ));
-    app.insert_resource(Clock::fake(70_000));
+    app.insert_resource(Clock::from(70_000));
 
     app.world_mut()
         .run_system_once(|mut client: Client<PanickingQuery, u32, String>| client.fetch(1))

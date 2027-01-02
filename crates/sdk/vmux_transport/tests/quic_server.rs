@@ -11,7 +11,7 @@ use tokio::time::{sleep, timeout};
 use vmux_ecs::AsyncTaskHandle;
 use vmux_ecs::{HeadlessTokioRunner, RunnerHandle};
 use vmux_ecs::{ShutdownPlugin, ShutdownRequest, ShutdownTimeout};
-use vmux_time::{Clock, TimePlugin};
+use vmux_time::{Clock, ClockAdvanced, TimePlugin};
 use vmux_transport::framing::{FrameStreamAccept, FrameStreamOpen};
 use vmux_transport::quic::server::{
     Bytes, Endpoint, Frame, FrameStream, LengthPrefixed, LengthPrefixedRead, LengthPrefixedWrite,
@@ -296,7 +296,7 @@ async fn max_peers_refuses_excess_and_recovers_after_disconnect() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rate_limit_sheds_excess_connections_from_same_ip_deterministically() {
     let identity = test_identity();
-    let clock = Clock::fake(1_000);
+    let clock = Clock::from(1_000);
     let policy = RateLimitPolicy::from((2, 1));
     let server_spec = QuicServer {
         addr: Some("127.0.0.1:0".parse().unwrap()),
@@ -335,7 +335,7 @@ async fn rate_limit_sheds_excess_connections_from_same_ip_deterministically() {
             "third burst connection must be rate-limited"
         );
 
-        test_clock.advance(Duration::from_secs(1));
+        let _ = ClockAdvanced::from((&*test_clock, Duration::from_secs(1)));
 
         let c4 = test_client(&client_identity, addr);
         let conn4 = c4.connect(addr, "localhost").unwrap().await.unwrap();

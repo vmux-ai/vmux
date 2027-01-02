@@ -123,7 +123,7 @@ impl ImplLoadHandler for WebviewLoadHandlerBuilder {
         can_go_back: c_int,
         can_go_forward: c_int,
     ) {
-        let at = ClockHandle::default().now();
+        let at = Instant::from(&ClockHandle::default());
         let loading = is_loading != 0;
         let BinIpcLoadingIdentity(surface_generation, navigation_epoch) =
             BinIpcLoadingIdentity::from(&self.bin_ipc_context);
@@ -147,7 +147,7 @@ impl ImplLoadHandler for WebviewLoadHandlerBuilder {
         frame: Option<&mut Frame>,
         transition_type: TransitionType,
     ) {
-        let at = ClockHandle::default().now();
+        let at = Instant::from(&ClockHandle::default());
         let Some(frame) = frame else { return };
         let is_main_frame = frame.is_main() != 0;
         let url = cef_string_into_string(frame.url());

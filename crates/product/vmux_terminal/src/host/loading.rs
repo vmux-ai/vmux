@@ -86,9 +86,7 @@ fn arm_shell(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for (entity, output_seen) in &newly_ready {
         if output_seen {
             continue;
@@ -123,9 +121,7 @@ fn announce_slow_shell_boot(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for (entity, mut loading, has_deadline) in &mut waiting {
         if loading.announced {
             continue;
@@ -176,9 +172,7 @@ fn arm_shell_on_restart(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for entity in &restarted {
         let mut target = commands.entity(entity);
         target.insert(ShellLoading {
@@ -208,9 +202,7 @@ fn clear_shell(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for (entity, state, output_seen, exited, has_deadline) in &loading {
         let elapsed = now.saturating_duration_since(state.since);
         if !output_seen && !exited && elapsed < ShellLoading::TIMEOUT {

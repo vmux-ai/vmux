@@ -12,7 +12,7 @@ use vmux_test::{
     ReplayCompleted, ReplayScript, ReplayScriptError, ReplayScriptRon, ReplayTracePlugin,
     TraceClock, TracePlayer, TraceRecorder, TraceStep,
 };
-use vmux_time::Clock;
+use vmux_time::{Clock, ClockAdvanced};
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 enum CounterCommand {
@@ -103,7 +103,9 @@ fn advance_simulated_tick_duration(clock: Option<Res<Clock>>, delay: Res<Simulat
         return;
     }
     match clock {
-        Some(clock) if clock.is_fake() => clock.advance(delay.0),
+        Some(clock) if bool::from(&*clock) => {
+            let _ = ClockAdvanced::from((&*clock, delay.0));
+        }
         _ => thread::sleep(delay.0),
     }
 }

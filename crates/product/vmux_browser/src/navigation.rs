@@ -20,7 +20,7 @@ use vmux_contract::layout::{
 };
 use vmux_contract::layout::{Header, SideSheet};
 use vmux_ecs::page::{HostHistory, HostHistoryDelta, HostHistoryStep};
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, Instant};
 use vmux_ecs::{CreatedAt, DomainSet, LastActivatedAt, PipelinePlugin};
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
 use vmux_manifest::command::CommandMessagePlugin;
@@ -331,7 +331,7 @@ fn navigate(
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(|| Clock::real().now(), |clock| clock.now());
+        .map_or_else(|| Instant::from(&Clock::default()), Instant::from);
     for request in reader.read() {
         let BrowserNavigateRequest {
             url,

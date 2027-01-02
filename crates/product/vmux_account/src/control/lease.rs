@@ -35,9 +35,7 @@ fn receive(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let clock_now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let clock_now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for (entity, owner, context, step, device, mut reply) in &mut peers {
         if !matches!(step, Step::Lease) {
             continue;
@@ -135,9 +133,7 @@ fn refresh(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for (entity, context, step, next) in &peers {
         if matches!(step, Step::Retry) {
             commands.entity(entity).remove::<PollReady>();
@@ -190,9 +186,7 @@ fn fail(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for (entity, owner, rejected) in &peers {
         commands
             .entity(owner.parent())

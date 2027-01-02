@@ -232,7 +232,7 @@ fn setup_workspace_app(config: DocumentStoreConfig<WorkspaceDocument>) -> App {
         Update,
         hydrate_workspace_entities.after(DocumentStoreSet::Collect),
     )
-    .insert_resource(Clock::fake_at(start, 0));
+    .insert_resource(Clock::from((start, 0)));
     app
 }
 
@@ -433,7 +433,7 @@ fn versioned_v1_ron_migrates_to_v2_and_persists_upgraded_schema() {
         })
         .with_migration(migrate_workspace_v1_to_v2),
     )
-    .insert_resource(Clock::fake_at(start, 0));
+    .insert_resource(Clock::from((start, 0)));
 
     let loaded = drive_until_message::<DocumentLoaded<WorkspaceDocumentV2>>(&mut app);
     assert_eq!(loaded.len(), 1);
@@ -462,7 +462,7 @@ fn versioned_v1_ron_migrates_to_v2_and_persists_upgraded_schema() {
                 ..Default::default()
             },
         ))
-        .insert_resource(Clock::fake_at(Instant::now(), 0));
+        .insert_resource(Clock::from((Instant::now(), 0)));
 
     let reload_events = drive_until_message::<DocumentLoaded<WorkspaceDocumentV2>>(&mut reloaded);
     assert_eq!(reload_events.len(), 1);

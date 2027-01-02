@@ -216,7 +216,7 @@ fn fetch_initial<Q, K, C, P, E>(
     P: Clone + Send + Sync + 'static,
     E: Clone + Send + Sync + 'static,
 {
-    let now = clock.unix_millis();
+    let now = i64::from(&*clock);
     let (mut spawned_keys, mut dispatched) = (HashSet::<K>::new(), HashSet::<Entity>::new());
     for request in requests.read() {
         let mut matched = false;
@@ -332,7 +332,7 @@ fn fetch_next<Q, K, C, P, E>(
     P: Clone + Send + Sync + 'static,
     E: Clone + Send + Sync + 'static,
 {
-    let now = clock.unix_millis();
+    let now = i64::from(&*clock);
     let mut started = HashSet::new();
     for request in requests.read() {
         for (entity, entry_key, mut pages, mut phase, policy) in &mut entries {
@@ -394,7 +394,7 @@ fn fetch_previous<Q, K, C, P, E>(
     P: Clone + Send + Sync + 'static,
     E: Clone + Send + Sync + 'static,
 {
-    let now = clock.unix_millis();
+    let now = i64::from(&*clock);
     let mut started = HashSet::new();
     for request in requests.read() {
         for (entity, entry_key, mut pages, mut phase, policy) in &mut entries {

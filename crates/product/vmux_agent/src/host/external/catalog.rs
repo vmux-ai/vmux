@@ -363,9 +363,7 @@ fn cancel(
     >,
     mut commands: Commands,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     let online = !connected.is_empty();
     for (entity, parent, read, status, started, revoked, has_deadline) in &operations {
         if !matches!(
@@ -424,7 +422,7 @@ fn cancel(
 
 #[cfg(test)]
 mod tests {
-    use vmux_ecs::time::TimePlugin;
+    use vmux_ecs::time::{ClockAdvanced, TimePlugin};
     use vmux_session::provider::ProviderPlugin;
 
     use super::*;
@@ -433,7 +431,7 @@ mod tests {
     fn catalog_timeout_rearms_early_drop_and_fails_on_fake_clock() {
         let mut app = App::new();
         app.add_plugins((TimePlugin, ProviderPlugin, CatalogPlugin));
-        let clock = Clock::fake(0);
+        let clock = Clock::from(0);
         app.insert_resource(clock.clone());
         app.world_mut()
             .spawn((ServiceConnected, SessionManagerView, PageReady));
@@ -475,7 +473,7 @@ mod tests {
                 .is_some()
         );
 
-        clock.advance(Duration::from_secs(10));
+        let _ = ClockAdvanced::from((&*clock, Duration::from_secs(10)));
         app.world_mut()
             .entity_mut(operation)
             .remove::<Deadline<CatalogTimeout>>();
@@ -490,7 +488,7 @@ mod tests {
                 .is_some()
         );
 
-        clock.advance(CATALOG_REQUEST_TIMEOUT);
+        let _ = ClockAdvanced::from((&*clock, CATALOG_REQUEST_TIMEOUT));
         app.update();
         assert_eq!(
             app.world().get::<vmux_ecs::OperationState>(operation),

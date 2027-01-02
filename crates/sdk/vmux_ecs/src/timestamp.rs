@@ -58,7 +58,7 @@ impl UnixMillis {
     }
 
     pub fn from_clock(clock: &Clock) -> Self {
-        Self(clock.unix_millis())
+        Self(i64::from(clock))
     }
 }
 
@@ -76,7 +76,7 @@ impl From<UnixMillis> for CreatedAt {
 
 impl From<&Clock> for CreatedAt {
     fn from(clock: &Clock) -> Self {
-        Self(clock.unix_millis())
+        Self(i64::from(clock))
     }
 }
 
@@ -93,7 +93,7 @@ impl From<UnixMillis> for UpdatedAt {
 
 impl From<&Clock> for UpdatedAt {
     fn from(clock: &Clock) -> Self {
-        Self(clock.unix_millis())
+        Self(i64::from(clock))
     }
 }
 
@@ -110,7 +110,7 @@ impl From<UnixMillis> for LastActivatedAt {
 
 impl From<&Clock> for LastActivatedAt {
     fn from(clock: &Clock) -> Self {
-        Self(clock.unix_millis())
+        Self(i64::from(clock))
     }
 }
 
@@ -132,7 +132,7 @@ impl From<UnixMillis> for ArchivedAt {
 
 impl From<&Clock> for ArchivedAt {
     fn from(clock: &Clock) -> Self {
-        Self(clock.unix_millis())
+        Self(i64::from(clock))
     }
 }
 
@@ -145,7 +145,7 @@ pub struct ExpiresAt(pub i64);
 impl From<(&Clock, Duration)> for ExpiresAt {
     fn from((clock, duration): (&Clock, Duration)) -> Self {
         let delta = duration.as_millis().min(i64::MAX as u128) as i64;
-        Self(clock.unix_millis().saturating_add(delta))
+        Self(i64::from(clock).saturating_add(delta))
     }
 }
 
@@ -186,7 +186,7 @@ fn stamp_created(mut world: DeferredWorld, context: HookContext) {
     }
     let now = world
         .get_resource::<Clock>()
-        .map_or_else(|| UnixMillis::now().0, |clock| clock.unix_millis());
+        .map_or_else(|| UnixMillis::now().0, i64::from);
     if let Some(mut created) = world.get_mut::<CreatedAt>(context.entity) {
         created.0 = now;
     }
@@ -212,7 +212,7 @@ fn activate(
             after = after.max(timestamp.0);
         }
     }
-    let now = clock.map_or_else(|| UnixMillis::now().0, |clock| clock.unix_millis());
+    let now = clock.map_or_else(|| UnixMillis::now().0, |clock| i64::from(&*clock));
     sequence.0 = now
         .max(sequence.0.saturating_add(1))
         .max(after.saturating_add(1));
@@ -228,7 +228,7 @@ fn touch(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let now = UpdatedAt(clock.map_or_else(|| UnixMillis::now().0, |clock| clock.unix_millis()));
+    let now = UpdatedAt(clock.map_or_else(|| UnixMillis::now().0, |clock| i64::from(&*clock)));
     let mut current = trigger.event_target();
     commands.entity(current).try_insert(now);
     if !trigger.propagate {
@@ -241,7 +241,7 @@ fn touch(
 }
 
 fn archive(trigger: On<ArchiveRequest>, clock: Option<Res<Clock>>, mut commands: Commands) {
-    let now = ArchivedAt(clock.map_or_else(|| UnixMillis::now().0, |clock| clock.unix_millis()));
+    let now = ArchivedAt(clock.map_or_else(|| UnixMillis::now().0, |clock| i64::from(&*clock)));
     commands.entity(trigger.event_target()).try_insert(now);
 }
 
@@ -264,7 +264,7 @@ fn arm_expiry(
     let Ok(expires) = expires.get(entity) else {
         return;
     };
-    let diff = expires.0.saturating_sub(clock.unix_millis());
+    let diff = expires.0.saturating_sub(i64::from(&*clock));
     if diff > 0 {
         commands
             .entity(entity)
@@ -290,7 +290,7 @@ fn on_expiry(
     let Ok(expires) = expires.get(entity) else {
         return;
     };
-    let diff = expires.0.saturating_sub(clock.unix_millis());
+    let diff = expires.0.saturating_sub(i64::from(&*clock));
     if diff > 0 {
         commands
             .entity(entity)
@@ -317,7 +317,7 @@ fn sweep_expired(
     let Some(clock) = clock else {
         return;
     };
-    let now = clock.unix_millis();
+    let now = i64::from(&*clock);
     for (entity, expires) in &entities {
         if now >= expires.0 {
             commands.entity(entity).try_despawn();
@@ -328,10 +328,11 @@ fn sweep_expired(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vmux_time::ClockAdvanced;
 
     #[test]
     fn created_at_auto_stamps_unset_values_and_preserves_explicit_timestamps() {
-        let clock = Clock::fake(1_700_000_000_000);
+        let clock = Clock::from(1_700_000_000_000);
         let mut app = App::new();
         app.insert_resource(clock)
             .add_plugins((TimePlugin, TimestampPlugin));
@@ -351,7 +352,7 @@ mod tests {
 
     #[test]
     fn touch_updates_updated_at_with_optional_ancestor_propagation() {
-        let clock = Clock::fake(10_000);
+        let clock = Clock::from(10_000);
         let mut app = App::new();
         app.insert_resource(clock.clone())
             .add_plugins((TimePlugin, TimestampPlugin));
@@ -370,7 +371,7 @@ mod tests {
         );
         assert_eq!(app.world().get::<UpdatedAt>(root), None);
 
-        clock.advance(Duration::from_secs(5));
+        let _ = ClockAdvanced::from((&*clock, Duration::from_secs(5)));
         app.world_mut().trigger(Touch {
             entity: child,
             propagate: true,
@@ -385,7 +386,7 @@ mod tests {
 
     #[test]
     fn archive_and_unarchive_toggle_archived_at() {
-        let clock = Clock::fake(50_000);
+        let clock = Clock::from(50_000);
         let mut app = App::new();
         app.insert_resource(clock)
             .add_plugins((TimePlugin, TimestampPlugin));
@@ -405,7 +406,7 @@ mod tests {
 
     #[test]
     fn expires_at_despawns_when_clock_reaches_expiry_and_respects_extension_and_removal() {
-        let clock = Clock::fake(100_000);
+        let clock = Clock::from(100_000);
         let mut app = App::new();
         app.insert_resource(clock.clone())
             .add_plugins((TimePlugin, TimestampPlugin));
@@ -430,14 +431,14 @@ mod tests {
         app.world_mut().entity_mut(cleared).remove::<ExpiresAt>();
         app.update();
 
-        clock.advance(Duration::from_secs(5));
+        let _ = ClockAdvanced::from((&*clock, Duration::from_secs(5)));
         app.update();
 
         assert!(app.world().get_entity(short).is_err());
         assert!(app.world().get_entity(extended).is_ok());
         assert!(app.world().get_entity(cleared).is_ok());
 
-        clock.advance(Duration::from_secs(7));
+        let _ = ClockAdvanced::from((&*clock, Duration::from_secs(7)));
         app.update();
 
         assert!(app.world().get_entity(extended).is_err());

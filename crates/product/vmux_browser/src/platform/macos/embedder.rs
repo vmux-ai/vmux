@@ -12,7 +12,7 @@ use vmux_cef::core::prelude::{
     SchemeResponse, asset_load_path_from_request_url_with,
 };
 use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, Instant};
 use vmux_page::webview::mailbox::{
     PageConsoleSender, PageConsoleUpdate, PageLifecycleEnvelope, PageLifecycleSender,
     PageMetadataSender, PageMetadataUpdate,
@@ -395,7 +395,7 @@ impl From<(&PageEmbedder, Entity, u64, String)> for BuiltEmbedding {
             waker: PageWaker::from((&embedder.waker, entity)).task,
             lifecycle: LifecycleSink(Rc::new(move |update| {
                 let _ = lifecycle_sender.0.send(PageLifecycleEnvelope {
-                    at: Clock::real().now(),
+                    at: Instant::from(&Clock::default()),
                     webview: entity,
                     generation,
                     navigation_revision: lifecycle_rev.get(),

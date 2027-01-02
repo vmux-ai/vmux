@@ -219,9 +219,7 @@ fn apply_cached(
     let Ok(cache) = caches.single() else {
         return;
     };
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for event in loaded.read() {
         for (entity, settings, mut inventory, mut next) in &mut engines {
             if PathBuf::from(InventoryCachePath(settings)) != event.path {
@@ -314,9 +312,7 @@ fn begin(
     let Ok(mut cache_config) = cache_configs.single_mut() else {
         return;
     };
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for (entity, settings, observed, revision, inventory, next, task) in &mut engines {
         let (Some(mut inventory), Some(next)) = (inventory, next) else {
             commands
@@ -375,9 +371,7 @@ fn poll(
     let Ok(mut cache) = caches.single_mut() else {
         return;
     };
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     let poll = TaskPoll(wake.as_deref());
     for (entity, mut inventory, mut next, mut task, revision) in &mut engines {
         let Some(result) = poll.poll(&mut task.task) else {

@@ -469,7 +469,7 @@ pub(crate) struct RecentBrowserInteraction {
 impl Default for RecentBrowserInteraction {
     fn default() -> Self {
         Self {
-            at: Clock::real().now(),
+            at: Instant::from(&Clock::default()),
         }
     }
 }
@@ -492,11 +492,11 @@ fn track_pointer_interaction(
     }
     let Some(stack) = focus.stack else { return };
     if browsers.iter().any(|child_of| child_of.get() == stack) {
-        let interaction = match clock.as_deref() {
-            Some(clock) => RecentBrowserInteraction { at: clock.now() },
-            None => RecentBrowserInteraction::default(),
-        };
-        commands.entity(stack).insert(interaction);
+        let fallback = Clock::default();
+        let at = Instant::from(clock.as_deref().unwrap_or(&fallback));
+        commands
+            .entity(stack)
+            .insert(RecentBrowserInteraction { at });
     }
 }
 
@@ -516,11 +516,11 @@ fn track_keyboard_interaction(
     }
     let Some(stack) = focus.stack else { return };
     if browsers.iter().any(|child_of| child_of.get() == stack) {
-        let interaction = match clock.as_deref() {
-            Some(clock) => RecentBrowserInteraction { at: clock.now() },
-            None => RecentBrowserInteraction::default(),
-        };
-        commands.entity(stack).insert(interaction);
+        let fallback = Clock::default();
+        let at = Instant::from(clock.as_deref().unwrap_or(&fallback));
+        commands
+            .entity(stack)
+            .insert(RecentBrowserInteraction { at });
     }
 }
 

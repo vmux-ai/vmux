@@ -1,4 +1,4 @@
-use std::ops::Deref;
+use std::ops::{Add, Deref, Sub};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -14,6 +14,9 @@ pub struct ClockHandle {
     fake: Option<Arc<Mutex<FakeClock>>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClockAdvanced;
+
 #[derive(Clone, Copy, Debug)]
 struct FakeClock {
     monotonic: Instant,
@@ -21,16 +24,14 @@ struct FakeClock {
     sub_millis_nanos: u32,
 }
 
-impl Clock {
-    pub fn real() -> Self {
-        Self(ClockHandle { fake: None })
+impl From<i64> for Clock {
+    fn from(unix_millis: i64) -> Self {
+        Self::from((Instant::now(), unix_millis))
     }
+}
 
-    pub fn fake(unix_millis: i64) -> Self {
-        Self::fake_at(Instant::now(), unix_millis)
-    }
-
-    pub fn fake_at(monotonic: Instant, unix_millis: i64) -> Self {
+impl From<(Instant, i64)> for Clock {
+    fn from((monotonic, unix_millis): (Instant, i64)) -> Self {
         Self(ClockHandle {
             fake: Some(Arc::new(Mutex::new(FakeClock {
                 monotonic,
@@ -49,13 +50,21 @@ impl Deref for Clock {
     }
 }
 
-impl ClockHandle {
-    pub fn is_fake(&self) -> bool {
-        self.fake.is_some()
+impl From<&ClockHandle> for bool {
+    fn from(handle: &ClockHandle) -> Self {
+        handle.fake.is_some()
     }
+}
 
-    pub fn now(&self) -> Instant {
-        match &self.fake {
+impl From<&Clock> for bool {
+    fn from(clock: &Clock) -> Self {
+        Self::from(&clock.0)
+    }
+}
+
+impl From<&ClockHandle> for Instant {
+    fn from(handle: &ClockHandle) -> Self {
+        match &handle.fake {
             Some(state) => {
                 state
                     .lock()
@@ -65,9 +74,17 @@ impl ClockHandle {
             None => Instant::now(),
         }
     }
+}
 
-    pub fn unix_millis(&self) -> i64 {
-        match &self.fake {
+impl From<&Clock> for Instant {
+    fn from(clock: &Clock) -> Self {
+        Self::from(&clock.0)
+    }
+}
+
+impl From<&ClockHandle> for i64 {
+    fn from(handle: &ClockHandle) -> Self {
+        match &handle.fake {
             Some(state) => {
                 state
                     .lock()
@@ -80,20 +97,52 @@ impl ClockHandle {
                 .as_millis() as i64,
         }
     }
+}
 
-    pub fn elapsed_since(&self, earlier: Instant) -> Duration {
-        self.now().saturating_duration_since(earlier)
+impl From<&Clock> for i64 {
+    fn from(clock: &Clock) -> Self {
+        Self::from(&clock.0)
     }
+}
 
-    pub fn deadline(&self, duration: Duration) -> Instant {
-        let now = self.now();
+impl Sub<Instant> for &ClockHandle {
+    type Output = Duration;
+
+    fn sub(self, earlier: Instant) -> Self::Output {
+        Instant::from(self).saturating_duration_since(earlier)
+    }
+}
+
+impl Sub<Instant> for &Clock {
+    type Output = Duration;
+
+    fn sub(self, earlier: Instant) -> Self::Output {
+        &self.0 - earlier
+    }
+}
+
+impl Add<Duration> for &ClockHandle {
+    type Output = Instant;
+
+    fn add(self, duration: Duration) -> Self::Output {
+        let now = Instant::from(self);
         now.checked_add(duration)
             .or_else(|| now.checked_add(Duration::from_secs(u64::from(u32::MAX))))
             .unwrap_or(now)
     }
+}
 
-    pub fn advance(&self, duration: Duration) {
-        let state = self
+impl Add<Duration> for &Clock {
+    type Output = Instant;
+
+    fn add(self, duration: Duration) -> Self::Output {
+        &self.0 + duration
+    }
+}
+
+impl From<(&ClockHandle, Duration)> for ClockAdvanced {
+    fn from((handle, duration): (&ClockHandle, Duration)) -> Self {
+        let state = handle
             .fake
             .as_ref()
             .expect("Clock::advance requires a fake clock");
@@ -105,6 +154,13 @@ impl ClockHandle {
         let whole_millis = (total_nanos / 1_000_000).min(i64::MAX as u128) as i64;
         state.sub_millis_nanos = (total_nanos % 1_000_000) as u32;
         state.unix_millis = state.unix_millis.saturating_add(whole_millis);
+        Self
+    }
+}
+
+impl From<(&Clock, Duration)> for ClockAdvanced {
+    fn from((clock, duration): (&Clock, Duration)) -> Self {
+        Self::from((&clock.0, duration))
     }
 }
 
@@ -115,35 +171,35 @@ mod tests {
     #[test]
     fn fake_clock_advances_monotonic_and_wall_time_deterministically() {
         let origin = Instant::now();
-        let clock = Clock::fake_at(origin, 1_700_000_000_000);
-        assert!(clock.is_fake());
-        assert_eq!(clock.now(), origin);
-        assert_eq!(clock.unix_millis(), 1_700_000_000_000);
-        clock.advance(Duration::from_millis(250));
-        assert_eq!(clock.elapsed_since(origin), Duration::from_millis(250));
-        assert_eq!(clock.unix_millis(), 1_700_000_000_250);
+        let clock = Clock::from((origin, 1_700_000_000_000));
+        assert!(bool::from(&clock));
+        assert_eq!(Instant::from(&clock), origin);
+        assert_eq!(i64::from(&clock), 1_700_000_000_000);
+        let _ = ClockAdvanced::from((&clock, Duration::from_millis(250)));
+        assert_eq!(&clock - origin, Duration::from_millis(250));
+        assert_eq!(i64::from(&clock), 1_700_000_000_250);
     }
 
     #[test]
     fn fake_clock_accumulates_fractional_millisecond_advances() {
         let origin = Instant::now();
-        let clock = Clock::fake_at(origin, 1_000);
-        clock.advance(Duration::from_micros(500));
-        assert_eq!(clock.unix_millis(), 1_000);
-        assert_eq!(clock.elapsed_since(origin), Duration::from_micros(500));
-        clock.advance(Duration::from_micros(500));
-        assert_eq!(clock.unix_millis(), 1_001);
-        assert_eq!(clock.elapsed_since(origin), Duration::from_millis(1));
-        clock.advance(Duration::from_micros(700));
-        assert_eq!(clock.unix_millis(), 1_001);
-        clock.advance(Duration::from_micros(500));
-        assert_eq!(clock.unix_millis(), 1_002);
+        let clock = Clock::from((origin, 1_000));
+        let _ = ClockAdvanced::from((&clock, Duration::from_micros(500)));
+        assert_eq!(i64::from(&clock), 1_000);
+        assert_eq!(&clock - origin, Duration::from_micros(500));
+        let _ = ClockAdvanced::from((&clock, Duration::from_micros(500)));
+        assert_eq!(i64::from(&clock), 1_001);
+        assert_eq!(&clock - origin, Duration::from_millis(1));
+        let _ = ClockAdvanced::from((&clock, Duration::from_micros(700)));
+        assert_eq!(i64::from(&clock), 1_001);
+        let _ = ClockAdvanced::from((&clock, Duration::from_micros(500)));
+        assert_eq!(i64::from(&clock), 1_002);
     }
 
     #[test]
     fn real_clock_reports_non_fake_and_nonzero_unix_millis() {
-        let clock = Clock::real();
-        assert!(!clock.is_fake());
-        assert!(clock.unix_millis() > 0);
+        let clock = Clock::default();
+        assert!(!bool::from(&clock));
+        assert!(i64::from(&clock) > 0);
     }
 }

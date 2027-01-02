@@ -6,7 +6,7 @@ use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
 use vmux_cef::core::prelude::MessageLoopWake;
 use vmux_cef::prelude::SchemeResponseHandle;
 use vmux_contract::layout::window::FocusedWindow;
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, Instant};
 
 use super::super::linux_codec::{
     LinuxCefEnvironment, LinuxPresentationPolicy, LinuxWakeInput, LinuxWakeInterval,
@@ -58,7 +58,7 @@ fn sync_policy(
     let pending = !pending_replies.is_empty();
     let now = clock
         .as_deref()
-        .map_or_else(|| Clock::real().now(), |clock| clock.now());
+        .map_or_else(|| Instant::from(&Clock::default()), Instant::from);
     let interacting = interactions.iter().any(|interaction| {
         now.saturating_duration_since(interaction.at) < RECENT_INTERACTION_WINDOW
     });
