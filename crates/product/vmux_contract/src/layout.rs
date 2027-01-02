@@ -26,6 +26,8 @@ pub use contract::{
     TabLayoutSpawnContent, TabLayoutSpawnRequest, TerminalLayoutSpawnRequest,
 };
 #[cfg(feature = "host")]
+pub use focus_bridge::{StackSelectionBridgePlugin, StackSelectionSet};
+#[cfg(feature = "host")]
 pub use pane::{
     LeafPane, OpenBesideRequest, Pane, PaneBundle, PaneId, PaneSize, PaneSplit, PaneSplitApplied,
     PaneSplitBundle, PaneSplitGaps, PaneSplitGapsApplied, PaneSplitNode, PlaceStackRequest,
@@ -74,6 +76,8 @@ pub use window::{
 mod capture_bridge;
 #[cfg(feature = "host")]
 mod contract;
+#[cfg(feature = "host")]
+mod focus_bridge;
 #[cfg(feature = "host")]
 pub mod pane;
 #[cfg(feature = "host")]

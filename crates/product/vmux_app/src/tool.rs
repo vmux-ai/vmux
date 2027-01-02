@@ -41,7 +41,11 @@ impl Plugin for VmuxToolPlugin {
             vmux_account::FlagToolPlugin,
             vmux_space::SpaceToolPlugin,
             vmux_terminal::TerminalToolPlugin,
-            vmux_simulator::SimulatorToolPlugin,
+            vmux_simulator::SimulatorPlugin {
+                runtime: false,
+                tools: true,
+                stream_origin: None,
+            },
         ));
     }
 }

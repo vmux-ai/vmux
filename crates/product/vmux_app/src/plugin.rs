@@ -89,7 +89,11 @@ impl PluginGroup for DesktopAppPlugins {
             .add(vmux_history::HistoryPlugin)
             .add(vmux_container::ContainerPlugin::default())
             .add(crate::container_page::ContainerPagePlugin)
-            .add(vmux_simulator::SimulatorPlugin)
+            .add(vmux_simulator::SimulatorPlugin {
+                stream_origin: Some("vmux://simulator".to_string()),
+                ..Default::default()
+            })
+            .add(crate::simulator_page::SimulatorPagePlugin)
             .add(vmux_shortcut::ShortcutPlugin::default())
             .add(crate::shortcut_page::ShortcutPagePlugin)
             .add(vmux_team::TeamPlugin)

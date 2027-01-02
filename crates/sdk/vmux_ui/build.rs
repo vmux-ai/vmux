@@ -24,6 +24,7 @@ impl Bundle {
         "../vmux_gallery/src",
         "../vmux_container/src",
         "../vmux_vault/src",
+        "../vmux_simulator/src",
         "src",
     ];
 

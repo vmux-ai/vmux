@@ -86,7 +86,7 @@ pub use vmux_session as session;
 pub use vmux_setting as setting;
 #[cfg(feature = "layout-runtime")]
 pub use vmux_shell as shell;
-#[cfg(feature = "simulator")]
+#[cfg(any(feature = "simulator", feature = "simulator-core"))]
 pub use vmux_simulator as simulator;
 #[cfg(feature = "space")]
 pub use vmux_space as space;
@@ -137,6 +137,8 @@ mod projects_page;
 mod setting_page;
 #[cfg(feature = "desktop")]
 mod shortcut_page;
+#[cfg(feature = "desktop")]
+mod simulator_page;
 #[cfg(feature = "desktop")]
 mod tools_page;
 #[cfg(feature = "desktop")]

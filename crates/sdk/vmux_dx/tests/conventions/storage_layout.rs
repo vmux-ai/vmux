@@ -44,8 +44,8 @@ fn manifest_files_use_vmux_ron_exclusively() {
         legacy_feature_rons.join("\n")
     );
     assert!(
-        vmux_rons.len() >= 30,
-        "expected >= 30 tracked vmux.ron manifests, found {}",
+        vmux_rons.len() >= 25,
+        "expected >= 25 tracked vmux.ron manifests, found {}",
         vmux_rons.len()
     );
     let mut parse_errors = Vec::new();

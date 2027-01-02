@@ -90,6 +90,8 @@ desktop = [
     "vmux_setting/ui",
     "shortcut",
     "simulator",
+    "vmux_simulator/shortcuts",
+    "vmux_simulator/ui",
     "space",
     "start",
     "tasks",
@@ -181,7 +183,8 @@ knowledge-core = ["ecs", "dep:vmux_knowledge"]
 knowledge = ["knowledge-core", "runtime", "vmux_knowledge/host", "vmux_contract/knowledge"]
 history-core = ["ecs", "dep:vmux_history"]
 history = ["history-core", "runtime", "vmux_history/host"]
-simulator = ["layout-runtime", "dep:vmux_simulator"]
+simulator-core = ["ecs", "dep:vmux_simulator"]
+simulator = ["simulator-core", "layout-runtime", "vmux_simulator/host", "vmux_simulator/tool"]
 gallery-core = ["ecs", "dep:vmux_gallery"]
 gallery = ["gallery-core", "layout-runtime", "vmux_gallery/host", "vmux_gallery/ui"]
 inspect = ["ecs", "dep:vmux_inspect"]
@@ -247,7 +250,7 @@ vmux_session = { version = "=0.0.35", path = "../vmux_session", default-features
 vmux_setting = { version = "=0.0.35", path = "../../sdk/vmux_setting", default-features = false, optional = true }
 vmux_shell = { version = "=0.0.35", path = "../vmux_shell", optional = true }
 vmux_shortcut = { version = "=0.0.35", path = "../../sdk/vmux_shortcut", default-features = false, optional = true }
-vmux_simulator = { version = "=0.0.35", path = "../vmux_simulator", optional = true }
+vmux_simulator = { version = "=0.0.35", path = "../../sdk/vmux_simulator", default-features = false, optional = true }
 vmux_space = { version = "=0.0.35", path = "../vmux_space", optional = true }
 vmux_start = { version = "=0.0.35", path = "../vmux_start", default-features = false, optional = true }
 vmux_store = { version = "=0.0.35", path = "../../sdk/vmux_store", optional = true }
