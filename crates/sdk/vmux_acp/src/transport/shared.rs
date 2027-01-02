@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -9,7 +10,7 @@ use agent_client_protocol::schema::v1::EnvVariable;
 use tokio::sync::{broadcast, oneshot, watch};
 use vmux_api::protocol::{AgentRunStatus, ApprovalDecision, ServiceMessage};
 use vmux_ecs::ProcessId;
-use vmux_path::Executable;
+use vmux_path::SystemPathEnv;
 use vmux_process::Runtime;
 
 use super::protocol::{AcpProjectionSenders, AcpStderrTail, PromptCompletion};
@@ -194,7 +195,7 @@ impl From<TerminalEnv<'_>> for Vec<(String, String)> {
         {
             let sep = PathSeparator::from(()).0;
             let dir_text = dir.to_string_lossy().into_owned();
-            let existing = Executable::system_path_env()
+            let existing = Option::<OsString>::from(SystemPathEnv)
                 .map(|value| value.to_string_lossy().into_owned())
                 .unwrap_or_default();
             let already_first = existing

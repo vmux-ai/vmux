@@ -1,4 +1,5 @@
 #![allow(non_snake_case)]
+use std::path::PathBuf;
 
 use std::collections::HashMap;
 
@@ -153,14 +154,16 @@ fn CurrentPagePath(url: String) -> Element {
     ) {
         return rsx! {};
     }
-    let file_path = vmux_path::FileUrl::parse(&url).and_then(|file| file.path());
+    let file_path = vmux_path::FileUrl::try_from(&url)
+        .and_then(PathBuf::try_from)
+        .ok();
     let git_path = ParsedGitUrl::from(url.as_str()).path;
     let label = if let Some(path) = file_path {
         let normalized = path.to_string_lossy();
         if let Some((_, relative)) = normalized.split_once("/config/knowledge/") {
             format!("vmux://knowledge/{relative}")
         } else {
-            let display = vmux_path::DisplayPath::project(path);
+            let display = vmux_path::DisplayPath::from(&path).0;
             let trimmed = display.trim_end_matches('/');
             let segments: Vec<&str> = trimmed.split('/').filter(|part| !part.is_empty()).collect();
             if segments.len() > 3 {
@@ -170,7 +173,7 @@ fn CurrentPagePath(url: String) -> Element {
             }
         }
     } else if let Some(path) = git_path {
-        let display = vmux_path::DisplayPath::project(path);
+        let display = vmux_path::DisplayPath::from(&path).0;
         let trimmed = display.trim_end_matches('/');
         let segments: Vec<&str> = trimmed.split('/').filter(|part| !part.is_empty()).collect();
         if segments.len() > 2 {

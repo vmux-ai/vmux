@@ -441,7 +441,8 @@ impl TryFrom<&ScaffoldPlan> for WrittenScaffold {
             if let Some(parent) = destination.parent() {
                 CreateDirAll::try_from(parent.to_path_buf())?;
             }
-            vmux_path::AtomicFile::write(&destination, file.contents.as_bytes())?;
+            vmux_path::AtomicPublication::from((destination.as_ref(), file.contents.as_bytes()))
+                .result?;
         }
         Ok(Self)
     }

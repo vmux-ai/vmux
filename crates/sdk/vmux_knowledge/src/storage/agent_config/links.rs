@@ -91,7 +91,7 @@ impl From<&AgentConfigPaths> for LinkInstructionsFn {
                         if let Some(parent) = canonical.parent() {
                             fs::create_dir_all(parent)?;
                         }
-                        vmux_path::AtomicFile::write(canonical, b"")?;
+                        vmux_path::AtomicPublication::from((canonical, b"".as_slice())).result?;
                     }
                     if ReadConfigFn::from(&empty_paths)(canonical)?.is_empty() {
                         let leftover = MergeSectionFn::from(&empty_paths)(
@@ -102,10 +102,11 @@ impl From<&AgentConfigPaths> for LinkInstructionsFn {
                         )?;
                         let leftover = leftover.trim();
                         if !leftover.is_empty() {
-                            vmux_path::AtomicFile::write(
+                            vmux_path::AtomicPublication::from((
                                 canonical,
                                 format!("{leftover}\n").as_bytes(),
-                            )?;
+                            ))
+                            .result?;
                         }
                     }
                     let mut backup = path.as_os_str().to_owned();

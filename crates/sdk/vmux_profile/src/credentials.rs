@@ -48,11 +48,7 @@ pub struct CredentialStore {
 
 impl From<&str> for CredentialStore {
     fn from(namespace: &str) -> Self {
-        Self::from((
-            Profile::current(),
-            Paths::current().application_data(),
-            namespace,
-        ))
+        Self::from((Profile::from(()), Paths::from(()).data, namespace))
     }
 }
 
@@ -106,7 +102,7 @@ impl TryFrom<(&CredentialStore, &str)> for CredentialAccount {
     type Error = CredentialStoreError;
 
     fn try_from((store, name): (&CredentialStore, &str)) -> Result<Self, Self::Error> {
-        serde_json::to_string(&(store.profile.id(), &store.namespace, name))
+        serde_json::to_string(&(store.profile.id.as_str(), &store.namespace, name))
             .map(Self)
             .map_err(|error| CredentialStoreError::AccountEncoding(error.to_string()))
     }
@@ -129,7 +125,7 @@ mod tests {
     fn saved_keys_are_encrypted_and_bound_to_the_profile_and_provider_namespace() {
         let fixture = tempfile::tempdir().unwrap();
         let mut store = CredentialStore::from("acp");
-        store.profile = Profile::named("test-profile");
+        store.profile = Profile::from("test-profile");
         store.context = SafeStorageContext::from((fixture.path().to_path_buf(), true));
         let _ = CredentialWritten::try_from((&store, "agent", b"private-test-api-key".as_slice()))
             .unwrap();
@@ -148,7 +144,7 @@ mod tests {
                 .windows(b"private-test-api-key".len())
                 .any(|window| window == b"private-test-api-key")
         );
-        store.profile = Profile::named("another-profile");
+        store.profile = Profile::from("another-profile");
         let other = CredentialAccount::try_from((&store, "agent")).unwrap().0;
         let other_file = ProtectedFile::from((&store, other.as_str()));
         ProtectedFileSaved::try_from((&other_file, envelope.as_slice())).unwrap();

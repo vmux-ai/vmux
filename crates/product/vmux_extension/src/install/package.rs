@@ -14,7 +14,7 @@ use base64::engine::general_purpose::STANDARD;
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
 use bevy_tasks::{IoTaskPool, TaskPool};
-use vmux_path::{BoundedFile, DirectoryTreeCreated, DirectoryTreeRemoved};
+use vmux_path::{BoundedRegular, DirectoryTreeCreated, DirectoryTreeRemoved};
 
 use crate::crx::{CrxArchive, UnpackCrx, VerifiedCrxKey};
 use crate::download::DownloadRequest;
@@ -158,14 +158,19 @@ impl TryFrom<(PackageInstaller, Vec<u8>)> for InstallOutput {
             archive: &archive,
             destination: &unpack_dir,
         })?;
-        let manifest_json =
-            BoundedFile::read_regular_to_string(unpack_dir.join("manifest.json"), 2 * 1024 * 1024)
-                .map_err(|error| error.to_string())?;
+        let manifest_json = String::try_from(BoundedRegular(
+            (unpack_dir.join("manifest.json")).as_ref(),
+            2 * 1024 * 1024,
+        ))
+        .map_err(|error| error.to_string())?;
         let manifest: ExtensionManifest = manifest_json.parse()?;
         let name = ResolvedManifestName::from((&manifest, unpack_dir.as_path())).0;
         let icon = manifest.icon.as_ref().and_then(|relative| {
-            let bytes =
-                BoundedFile::read_regular(unpack_dir.join(relative), MAX_ICON_BYTES).ok()?;
+            let bytes = Vec::<u8>::try_from(BoundedRegular(
+                (unpack_dir.join(relative)).as_ref(),
+                MAX_ICON_BYTES,
+            ))
+            .ok()?;
             let mime = if relative.to_ascii_lowercase().ends_with(".svg") {
                 "image/svg+xml"
             } else {

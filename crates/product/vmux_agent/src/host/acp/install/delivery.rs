@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{
     Commands, Component, Entity, IntoScheduleConfigs, MessageWriter, Populated, Query,
@@ -170,8 +172,8 @@ fn prepare_mcp(
         commands
             .entity(entity)
             .insert(vmux_tool::PendingMcpResolve {
-                config_dir: paths.config(),
-                profile_dir: paths.profile(),
+                config_dir: paths.config.clone(),
+                profile_dir: PathBuf::from(vmux_profile::StateDirectory(paths)),
                 cwd: Some(cwd.0.clone()),
                 agent_id: Some(agent.0.clone()),
                 env: launch.env.clone(),

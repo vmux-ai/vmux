@@ -28,7 +28,7 @@ impl IntoFuture for BlockingRun {
 
     fn into_future(mut self) -> Self::IntoFuture {
         Box::pin(async move {
-            let socket = vmux_profile::ServicePaths::from(self.profile.as_deref()).socket();
+            let socket = vmux_profile::ServicePaths::from(self.profile.as_deref()).socket;
             let connection = ServiceConnect(&socket)
                 .await
                 .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;

@@ -219,13 +219,17 @@ fn start(
         spawned_any = true;
         let (store, config_dir, profile_dir) = match directories {
             Some(paths) => (
-                Store::from((paths.0.config(), paths.0.home())),
-                paths.0.config(),
-                paths.0.profile(),
+                Store::from((paths.0.config.clone(), paths.0.home.clone())),
+                paths.0.config.clone(),
+                PathBuf::from(vmux_profile::StateDirectory(&paths.0)),
             ),
             None => {
-                let paths = vmux_profile::Paths::current();
-                (Store::default(), paths.config(), paths.profile())
+                let paths = vmux_profile::Paths::from(());
+                (
+                    Store::default(),
+                    paths.config.clone(),
+                    PathBuf::from(vmux_profile::StateDirectory(&paths)),
+                )
             }
         };
         commands.spawn((

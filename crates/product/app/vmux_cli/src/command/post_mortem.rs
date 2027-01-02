@@ -273,7 +273,12 @@ fn finish_capture(
         let trace = capture.trace.clone().unwrap_or_default();
         let archive = PostMortemArchive::from((runtime, graph, snapshot, trace));
         if let Ok(bytes) = Vec::<u8>::try_from(&archive) {
-            let _ = vmux_path::AtomicFile::write_private(&capture.path, &bytes);
+            let _ = vmux_path::AtomicPublication::from((
+                capture.path.as_ref(),
+                bytes.as_ref(),
+                vmux_path::SecurePath::PRIVATE_FILE_MODE,
+            ))
+            .result;
         }
         exits.write(capture.exit.clone());
         commands.entity(entity).remove::<PostMortemCapture>();

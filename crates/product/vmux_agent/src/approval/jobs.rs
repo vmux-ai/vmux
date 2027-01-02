@@ -15,7 +15,7 @@ use vmux_job::{
     CancelToken, JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning,
     WorkerTaskSpawned,
 };
-use vmux_path::{AtomicFile, BoundedFile, CanonicalPath, EntryRenamed, FileLock};
+use vmux_path::{AtomicPublication, BoundedRegular, CanonicalPath, EntryRenamed, FileLock};
 
 use super::{File, Loaded, Reconcile};
 use crate::approval::codec::{Codec, Content, LegacyJson};
@@ -169,7 +169,8 @@ impl TryFrom<(&FileJob, Instant, &CancelToken)> for Content {
             .file_name()
             .ok_or("approval file has no name")?
             .to_string_lossy();
-        let lock = FileLock::open_regular(parent.join(format!(".{name}.lock")))
+        let lock = FileLock::try_from((parent.join(format!(".{name}.lock"))).as_ref())
+            .map(|lock| lock.0)
             .map_err(|e| e.to_string())?;
         let deadline = deadline.min(Instant::from(&Clock::default()) + Duration::from_secs(2));
         loop {
@@ -193,14 +194,17 @@ impl TryFrom<(&FileJob, Instant, &CancelToken)> for Content {
             hash.write(bytes);
             hash.finish()
         };
-        let original = BoundedFile::read_optional_regular(&job.path, Codec::LIMIT as u64)
-            .map_err(|e| e.to_string())?;
+        let original =
+            Option::<Vec<u8>>::try_from(BoundedRegular(job.path.as_ref(), Codec::LIMIT as u64))
+                .map_err(|e| e.to_string())?;
         let current_fingerprint = original.as_deref().map(fingerprint);
         if let Some(bytes) = &job.bytes {
             if current_fingerprint != job.expected {
                 return Err("approval file changed before replacement write".into());
             }
-            AtomicFile::write(&job.path, bytes).map_err(|e| e.to_string())?;
+            AtomicPublication::from((job.path.as_ref(), bytes.as_ref()))
+                .result
+                .map_err(|e| e.to_string())?;
             return Ok(Content::Written(fingerprint(bytes)));
         }
         let (records, current_fingerprint) = match original {
@@ -211,15 +215,19 @@ impl TryFrom<(&FileJob, Instant, &CancelToken)> for Content {
             None => {
                 if job.path.extension().and_then(|ext| ext.to_str()) == Some("ron") {
                     let legacy = job.path.with_extension("json");
-                    match BoundedFile::read_optional_regular(&legacy, Codec::LIMIT as u64)
-                        .map_err(|e| e.to_string())?
+                    match Option::<Vec<u8>>::try_from(BoundedRegular(
+                        legacy.as_ref(),
+                        Codec::LIMIT as u64,
+                    ))
+                    .map_err(|e| e.to_string())?
                     {
                         Some(bytes) => {
                             match <(Vec<(String, String, String)>, Vec<u8>)>::try_from(LegacyJson(
                                 &bytes,
                             )) {
                                 Ok((records, encoded)) => {
-                                    AtomicFile::write(&job.path, &encoded)
+                                    AtomicPublication::from((job.path.as_ref(), encoded.as_ref()))
+                                        .result
                                         .map_err(|e| e.to_string())?;
                                     let mut backup = legacy.as_os_str().to_os_string();
                                     backup.push(".migrated");

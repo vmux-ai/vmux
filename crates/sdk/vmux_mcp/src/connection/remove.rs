@@ -140,7 +140,7 @@ fn begin(
             }
         };
         let store = match directories {
-            Some(paths) => Store::from((paths.0.config(), paths.0.home())),
+            Some(paths) => Store::from((paths.0.config.clone(), paths.0.home.clone())),
             None => Store::default(),
         };
         commands
@@ -204,8 +204,8 @@ mod tests {
         let credentials = McpCredentials {
             access: access.clone(),
             storage: McpCredentialStorage::from((
-                vmux_profile::Profile::named("native-disconnect-contract"),
-                vmux_profile::Paths::current(),
+                vmux_profile::Profile::from("native-disconnect-contract"),
+                vmux_profile::Paths::from(()),
             )),
         };
         let mut app = App::new();
@@ -294,9 +294,9 @@ mod tests {
     fn begin_uses_profile_directories_instead_of_global_tool_store() {
         IoTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(2).build());
         let directory = tempfile::tempdir().unwrap();
-        let profile = vmux_profile::Profile::named("isolated-mcp-profile");
-        let paths = vmux_profile::Paths::at(profile.clone(), directory.path().to_path_buf());
-        let expected_store = Store::from((paths.config(), paths.home()));
+        let profile = vmux_profile::Profile::from("isolated-mcp-profile");
+        let paths = vmux_profile::Paths::from((profile.clone(), directory.path().to_path_buf()));
+        let expected_store = Store::from((paths.config.clone(), paths.home.clone()));
         let credentials = McpCredentials {
             access: McpCredentialAccess::default(),
             storage: McpCredentialStorage::from((profile, paths.clone())),

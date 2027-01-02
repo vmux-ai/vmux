@@ -142,9 +142,11 @@ fn open_choice(
                 .as_ref()
                 .and_then(|path| Path::new(path).canonicalize().ok())
                 .filter(|path| path.is_dir());
-            let trusted = selected
-                .as_ref()
-                .is_some_and(|path| projects.single().is_ok_and(|item| item.contains(path)));
+            let trusted = selected.as_ref().is_some_and(|path| {
+                projects.single().is_ok_and(|item| {
+                    <&Path>::try_from(item).is_ok_and(|root| path.starts_with(root))
+                })
+            });
             let picker = PendingWorkspacePicker {
                 tab_entity: choice.tab,
                 agent_entity: choice.agent,
@@ -169,14 +171,15 @@ fn open_choice(
                             projects
                                 .single()
                                 .map_err(ProjectsRootError::from)
-                                .and_then(|item| item.path())
+                                .and_then(<&Path>::try_from)
                                 .ok()
                                 .map(Path::to_path_buf)
                                 .filter(|path| path.is_dir())
                         })
                         .or_else(|| env::current_dir().ok().filter(|path| path.is_dir()))
                         .or_else(|| {
-                            UserHome::current()
+                            UserHome::try_from(())
+                                .ok()
                                 .map(PathBuf::from)
                                 .filter(|p| p.is_dir())
                         })

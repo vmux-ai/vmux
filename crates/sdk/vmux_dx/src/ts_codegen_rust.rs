@@ -3,7 +3,7 @@ use std::error::Error;
 use std::path::Path;
 
 use serde_json::{Map, Value};
-use vmux_path::BoundedFile;
+use vmux_path::BoundedSymlink;
 
 use crate::Result;
 use crate::fs_jobs::ReadDir;
@@ -56,10 +56,10 @@ impl TryFrom<RustContractScanner<'_>> for Vec<TsContractSpec> {
         files.sort();
         let mut sources = Vec::new();
         for file in files {
-            sources.push(BoundedFile::read_following_symlinks_to_string(
-                &file,
+            sources.push(String::try_from(BoundedSymlink(
+                file.as_ref(),
                 16 * 1024 * 1024,
-            )?);
+            ))?);
         }
         Ok(ParsedContracts::from(sources.as_slice()).0)
     }

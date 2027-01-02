@@ -12,7 +12,7 @@ use tokio::time;
 use url::Url;
 use vmux_http::client::{AsyncHttpClient, AsyncHttpGet, AsyncHttpResponse};
 use vmux_job::process::{OwnedProcessGroup, OwnedProcessGroupIo};
-use vmux_path::BoundedFile;
+use vmux_path::BoundedRegular;
 use vmux_tool::storage::{LegacyToolsMigration, MAX_CONFIG_READ_BYTES, Migrated};
 
 use crate::mcp_config::{ResolvedServer, ResolvedWorkspaceRoot};
@@ -414,50 +414,50 @@ impl TryFrom<&McpConfigLoader> for ResolvedConfigServers {
             .as_deref()
             .and_then(|cwd| ResolvedWorkspaceRoot::from(cwd).0);
         let mut input = crate::LayerInput::default();
-        if let Ok(text) = BoundedFile::read_regular_to_string(
-            loader.config_dir.join("mcp.ron"),
+        if let Ok(text) = String::try_from(BoundedRegular(
+            (loader.config_dir.join("mcp.ron")).as_ref(),
             MAX_CONFIG_READ_BYTES,
-        ) {
+        )) {
             input.global =
                 crate::ConfigFile::try_from(text.as_str()).map_err(|error| error.to_string())?;
         }
         if loader.profile_dir != loader.config_dir
-            && let Ok(text) = BoundedFile::read_regular_to_string(
-                loader.profile_dir.join("mcp.ron"),
+            && let Ok(text) = String::try_from(BoundedRegular(
+                (loader.profile_dir.join("mcp.ron")).as_ref(),
                 MAX_CONFIG_READ_BYTES,
-            )
+            ))
         {
             input.profile =
                 crate::ConfigFile::try_from(text.as_str()).map_err(|error| error.to_string())?;
         }
-        if let Ok(text) = BoundedFile::read_regular_to_string(
-            loader.profile_dir.join("mcp-trust.ron"),
+        if let Ok(text) = String::try_from(BoundedRegular(
+            (loader.profile_dir.join("mcp-trust.ron")).as_ref(),
             MAX_CONFIG_READ_BYTES,
-        ) {
+        )) {
             input.trust =
                 crate::TrustStore::try_from(text.as_str()).map_err(|error| error.to_string())?;
         }
         let checkout_root = if let Some(workspace) = &workspace {
             input.repo_root = Some(workspace.primary_root.to_string_lossy().into_owned());
-            if let Ok(text) = BoundedFile::read_regular_to_string(
-                workspace.checkout_root.join(".vmux/mcp.ron"),
+            if let Ok(text) = String::try_from(BoundedRegular(
+                (workspace.checkout_root.join(".vmux/mcp.ron")).as_ref(),
                 MAX_CONFIG_READ_BYTES,
-            ) {
+            )) {
                 input.project = crate::ConfigFile::try_from(text.as_str())
                     .map_err(|error| error.to_string())?;
             }
-            if let Ok(text) = BoundedFile::read_regular_to_string(
-                workspace.primary_root.join(".vmux/mcp.local.ron"),
+            if let Ok(text) = String::try_from(BoundedRegular(
+                (workspace.primary_root.join(".vmux/mcp.local.ron")).as_ref(),
                 MAX_CONFIG_READ_BYTES,
-            ) {
+            )) {
                 input.primary_local = crate::ConfigFile::try_from(text.as_str())
                     .map_err(|error| error.to_string())?;
             }
             if workspace.checkout_root != workspace.primary_root
-                && let Ok(text) = BoundedFile::read_regular_to_string(
-                    workspace.checkout_root.join(".vmux/mcp.local.ron"),
+                && let Ok(text) = String::try_from(BoundedRegular(
+                    (workspace.checkout_root.join(".vmux/mcp.local.ron")).as_ref(),
                     MAX_CONFIG_READ_BYTES,
-                )
+                ))
             {
                 input.worktree_local = crate::ConfigFile::try_from(text.as_str())
                     .map_err(|error| error.to_string())?;

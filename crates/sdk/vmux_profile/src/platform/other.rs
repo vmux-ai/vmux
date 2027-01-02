@@ -26,7 +26,7 @@ use crate::account_credentials::AccountCredentialsError;
 use crate::mcp_credentials::{McpCredentialStorageError, McpOauthCredentials};
 use crate::safe_storage::{SafeStorageContext, SafeStorageError, SafeStorageName};
 use crate::storage::fs::{OptionalProtectedBytes, RemovedOptionalFile};
-use crate::{Paths, Product, RemoteAppPaths};
+use crate::{Paths, Product, RemoteAppPaths, StateDirectory};
 
 struct OtherXdgDataHome(Option<OsString>);
 
@@ -38,7 +38,11 @@ impl Default for OtherXdgDataHome {
 
 impl From<()> for NativeHome {
     fn from((): ()) -> Self {
-        Self(vmux_path::UserHome::current().map_or_else(|| PathBuf::from("/"), PathBuf::from))
+        Self(
+            vmux_path::UserHome::try_from(())
+                .ok()
+                .map_or_else(|| PathBuf::from("/"), PathBuf::from),
+        )
     }
 }
 
@@ -57,7 +61,8 @@ impl TryFrom<CurrentRemoteApp> for RemoteAppPaths {
 
     fn try_from(CurrentRemoteApp: CurrentRemoteApp) -> Result<Self, Self::Error> {
         #[cfg(target_os = "ios")]
-        let base = vmux_path::UserHome::current()
+        let base = vmux_path::UserHome::try_from(())
+            .ok()
             .map(|home| PathBuf::from(home).join("Library/Application Support"));
         #[cfg(not(target_os = "ios"))]
         let base = OtherXdgDataHome::default()
@@ -65,7 +70,9 @@ impl TryFrom<CurrentRemoteApp> for RemoteAppPaths {
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
             .or_else(|| {
-                vmux_path::UserHome::current().map(|home| PathBuf::from(home).join(".local/share"))
+                vmux_path::UserHome::try_from(())
+                    .ok()
+                    .map(|home| PathBuf::from(home).join(".local/share"))
             });
         let base = base.ok_or(())?;
         Ok(Self::from(base.join(Product::REMOTE_DATA_NAME)))
@@ -194,8 +201,7 @@ impl TryFrom<McpAccountLoadRequest<'_>> for Option<McpOauthCredentials> {
     fn try_from(
         McpAccountLoadRequest(_backend, paths, account): McpAccountLoadRequest<'_>,
     ) -> Result<Self, Self::Error> {
-        let path = paths
-            .profile()
+        let path = PathBuf::from(StateDirectory(paths))
             .join("mcp-credentials")
             .join(format!("{}.json", SafeStorageName::from(account).0));
         let Some(bytes) = OptionalProtectedBytes::try_from(path.as_path())?.0 else {
@@ -211,8 +217,7 @@ impl TryFrom<(&McpCredentialBackend, &Paths, &str, &[u8])> for McpAccountStored 
     fn try_from(
         (_backend, paths, account, bytes): (&McpCredentialBackend, &Paths, &str, &[u8]),
     ) -> Result<Self, Self::Error> {
-        let path = paths
-            .profile()
+        let path = PathBuf::from(StateDirectory(paths))
             .join("mcp-credentials")
             .join(format!("{}.json", SafeStorageName::from(account).0));
         let _ = RestrictedFileWritten::try_from((path.as_path(), bytes))?;
@@ -226,8 +231,7 @@ impl TryFrom<(&McpCredentialBackend, &Paths, &str)> for McpAccountRemoved {
     fn try_from(
         (_backend, paths, account): (&McpCredentialBackend, &Paths, &str),
     ) -> Result<Self, Self::Error> {
-        let path = paths
-            .profile()
+        let path = PathBuf::from(StateDirectory(paths))
             .join("mcp-credentials")
             .join(format!("{}.json", SafeStorageName::from(account).0));
         RemovedOptionalFile::try_from(path.as_path()).map_err(McpCredentialStorageError::from)?;

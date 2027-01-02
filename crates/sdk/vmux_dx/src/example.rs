@@ -5,7 +5,7 @@ use std::fmt;
 use std::path::Path;
 
 use serde::Deserialize;
-use vmux_path::BoundedFile;
+use vmux_path::BoundedSymlink;
 
 use crate::Result;
 
@@ -72,7 +72,7 @@ impl TryFrom<&Path> for Catalog {
 
     fn try_from(root: &Path) -> Result<Self> {
         let path = root.join("examples/Cargo.toml");
-        let source = BoundedFile::read_following_symlinks_to_string(&path, 16 * 1024 * 1024)
+        let source = String::try_from(BoundedSymlink(path.as_ref(), 16 * 1024 * 1024))
             .map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
         Self::try_from(source.as_str())
     }

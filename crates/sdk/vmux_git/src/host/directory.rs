@@ -102,7 +102,8 @@ impl From<&Path> for DirectoryListing {
         let path = if current.is_dir() && !current.as_os_str().is_empty() {
             current
         } else {
-            vmux_path::UserHome::current()
+            vmux_path::UserHome::try_from(())
+                .ok()
                 .map(PathBuf::from)
                 .filter(|home| home.is_dir())
                 .unwrap_or_else(|| PathBuf::from("/"))

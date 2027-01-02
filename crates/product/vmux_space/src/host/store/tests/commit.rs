@@ -17,7 +17,7 @@ use vmux_contract::store::{
 };
 use vmux_ecs::time::{Clock, ClockAdvanced};
 use vmux_ecs::{OperationBundle, OperationState};
-use vmux_profile::{Profile, ProfileDirectories};
+use vmux_profile::{Paths, Profile, ProfileDirectories};
 use vmux_store::State;
 use vmux_test::{Driver, TempDir};
 
@@ -79,8 +79,8 @@ struct CommitFixture {
 impl CommitFixture {
     fn new() -> Self {
         let directory = TempDir::new("vmux-space-commit").unwrap();
-        let profile = Profile::named("workspace-commit-fixture");
-        let paths = Paths::at(profile.clone(), directory.path().to_path_buf());
+        let profile = Profile::from("workspace-commit-fixture");
+        let paths = Paths::from((profile.clone(), directory.path().to_path_buf()));
         let mut app = App::new();
         let clock = Driver(&mut app).init_harness(1_700_000_000_000);
         app.add_plugins((
@@ -427,13 +427,14 @@ fn workspace_commit_in_place_profile_replacement_refuses_stale_delivery_after_dr
     let request = fixture.request();
     fixture.app.update();
     gate.wait_started();
-    let replacement = Paths::at(
-        Profile::named("replacement"),
+    let replacement = Paths::from((
+        Profile::from("replacement"),
         fixture._directory.path().join("replacement"),
-    );
-    let replacement_path = replacement.store().join("store.ron");
+    ));
+    let replacement_path =
+        PathBuf::from(vmux_profile::StoreDirectory(&replacement)).join("store.ron");
     fixture.app.world_mut().entity_mut(fixture.profile).insert((
-        ActiveProfile(Profile::named("replacement")),
+        ActiveProfile(Profile::from("replacement")),
         ProfileDirectories(replacement),
     ));
     fixture.app.update();

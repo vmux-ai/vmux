@@ -10,7 +10,7 @@ use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use vmux_path::{BoundedFile, FileLock, SecurePath};
+use vmux_path::{BoundedRegular, ExclusiveFileLock, PrivateCreateMode, PrivateDirEnsured};
 
 use crate::account_credentials::AccountCredentialsError;
 
@@ -78,7 +78,7 @@ impl TryFrom<(&Path, &Path)> for UnixExistingAccountEnvelope {
                 Err(error) => return Err(error.into()),
             }
         }
-        match BoundedFile::read_optional_regular(path, 4096) {
+        match Option::<Vec<u8>>::try_from(BoundedRegular(path, 4096)) {
             Ok(envelope) => Ok(Self(envelope)),
             Err(error)
                 if matches!(
@@ -107,7 +107,7 @@ impl TryFrom<(&Path, &Path)> for UnixAccountLock {
                 return Err(AccountCredentialsError::SymlinkDirectory);
             }
         }
-        SecurePath::ensure_private_dir(parent)?;
+        PrivateDirEnsured::try_from(parent)?;
         let mut options = OpenOptions::new();
         options
             .read(true)
@@ -115,15 +115,15 @@ impl TryFrom<(&Path, &Path)> for UnixAccountLock {
             .create(true)
             .truncate(false)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-        SecurePath::apply_private_create_mode(&mut options);
+        let _ = PrivateCreateMode::from(&mut options);
         let held = options.open(path)?;
         if !held.metadata()?.is_file() {
             return Err(AccountCredentialsError::InvalidLockFile);
         }
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
-            match FileLock::try_lock_exclusive(&held) {
-                Ok(()) => break,
+            match ExclusiveFileLock::try_from(&held) {
+                Ok(ExclusiveFileLock) => break,
                 Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
                     thread::sleep(Duration::from_millis(10));
                 }

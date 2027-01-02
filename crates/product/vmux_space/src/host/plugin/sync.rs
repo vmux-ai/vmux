@@ -197,7 +197,7 @@ fn upsert(
         .any(|(_, _, r)| r.is_some_and(|r| r.store_present));
     let current = profiles.single().ok();
     let (profile_label, profile_id) = current.as_ref().map_or(("Personal", "personal"), |p| {
-        (p.name.as_str(), p.profile.0.id())
+        (p.name.as_str(), p.profile.0.id.as_str())
     });
     let global_dir = settings_document
         .iter()
@@ -376,7 +376,7 @@ fn publish(
     }
     let current = profiles.single().ok();
     let (profile_label, profile_id) = match current.as_ref() {
-        Some(p) => (p.name.as_str(), p.profile.0.id()),
+        Some(p) => (p.name.as_str(), p.profile.0.id.as_str()),
         None => ("Personal", "personal"),
     };
     let mut rows: Vec<PublishedSpaceRow> = spaces

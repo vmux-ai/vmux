@@ -12,7 +12,7 @@ use vmux_ecs::time::Deadline;
 use vmux_ecs::watch::{FileWatch, FileWatchBatch, FileWatchSet, WatchCoalesce, WatchMode};
 #[cfg(feature = "ui")]
 use vmux_ecs::{PagePresented, PageTransition};
-use vmux_path::PathIdentity;
+use vmux_path::{LexicalPath, PathIdentity};
 
 #[cfg(feature = "ui")]
 use super::super::job::RepositoryJob;
@@ -369,7 +369,8 @@ fn drain(
                 if canonical.len() >= RepoInfoCache::CANONICAL_CAP {
                     canonical.clear();
                 }
-                canonical.insert(path.clone(), PathBuf::from(PathIdentity::lexical(path)));
+                let id = PathBuf::from(PathIdentity::from(LexicalPath(path.as_ref())));
+                canonical.insert(path.clone(), id);
             }
             changed.insert(canonical[path].clone());
         }
@@ -396,16 +397,16 @@ fn drain(
         repo_infos.extend(watch.repo_info_subscriptions.keys().cloned());
     } else {
         #[cfg(feature = "ui")]
-        watch
-            .subscription_owners
-            .iter()
-            .filter(|(t, _)| has_changed(t))
-            .for_each(|(_, o)| entities.extend(o.iter().copied()));
-        watch
-            .repo_info_owners
-            .iter()
-            .filter(|(t, _)| has_changed(t))
-            .for_each(|(_, o)| repo_infos.extend(o.iter().cloned()));
+        for (t, o) in &watch.subscription_owners {
+            if has_changed(t) {
+                entities.extend(o.iter().copied());
+            }
+        }
+        for (t, o) in &watch.repo_info_owners {
+            if has_changed(t) {
+                repo_infos.extend(o.iter().cloned());
+            }
+        }
     }
     #[cfg(feature = "ui")]
     for entity in entities {

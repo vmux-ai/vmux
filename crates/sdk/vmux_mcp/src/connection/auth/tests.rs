@@ -277,8 +277,8 @@ fn retained_credentials_do_not_replace_the_profile_during_commit() {
     let credentials = McpCredentials {
         access: McpCredentialAccess::default(),
         storage: McpCredentialStorage::from((
-            vmux_profile::Profile::named("native-commit-contract"),
-            vmux_profile::Paths::current(),
+            vmux_profile::Profile::from("native-commit-contract"),
+            vmux_profile::Paths::from(()),
         )),
     };
     let owner = app.world_mut().spawn(credentials.clone()).id();
@@ -625,10 +625,10 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
         crate::McpRegistryPlugin,
         super::super::McpConnectionPlugin,
     ));
-    let profile = vmux_profile::Profile::named("native-auth-contract");
+    let profile = vmux_profile::Profile::from("native-auth-contract");
     let credentials = McpCredentials {
         access: access.clone(),
-        storage: McpCredentialStorage::from((profile, vmux_profile::Paths::current())),
+        storage: McpCredentialStorage::from((profile, vmux_profile::Paths::from(()))),
     };
     let owner = app.world_mut().spawn_empty().id();
     let server = app
@@ -729,12 +729,12 @@ fn cancellation_during_acquire_completes_without_writing_credentials() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::from((temp.path().join("config"), temp.path().join("home")));
     let access = McpCredentialAccess::default();
-    let profile = vmux_profile::Profile::named("cancel-acquire-contract");
+    let profile = vmux_profile::Profile::from("cancel-acquire-contract");
     let credentials = McpCredentials {
         access: access.clone(),
         storage: McpCredentialStorage::from((
             profile.clone(),
-            vmux_profile::Paths::at(profile, temp.path().join("profiles")),
+            vmux_profile::Paths::from((profile, temp.path().join("profiles"))),
         )),
     };
     let owner = app.world_mut().spawn(credentials.clone()).id();

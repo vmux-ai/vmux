@@ -180,7 +180,9 @@ impl From<EditorFileLoader<'_>> for () {
             }
             let path = PathBuf::from(&state.workspace).join(&state.active_file);
             let content = format!("{}\n", state.lines.join("\n"));
-            match vmux_path::AtomicFile::write_with_mode(&path, content.as_bytes(), 0o644) {
+            match vmux_path::AtomicPublication::from((path.as_ref(), content.as_bytes(), 0o644))
+                .result
+            {
                 Ok(()) => {
                     state.dirty = false;
                     state.status_message = format!("saved {}", state.active_file);
@@ -208,7 +210,8 @@ impl From<EditorFileLoader<'_>> for () {
         } else {
             rel_or_abs.trim_start_matches("./").to_string()
         };
-        let text = match vmux_path::BoundedFile::read_regular_to_string(&path, 2 * 1024 * 1024) {
+        let text = match String::try_from(vmux_path::BoundedRegular(path.as_ref(), 2 * 1024 * 1024))
+        {
             Ok(text) => text,
             Err(error) => {
                 state.status_message = error.to_string();

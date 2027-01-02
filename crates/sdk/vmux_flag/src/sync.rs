@@ -10,7 +10,7 @@ use vmux_ecs::watch::{
     FileWatch, FileWatchBatch, FileWatchPlugin, FileWatchSet, SuppressWatchPath, WatchContentHash,
     WatchTargetFile,
 };
-use vmux_path::AtomicFile;
+use vmux_path::ParentDirEnsured;
 use vmux_store::{
     DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentReloadRequest,
     DocumentSaved, DocumentStoreConfig, DocumentStoreError, DocumentStoreSet, DocumentWriteMode,
@@ -160,10 +160,7 @@ fn bind_profile_override_store(
         return;
     };
     let next = Some(
-        profile
-            .directories
-            .0
-            .profile()
+        PathBuf::from(vmux_profile::StateDirectory(&profile.directories.0))
             .join(vmux_profile::Storage::FLAG_OVERRIDES),
     );
     if store.path.is_none() || store.path == state.bound_profile_path {
@@ -225,7 +222,7 @@ fn reconcile_watch(
         return Ok(());
     };
 
-    if let Err(error) = AtomicFile::ensure_parent(path) {
+    if let Err(error) = ParentDirEnsured::try_from(path).map(|_| ()) {
         let error = FlagError::ReadFailed {
             path: path.display().to_string(),
             reason: error.to_string(),

@@ -111,7 +111,7 @@ fn discover_local_sockets(
     let dir = config
         .sockets_dir
         .clone()
-        .unwrap_or_else(|| ServicePaths::dir().join("inspect"));
+        .unwrap_or_else(|| ServicePaths::from(()).dir.join("inspect"));
     if let Ok(bundle) = OperationBundle::try_new("inspector.socket.discover") {
         commands.spawn((bundle, PendingSocketDiscovery { dir }));
     }
@@ -407,7 +407,13 @@ pub(super) fn save_post_mortem_for_test(
     archive: &PostMortemArchive,
 ) -> Result<(), String> {
     let bytes = Vec::<u8>::try_from(archive)?;
-    vmux_path::AtomicFile::write_private(path, &bytes).map_err(|error| error.to_string())
+    vmux_path::AtomicPublication::from((
+        path,
+        bytes.as_slice(),
+        vmux_path::SecurePath::PRIVATE_FILE_MODE,
+    ))
+    .result
+    .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

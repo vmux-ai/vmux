@@ -203,7 +203,7 @@ fn file_video_rect(
     let listed = dir.is_some_and(|dir| dir.entries.iter().any(|entry| entry.path == rect.path));
     let allowed = listed
         || requested == file.path
-        || vmux_path::ScopedPath::resolve(&file.path, requested).is_ok();
+        || vmux_path::ScopedPath::try_from((file.path.as_ref(), requested)).is_ok();
     if !allowed {
         return;
     }
@@ -257,7 +257,8 @@ fn load_file_preview(
     } else {
         None
     };
-    let Ok(scoped) = vmux_path::ScopedPath::resolve(&root, Path::new(&request.path)) else {
+    let Ok(scoped) = vmux_path::ScopedPath::try_from((root.as_ref(), Path::new(&request.path)))
+    else {
         return;
     };
     let path = PathBuf::from(scoped);

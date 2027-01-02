@@ -10,7 +10,7 @@ use ron::extensions::Extensions;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use vmux_ecs::cli::CliOutcome;
-use vmux_path::BoundedFile;
+use vmux_path::{BoundedRegular, BoundedSymlink};
 
 use super::{
     DemoCliAsync, DemoCliCheck, DemoCliOutput, DemoCliPublish, DemoCliRecord, DemoCliReview,
@@ -111,34 +111,32 @@ impl From<(&Path, &Path)> for LoadedCheckRon {
     fn from((spec_path, demos_path): (&Path, &Path)) -> Self {
         let mut details = Vec::new();
         let ron_opts = ron::Options::default().with_default_extension(Extensions::IMPLICIT_SOME);
-        let scenarios =
-            match BoundedFile::read_following_symlinks_to_string(spec_path, MAX_RON_BYTES) {
-                Ok(src) => ron_opts.from_str(&src).map_or_else(
-                    |e| {
-                        details.push(format!("demo-scenarios ({}): {e}", spec_path.display()));
-                        None
-                    },
-                    Some,
-                ),
-                Err(e) => {
+        let scenarios = match String::try_from(BoundedSymlink(spec_path, MAX_RON_BYTES)) {
+            Ok(src) => ron_opts.from_str(&src).map_or_else(
+                |e| {
                     details.push(format!("demo-scenarios ({}): {e}", spec_path.display()));
                     None
-                }
-            };
-        let manifest =
-            match BoundedFile::read_following_symlinks_to_string(demos_path, MAX_RON_BYTES) {
-                Ok(src) => ron_opts.from_str(&src).map_or_else(
-                    |e| {
-                        details.push(format!("demos ({}): {e}", demos_path.display()));
-                        None
-                    },
-                    Some,
-                ),
-                Err(e) => {
+                },
+                Some,
+            ),
+            Err(e) => {
+                details.push(format!("demo-scenarios ({}): {e}", spec_path.display()));
+                None
+            }
+        };
+        let manifest = match String::try_from(BoundedSymlink(demos_path, MAX_RON_BYTES)) {
+            Ok(src) => ron_opts.from_str(&src).map_or_else(
+                |e| {
                     details.push(format!("demos ({}): {e}", demos_path.display()));
                     None
-                }
-            };
+                },
+                Some,
+            ),
+            Err(e) => {
+                details.push(format!("demos ({}): {e}", demos_path.display()));
+                None
+            }
+        };
         Self {
             scenarios,
             manifest,
@@ -266,7 +264,7 @@ impl From<(&Path, &[String])> for WatchDigest {
         files.dedup();
         let mut hasher = Sha256::new();
         for path in files {
-            if let Ok(bytes) = BoundedFile::read_regular(&path, 8 * 1024 * 1024) {
+            if let Ok(bytes) = Vec::<u8>::try_from(BoundedRegular(path.as_ref(), 8 * 1024 * 1024)) {
                 let rel = path
                     .strip_prefix(root)
                     .unwrap_or(&path)

@@ -110,7 +110,7 @@ impl From<(&Snapshot, &HashMap<PathBuf, String>)> for ProjectPageCatalog {
             let source = record
                 .repository
                 .clone()
-                .unwrap_or_else(|| vmux_path::DisplayPath::project(&record.directory));
+                .unwrap_or_else(|| vmux_path::DisplayPath::from(&record.directory).0);
             entries.push(Entry {
                 id: Id(url.clone()),
                 url: url.clone(),

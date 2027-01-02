@@ -307,8 +307,9 @@ fn submit_make_executable(
                         return Err("package executable preparation canceled".into());
                     }
                     let package_root = job.staging.path.join("package");
-                    let scoped = ScopedPath::resolve(&package_root, &job.relative)
-                        .map_err(|_| "package executable escapes staging".to_string())?;
+                    let scoped =
+                        ScopedPath::try_from((package_root.as_ref(), job.relative.as_ref()))
+                            .map_err(|_| "package executable escapes staging".to_string())?;
                     let path = scoped
                         .as_path()
                         .canonicalize()

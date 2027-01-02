@@ -165,7 +165,7 @@ fn attach(
     if let Some(current) = current {
         view.insert((
             EntityTarget::<vmux_profile::ActiveProfile>::new(current.entity),
-            vmux_contract::ProfileId(current.profile.0.id().to_string()),
+            vmux_contract::ProfileId(current.profile.0.id.clone()),
         ));
     }
     for filter in filters {

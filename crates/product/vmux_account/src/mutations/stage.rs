@@ -401,7 +401,7 @@ fn prepare(
             match input.name {
                 None => Err(Failure::from(FailureKind::NotReady)),
                 Some(label) => {
-                    let base = String::from(Directory::named(label.as_str()));
+                    let base = String::from(Directory::from(label.as_str()));
                     let mut dir = base.clone();
                     for suffix in 2usize.. {
                         if !profiles

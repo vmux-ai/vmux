@@ -3,7 +3,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use vmux_path::BoundedFile;
+use vmux_path::BoundedSymlink;
 
 use super::super::dependencies::DownloadedTool;
 use super::super::{Native, NativeEnvRequired, NativeRun};
@@ -64,7 +64,7 @@ impl TryFrom<(&Native, &Path, &str, &str)> for BootstrappedDepotTools {
             "bootstrap/manifest.txt"
         });
         let manifest_text =
-            BoundedFile::read_following_symlinks_to_string(&manifest, MAX_CEF_TEXT_BYTES)?;
+            String::try_from(BoundedSymlink(manifest.as_ref(), MAX_CEF_TEXT_BYTES))?;
         let mut python_version = None;
         for line in manifest_text.lines() {
             if !line.starts_with('#')
@@ -94,10 +94,10 @@ impl TryFrom<(&Native, &Path, &str, &str)> for BootstrappedDepotTools {
             .arg("--bootstrap-name")
             .arg(&bootstrap);
         <()>::try_from(Execution::from(bootstrap_command))?;
-        let python_rel = BoundedFile::read_following_symlinks_to_string(
-            depot.join("python3_bin_reldir.txt"),
+        let python_rel = String::try_from(BoundedSymlink(
+            (depot.join("python3_bin_reldir.txt")).as_ref(),
             MAX_CEF_TEXT_BYTES,
-        )?;
+        ))?;
         let python = depot.join(python_rel.trim());
         let old_path = NativeEnvRequired::try_from((native, "PATH"))?.0;
         {

@@ -12,7 +12,7 @@ impl From<RelativeLinkPath<'_>> for Option<PathBuf> {
         if decoded.is_empty() || relative.is_absolute() {
             return None;
         }
-        let base = PathBuf::from(PathIdentity::resolve(source))
+        let base = PathBuf::from(PathIdentity::from(source))
             .parent()
             .unwrap_or(root)
             .to_path_buf();
@@ -32,7 +32,7 @@ impl From<RelativeLinkPath<'_>> for Option<PathBuf> {
         if !normalized.starts_with(root) {
             return None;
         }
-        ScopedPath::resolve(root, &normalized)
+        ScopedPath::try_from((root, normalized.as_path()))
             .ok()
             .map(PathBuf::from)
     }
@@ -86,7 +86,9 @@ impl From<SafeLinkCandidate<'_>> for Option<PathBuf> {
             if path.extension().is_none() {
                 path.set_extension("md");
             }
-            return ScopedPath::resolve(root, &path).ok().map(PathBuf::from);
+            return ScopedPath::try_from((root, path.as_path()))
+                .ok()
+                .map(PathBuf::from);
         }
         let target = Path::new(target);
         if target.is_absolute()
@@ -99,7 +101,7 @@ impl From<SafeLinkCandidate<'_>> for Option<PathBuf> {
         let base = if target.components().count() > 1 {
             root.to_path_buf()
         } else {
-            PathBuf::from(PathIdentity::resolve(source))
+            PathBuf::from(PathIdentity::from(source))
                 .parent()
                 .unwrap_or(root)
                 .to_path_buf()
@@ -108,7 +110,9 @@ impl From<SafeLinkCandidate<'_>> for Option<PathBuf> {
         if path.extension().is_none() {
             path.set_extension("md");
         }
-        ScopedPath::resolve(root, &path).ok().map(PathBuf::from)
+        ScopedPath::try_from((root, path.as_path()))
+            .ok()
+            .map(PathBuf::from)
     }
 }
 

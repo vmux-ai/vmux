@@ -90,7 +90,7 @@ fn configure(
         default_port
     };
     commands.spawn((
-        RootBundle::from((directories.0.shared_data(), profile.0.id())),
+        RootBundle::from((directories.0.data.clone(), profile.0.id.as_str())),
         Active,
         Server { host, port },
     ));
@@ -112,7 +112,7 @@ fn bind(
             if parent.parent() != root {
                 continue;
             }
-            if id.0 == current.0.id() {
+            if id.0 == current.0.id {
                 if *label != *name {
                     *label = name.clone();
                 }
@@ -135,8 +135,8 @@ mod tests {
     #[test]
     fn profile_binding_spawns_root_and_syncs_active_profile_label() {
         let dir = TempDir::new("vmux-account-binding").unwrap();
-        let profile = HostProfile::named("personal");
-        let paths = Paths::at(profile.clone(), dir.path().to_path_buf());
+        let profile = HostProfile::from("personal");
+        let paths = Paths::from((profile.clone(), dir.path().to_path_buf()));
         let active_profile = ActiveProfile(profile);
         let mut app = App::new();
         app.add_plugins((crate::AccountPlugin::core(), ProfileBindingPlugin));

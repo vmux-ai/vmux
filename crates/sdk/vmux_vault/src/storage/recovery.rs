@@ -11,7 +11,7 @@ use ron::ser::{self, PrettyConfig};
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "host")]
 use vmux_ecs::channel::ChannelSender;
-use vmux_path::{AtomicFile, BoundedFile, FileCodecError};
+use vmux_path::{AtomicEncoded, BoundedRegular, FileCodecError};
 use zeroize::Zeroizing;
 
 #[cfg(feature = "host")]
@@ -221,9 +221,15 @@ impl<F: Fn(&str) -> Result<Zeroizing<Vec<u8>>, String>> TryFrom<(&Recovery, F, &
         let envelope =
             RecoveryEnvelope::try_from((manifest.vault_id.as_str(), recovery_key, key.as_slice()))?;
         let directory = recovery.repository.join(RECOVERY_DIR);
-        AtomicFile::write_encoded(directory.join(RECOVERY_FILE), &envelope, |envelope| {
-            ser::to_string_pretty(envelope, PrettyConfig::new()).map(|source| format!("{source}\n"))
-        })
+        AtomicEncoded::try_from((
+            directory.join(RECOVERY_FILE).as_path(),
+            &envelope,
+            |envelope: &RecoveryEnvelope| {
+                ser::to_string_pretty(envelope, PrettyConfig::new())
+                    .map(|source| format!("{source}\n"))
+            },
+        ))
+        .map(|_| ())
         .map_err(|error| error.to_string())?;
         let git = |args: &[&str]| {
             String::try_from(GitRepository {
@@ -232,9 +238,15 @@ impl<F: Fn(&str) -> Result<Zeroizing<Vec<u8>>, String>> TryFrom<(&Recovery, F, &
             })
         };
         let write_manifest = |m: &RemoteManifest| {
-            AtomicFile::write_encoded(recovery.repository.join(MANIFEST_FILE), m, |m| {
-                ser::to_string_pretty(m, PrettyConfig::new()).map(|source| format!("{source}\n"))
-            })
+            AtomicEncoded::try_from((
+                recovery.repository.join(MANIFEST_FILE).as_path(),
+                m,
+                |m: &RemoteManifest| {
+                    ser::to_string_pretty(m, PrettyConfig::new())
+                        .map(|source| format!("{source}\n"))
+                },
+            ))
+            .map(|_| ())
             .map_err(|error| error.to_string())
         };
         let finalization = (|| {
@@ -315,15 +327,22 @@ impl TryFrom<&VaultRepositoryPath> for Option<RecoveryEnvelope> {
     fn try_from(vault: &VaultRepositoryPath) -> Result<Self, String> {
         let path = vault.root.join(RECOVERY_DIR).join(RECOVERY_FILE);
         let Some(envelope) =
-            BoundedFile::read_optional_decoded_str(&path, VaultFile::MAX_FILE_BYTES, |source| {
-                ron::from_str::<RecoveryEnvelope>(source)
-            })
-            .map_err(|error| match error {
-                FileCodecError::Decode(error) => {
-                    format!("invalid Vault Recovery Key recipient: {error}")
-                }
-                other => other.to_string(),
-            })?
+            Option::<String>::try_from(BoundedRegular(path.as_ref(), VaultFile::MAX_FILE_BYTES))
+                .map_err(FileCodecError::Io)
+                .and_then(|opt| {
+                    opt.map(|text| {
+                        let source: &str = &text;
+                        ({ ron::from_str::<RecoveryEnvelope>(source) })
+                            .map_err(FileCodecError::Decode)
+                    })
+                    .transpose()
+                })
+                .map_err(|error| match error {
+                    FileCodecError::Decode(error) => {
+                        format!("invalid Vault Recovery Key recipient: {error}")
+                    }
+                    other => other.to_string(),
+                })?
         else {
             return Ok(None);
         };

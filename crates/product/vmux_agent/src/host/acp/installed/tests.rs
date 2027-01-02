@@ -65,8 +65,8 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let directory = TempDir::new("vmux-acp-installed").unwrap();
-        let paths = Paths::at(Profile::named("test"), directory.path().join("data"));
-        let agents = paths.agents();
+        let paths = Paths::from((Profile::from("test"), directory.path().join("data")));
+        let agents = paths.data.join("agents");
         let target = match (consts::OS, consts::ARCH) {
             ("macos", "aarch64") => "darwin-arm64",
             ("macos", "x86_64") => "darwin-x64",
@@ -134,7 +134,7 @@ impl Fixture {
             .world_mut()
             .spawn((
                 Name::new("Test"),
-                ActiveProfile(Profile::named("test")),
+                ActiveProfile(Profile::from("test")),
                 ProfileDirectories(paths),
             ))
             .id();
@@ -296,7 +296,8 @@ impl Fixture {
             .get::<ProfileDirectories>(self.profile)
             .unwrap()
             .0
-            .agents()
+            .data
+            .join("agents")
     }
 }
 

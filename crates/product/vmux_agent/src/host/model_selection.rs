@@ -40,10 +40,11 @@ fn profile(
         return;
     };
     let paths = &current.directories.0;
-    if preferences.profile_matches(&paths.profile()) {
+    let profile_dir = PathBuf::from(vmux_profile::StateDirectory(paths));
+    if preferences.profile_matches(&profile_dir) {
         return;
     }
-    let directory = PathBuf::from(vmux_path::PathIdentity::resolve(paths.profile()));
+    let directory = PathBuf::from(vmux_path::PathIdentity::from(profile_dir));
     if !preferences.profile_matches(&directory) {
         requests.write(ProfileRequested(directory));
     }

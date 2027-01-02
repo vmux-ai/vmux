@@ -372,7 +372,7 @@ fn select_session_cwd(
                         None => projects
                             .single()
                             .map_err(vmux_profile::ProjectsRootError::from)
-                            .and_then(|item| item.path())
+                            .and_then(<&Path>::try_from)
                             .map(Path::to_path_buf)
                             .map_err(|e| e.to_string()),
                     }

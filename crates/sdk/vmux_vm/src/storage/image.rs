@@ -210,10 +210,11 @@ impl TryFrom<(&Settings, &Preparation<'_>)> for GuestImage {
             tar.set_preserve_permissions(true);
             tar.unpack(staging.path())?;
             <()>::try_from(preparation)?;
-            vmux_path::AtomicFile::write(
-                staging.path().join(".vmux-image"),
+            vmux_path::AtomicPublication::from((
+                (staging.path().join(".vmux-image")).as_ref(),
                 IMAGE_SHA256.as_bytes(),
-            )?;
+            ))
+            .result?;
             if let Ok(meta) = fs::symlink_metadata(&rootfs) {
                 if meta.file_type().is_dir() {
                     fs::remove_dir_all(&rootfs)?;

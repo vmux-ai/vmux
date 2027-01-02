@@ -749,10 +749,11 @@ fn tui_and_desktop_share_spaces_active_space_and_projects_via_settings() {
         .expect("profile directories must exist")
         .0
         .clone();
+    let settings_path = PathBuf::from(vmux_profile::SettingsFile(&paths));
     assert!(
-        paths.settings().starts_with(&tui_store),
+        settings_path.starts_with(&tui_store),
         "isolated test settings must stay inside fixture dir, got {:?}",
-        paths.settings()
+        settings_path
     );
     let layout = projection_layout_ui(&mut tui).expect("layout ui must project");
     let ids: Vec<&str> = layout

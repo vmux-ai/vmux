@@ -34,7 +34,7 @@ pub(crate) struct ProcessDemoEnv;
 impl From<ProcessDemoEnv> for DemoEnvConfig {
     fn from(_: ProcessDemoEnv) -> Self {
         let mut config = Self {
-            home_dir: vmux_path::UserHome::current().map(PathBuf::from),
+            home_dir: vmux_path::UserHome::try_from(()).ok().map(PathBuf::from),
             ..Self::default()
         };
         for (key, value) in env::vars() {
@@ -122,9 +122,12 @@ impl TryFrom<PublishStore<'_>> for () {
         }: PublishStore<'_>,
     ) -> Result<Self> {
         let mut entries: Vec<RecordedDemo> =
-            vmux_path::BoundedFile::read_decoded_str(manifest_path, 4 * 1024 * 1024, |raw| {
-                serde_json::from_str(raw)
-            })?;
+            String::try_from(vmux_path::BoundedRegular(manifest_path, 4 * 1024 * 1024))
+                .map_err(vmux_path::FileCodecError::Io)
+                .and_then(|text| {
+                    let raw: &str = &text;
+                    ({ serde_json::from_str(raw) }).map_err(vmux_path::FileCodecError::Decode)
+                })?;
         if entries.is_empty() {
             return Err("manifest contains zero recorded demos".into());
         }
@@ -164,7 +167,7 @@ impl TryFrom<PublishStore<'_>> for () {
                 ),
             ];
             for (file, key, content_type, limit, expected_sha) in assets {
-                let bytes = vmux_path::BoundedFile::read_regular(file, limit)?;
+                let bytes = Vec::<u8>::try_from(vmux_path::BoundedRegular(file.as_ref(), limit))?;
                 let sha256 = String::from(Sha256Hex(&bytes));
                 if !expected_sha.is_empty() && sha256 != expected_sha {
                     return Err(format!(
@@ -208,7 +211,7 @@ impl TryFrom<&Path> for DemoCdnManifest {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(demos_ron_path: &Path) -> Result<Self> {
-        let raw = vmux_path::BoundedFile::read_regular_to_string(demos_ron_path, 4 * 1024 * 1024)?;
+        let raw = String::try_from(vmux_path::BoundedRegular(demos_ron_path, 4 * 1024 * 1024))?;
         let manifest: Self = raw.parse()?;
         let mut failures = Vec::new();
         for (key, content_type) in &manifest.assets {

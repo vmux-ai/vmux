@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use vmux_api::inspect::{InspectRemoteRequest, InspectRemoteResponse};
 #[cfg(test)]
-use vmux_path::SecurePath;
+use vmux_path::{FileModeSet, PrivateDirEnsured, SecurePath};
 use vmux_process::Signal;
 
 use super::{LiveInspectSockets, SocketQueryReply};
@@ -80,11 +80,11 @@ pub(crate) fn bind_private_for_test(path: &Path) -> io::Result<UnixListener> {
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
     {
-        SecurePath::ensure_private_dir(parent)?;
+        PrivateDirEnsured::try_from(parent).map(|_| ())?;
     }
     let _ = fs::remove_file(path);
     let listener = UnixListener::bind(path)?;
-    let _ = SecurePath::restrict_file(path);
+    let _ = FileModeSet::try_from((path, SecurePath::PRIVATE_FILE_MODE));
     listener.set_nonblocking(true)?;
     Ok(listener)
 }

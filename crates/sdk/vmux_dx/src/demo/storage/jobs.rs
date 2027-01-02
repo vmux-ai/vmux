@@ -216,10 +216,10 @@ fn submit_load(
                     .map_err(|e| e.to_string())?;
                     let manifest = if demos_ron_path.is_file() {
                         ManifestSummary::from(
-                            vmux_path::BoundedFile::read_regular_to_string(
-                                &demos_ron_path,
+                            String::try_from(vmux_path::BoundedRegular(
+                                demos_ron_path.as_ref(),
                                 4 * 1024 * 1024,
-                            )
+                            ))
                             .map_err(|e| e.to_string())?
                             .as_str(),
                         )
@@ -451,11 +451,7 @@ fn submit_finalize_manifest(
                 let manifest_path = job.out_dir.join("manifest.json");
                 let mut merged: BTreeMap<String, RecordedDemo> = BTreeMap::new();
                 if manifest_path.is_file()
-                    && let Ok(items) = vmux_path::BoundedFile::read_decoded_str(
-                        &manifest_path,
-                        4 * 1024 * 1024,
-                        |text| serde_json::from_str::<Vec<RecordedDemo>>(text),
-                    )
+                    && let Ok(items) = String::try_from(vmux_path::BoundedRegular(manifest_path.as_ref(), 4 * 1024 * 1024)).map_err(vmux_path::FileCodecError::Io).and_then(|text| { let text: &str = &text; (serde_json::from_str::<Vec<RecordedDemo>>(text)).map_err(vmux_path::FileCodecError::Decode) })
                 {
                     for item in items {
                         merged.insert(item.slug.clone(), item);
@@ -465,12 +461,7 @@ fn submit_finalize_manifest(
                     merged.insert(item.slug.clone(), item);
                 }
                 let list: Vec<&RecordedDemo> = merged.values().collect();
-                vmux_path::AtomicFile::write_encoded_with_mode(
-                    &manifest_path,
-                    &list,
-                    0o644,
-                    serde_json::to_string_pretty,
-                )
+                vmux_path::AtomicEncoded::try_from((manifest_path.as_ref(), &list, 0o644, serde_json::to_string_pretty)).map(|_| ())
                 .map_err(|e| e.to_string())?;
                 for item in &list {
                     if let Some(telemetry) = &item.telemetry {

@@ -142,7 +142,7 @@ impl DesktopConfig {
                 })(&mut spaces);
         }
         Self {
-            profile: Profile::named("tui-test"),
+            profile: Profile::from("tui-test"),
             layout: Some(LayoutSettings::default()),
             terminal: Some(terminal),
             spaces: Some(spaces),

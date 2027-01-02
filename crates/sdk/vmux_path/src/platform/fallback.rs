@@ -5,7 +5,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use super::{
-    CreateModeApplied, DirAllCreatedWithMode, ExecutableCandidates, FallbackExecutableDirs,
+    CreateModeApplied, DirAllCreatedWithMode, ExecutableLookup, FallbackExecutableDirs,
     FilePermissionsModeSet, FileUrlPath, HomeDir, IsExecutable, ParentDirSynced,
     PermissionsModeSet, RegularOpenFlagsApplied,
 };
@@ -70,9 +70,9 @@ impl From<&Path> for IsExecutable {
     }
 }
 
-impl From<(&Path, &str)> for ExecutableCandidates {
-    fn from((directory, command): (&Path, &str)) -> Self {
-        Self(vec![directory.join(command)])
+impl From<ExecutableLookup<'_>> for Vec<PathBuf> {
+    fn from(ExecutableLookup(directory, command): ExecutableLookup<'_>) -> Self {
+        vec![directory.join(command)]
     }
 }
 

@@ -163,8 +163,12 @@ impl TryFrom<(FileStore<'_>, WriteTaskRequest)> for WrittenStore {
         };
         let source =
             ser::to_string(&stored).map_err(|error| Error::Unavailable(error.to_string()))?;
-        vmux_path::AtomicFile::write(store.0.join(".projects.ron"), source.as_bytes())
-            .map_err(|error| Error::Unavailable(error.to_string()))?;
+        vmux_path::AtomicPublication::from((
+            (store.0.join(".projects.ron")).as_ref(),
+            source.as_bytes(),
+        ))
+        .result
+        .map_err(|error| Error::Unavailable(error.to_string()))?;
         Ok(Self(hidden))
     }
 }
@@ -321,7 +325,7 @@ fn start_aliases(
         let target_dir = request.directory.clone();
         let waker = wake.as_deref().map(|wake| wake.0.clone());
         let task = IoTaskPool::get().spawn(async move {
-            let resolved = vmux_path::PathIdentity::resolve(&target_dir);
+            let resolved = vmux_path::PathIdentity::from(&target_dir);
             let mut paths = Vec::new();
             if let Ok(relative) = resolved.as_path().strip_prefix(&root) {
                 paths.push(relative.to_path_buf());

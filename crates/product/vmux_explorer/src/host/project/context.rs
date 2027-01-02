@@ -54,18 +54,18 @@ fn open(
     let selected = project
         .as_ref()
         .or(directory.as_ref())
-        .map(|directory| PathBuf::from(vmux_path::PathIdentity::resolve(directory)));
+        .map(|directory| PathBuf::from(vmux_path::PathIdentity::from(directory)));
     let mut url = crate::PROJECTS_ROOT.to_string();
     if let (Ok(root), Some(directory)) = (
         projects
             .single()
             .map_err(ProjectsRootError::from)
-            .and_then(|item| item.path()),
+            .and_then(<&Path>::try_from),
         selected.as_deref(),
     ) && let Some(current) = UrlLookup::from((
         &registrations,
-        vmux_path::PathIdentity::resolve(root).as_path(),
-        vmux_path::PathIdentity::resolve(directory).as_path(),
+        vmux_path::PathIdentity::from(root).as_path(),
+        vmux_path::PathIdentity::from(directory).as_path(),
     ))
     .0
     {
@@ -124,9 +124,9 @@ fn collection_view(
             projects
                 .single()
                 .ok()
-                .and_then(|item| item.path().ok())
+                .and_then(|item| <&Path>::try_from(item).ok())
                 .and_then(|root| {
-                    let resolved_root = vmux_path::PathIdentity::resolve(root);
+                    let resolved_root = vmux_path::PathIdentity::from(root);
                     let registered = RecordLookup::from((
                         registrations.0,
                         resolved_root.as_path(),

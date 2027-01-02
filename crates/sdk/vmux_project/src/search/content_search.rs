@@ -150,7 +150,8 @@ impl From<(&ContentSearch, &AtomicBool)> for ContentSearchResult {
             search,
             cancel,
             |path: &Path| {
-                let bytes = vmux_path::BoundedFile::read_regular(path, max_file_bytes).ok()?;
+                let bytes =
+                    Vec::<u8>::try_from(vmux_path::BoundedRegular(path, max_file_bytes)).ok()?;
                 let sniff_len = bytes.len().min(BINARY_SNIFF_BYTES);
                 if bytes.get(..sniff_len).is_some_and(|head| head.contains(&0)) {
                     return None;

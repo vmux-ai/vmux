@@ -198,7 +198,7 @@ fn begin(
             }
         };
         let store = match directories {
-            Some(paths) => Store::from((paths.0.config(), paths.0.home())),
+            Some(paths) => Store::from((paths.0.config.clone(), paths.0.home.clone())),
             None => Store::default(),
         };
         commands

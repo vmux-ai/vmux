@@ -11,7 +11,7 @@ use tracing_subscriber::EnvFilter;
 use vmux_time::{CivilDateTime, Local, WallClock};
 
 use crate::platform::NofollowNonblockApplied;
-use crate::{ServiceLogPrefix, ServicePaths};
+use crate::{CurrentServiceLog, ServiceLogPrefix, ServicePaths};
 
 pub struct RollingLog {
     pub dir: PathBuf,
@@ -36,7 +36,7 @@ impl Default for RollingLog {
 impl From<&ServicePaths> for RollingLog {
     fn from(paths: &ServicePaths) -> Self {
         Self {
-            dir: ServicePaths::log_dir(),
+            dir: paths.log_dir.clone(),
             prefix: ServiceLogPrefix::from(paths).0,
             ..Self::default()
         }
@@ -174,7 +174,7 @@ impl From<PanicLogResolver> for PanicHook {
 impl From<()> for PanicHook {
     fn from((): ()) -> Self {
         Self::from(PanicLogResolver(Box::new(|| {
-            Some(ServicePaths::current().current_log())
+            Some(PathBuf::from(CurrentServiceLog(&ServicePaths::from(()))))
         })))
     }
 }
@@ -192,8 +192,8 @@ mod tests {
     #[test]
     fn named_profile_rolling_log_matches_current_log_filename() {
         let dir = tempfile::tempdir().unwrap();
-        let paths = ServicePaths::from(Profile::named("work"));
-        let before = paths.current_log();
+        let paths = ServicePaths::from(Profile::from("work"));
+        let before = PathBuf::from(CurrentServiceLog(&paths));
         let mut appender = Builder::new()
             .rotation(Rotation::DAILY)
             .filename_prefix(ServiceLogPrefix::from(&paths).0)
@@ -203,7 +203,7 @@ mod tests {
             .unwrap();
         writeln!(appender, "probe").unwrap();
         appender.flush().unwrap();
-        let after = paths.current_log();
+        let after = PathBuf::from(CurrentServiceLog(&paths));
 
         let created: Vec<_> = fs::read_dir(dir.path())
             .unwrap()

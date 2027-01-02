@@ -61,7 +61,7 @@ fn resolved_diagnostic_paths_reach_views_opened_through_a_file_alias() {
     let _ = vmux_lsp::DiagnosticsSent::from((
         &sender,
         PathDiagnostics {
-            path: PathBuf::from(PathIdentity::resolve(&path)),
+            path: PathBuf::from(PathIdentity::from(&path)),
             diagnostics: vec![lsp_types::Diagnostic {
                 message: "resolved diagnostic".into(),
                 ..Default::default()

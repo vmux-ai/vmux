@@ -178,7 +178,7 @@ impl TryFrom<DemoWallpaperLookup<'_>> for PathBuf {
                 height: 1000,
                 dark: false,
             })?;
-            vmux_path::AtomicFile::write_with_mode(fallback, &png, 0o644)?;
+            vmux_path::AtomicPublication::from((fallback, png.as_ref(), 0o644)).result?;
             Ok(())
         };
         if let Some(path) = explicit {
@@ -223,7 +223,7 @@ impl TryFrom<DarkWallpaperFile<'_>> for () {
             height: 1000,
             dark: true,
         })?;
-        vmux_path::AtomicFile::write_with_mode(path, &png, 0o644)?;
+        vmux_path::AtomicPublication::from((path, png.as_ref(), 0o644)).result?;
         Ok(())
     }
 }
@@ -237,12 +237,12 @@ impl TryFrom<DemosRonSync<'_>> for () {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(DemosRonSync { path, manifest }: DemosRonSync<'_>) -> Result<Self> {
-        let source = vmux_path::BoundedFile::read_regular_to_string(path, 4 * 1024 * 1024)?;
+        let source = String::try_from(vmux_path::BoundedRegular(path, 4 * 1024 * 1024))?;
         let updated = String::from(ManifestRewrite {
             source: source.as_str(),
             manifest,
         });
-        vmux_path::AtomicFile::write_with_mode(path, updated.as_bytes(), 0o644)?;
+        vmux_path::AtomicPublication::from((path, updated.as_bytes(), 0o644)).result?;
         Ok(())
     }
 }
@@ -301,7 +301,8 @@ impl TryFrom<ContactSheet<'_>> for () {
         }
         let mut blank_chapters = Vec::new();
         for (idx, fp) in frames.iter().take(marks.len().max(1)).enumerate() {
-            if let Ok(bytes) = vmux_path::BoundedFile::read_regular(fp, 32 * 1024 * 1024)
+            if let Ok(bytes) =
+                Vec::<u8>::try_from(vmux_path::BoundedRegular(fp.as_ref(), 32 * 1024 * 1024))
                 && let Ok(surface) = PngSurface::try_from(bytes.as_slice())
             {
                 <()>::try_from(&surface).map_err(|e| format!("[{}] {e}", sheet.slug))?;
@@ -403,7 +404,7 @@ impl TryFrom<MediaTool<'_>> for String {
 
     fn try_from(MediaTool(_, _, path): MediaTool<'_>) -> Result<Self> {
         let path = path.ok_or("sha256 requires path")?;
-        let bytes = vmux_path::BoundedFile::read_regular(path, 256 * 1024 * 1024)?;
+        let bytes = Vec::<u8>::try_from(vmux_path::BoundedRegular(path, 256 * 1024 * 1024))?;
         let digest = Sha256::digest(bytes);
         let mut hex = String::with_capacity(64);
         for byte in digest {

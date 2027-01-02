@@ -111,8 +111,8 @@ fn observe(
     let path = profiles
         .single()
         .ok()
-        .map(|profile| profile.directories.0.lsp())
-        .unwrap_or_else(|| vmux_profile::Paths::current().lsp());
+        .map(|profile| profile.directories.0.data.join("lsp"))
+        .unwrap_or_else(|| vmux_profile::Paths::from(()).data.join("lsp"));
     let mut observation = commands.entity(request.observation);
     observation.insert((
         Accepted,
@@ -636,12 +636,12 @@ mod tests {
                 npm,
                 catalog_version: 2,
             });
-            let paths = vmux_profile::Paths::current();
+            let paths = vmux_profile::Paths::from(());
             let profile = app
                 .world_mut()
                 .spawn((
                     Name::new("Active fixture"),
-                    vmux_profile::ActiveProfile(vmux_profile::Profile::current()),
+                    vmux_profile::ActiveProfile(vmux_profile::Profile::from(())),
                     vmux_profile::ProfileDirectories(paths.clone()),
                 ))
                 .id();
@@ -770,8 +770,8 @@ mod tests {
             .remove::<vmux_profile::ActiveProfile>();
         fixture.app.world_mut().spawn((
             Name::new("Replacement fixture"),
-            vmux_profile::ActiveProfile(vmux_profile::Profile::current()),
-            vmux_profile::ProfileDirectories(vmux_profile::Paths::current()),
+            vmux_profile::ActiveProfile(vmux_profile::Profile::from(())),
+            vmux_profile::ProfileDirectories(vmux_profile::Paths::from(())),
         ));
         let deadline = Instant::now() + Duration::from_secs(3);
         loop {

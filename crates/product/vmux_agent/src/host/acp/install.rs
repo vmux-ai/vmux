@@ -79,14 +79,14 @@ impl
     ) -> Result<Self, Self::Error> {
         if !state.ready
             || source.profile != Some(profile)
-            || source.cache != paths.agents().join("registry.json")
+            || source.cache != paths.data.join("agents").join("registry.json")
             || source.url != policy.url
         {
             return Err(());
         }
         Ok(Self {
             profile,
-            agents: paths.agents(),
+            agents: paths.data.join("agents"),
             catalog,
             revision: state.revision,
             loading: state.loading,

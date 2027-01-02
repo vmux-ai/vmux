@@ -178,8 +178,8 @@ fn retire(
 ) {
     let profile = profiles.single().ok();
     let cache = profile
-        .map(|(_, paths)| paths.0.agents())
-        .unwrap_or_else(|| Paths::current().agents())
+        .map(|(_, paths)| paths.0.data.join("agents"))
+        .unwrap_or_else(|| Paths::from(()).data.join("agents"))
         .join("registry.json");
     let url = policies.single().ok().map(|policy| policy.url.as_str());
     for (entity, mut catalog, source, mut state) in &mut catalogs {
@@ -230,8 +230,8 @@ fn start(
     };
     let profile = profiles.single().ok();
     let cache = profile
-        .map(|(_, paths)| paths.0.agents())
-        .unwrap_or_else(|| Paths::current().agents())
+        .map(|(_, paths)| paths.0.data.join("agents"))
+        .unwrap_or_else(|| Paths::from(()).data.join("agents"))
         .join("registry.json");
     let persisted_offline = focused_space
         .id()

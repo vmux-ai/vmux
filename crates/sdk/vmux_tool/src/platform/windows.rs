@@ -318,7 +318,7 @@ impl From<&str> for ResolvedExecutable {
                     .find(|candidate| candidate.is_file()),
             );
         }
-        for directory in vmux_path::Executable::search_paths() {
+        for directory in Vec::<PathBuf>::from(vmux_path::ExecutableSearchPaths) {
             for candidate in Win32PathCandidates::from((&pathext, directory.as_path(), program)).0 {
                 if candidate.is_file() {
                     return Self(Some(candidate));

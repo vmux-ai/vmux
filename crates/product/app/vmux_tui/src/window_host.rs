@@ -55,7 +55,7 @@ impl From<(u16, u16, PathBuf, Option<ThemePreset>)> for TuiWindowHost {
         let theme = explicit_theme.or(saved_theme).unwrap_or_default();
         let bar_position = BarPosition::from(ThemeStore::default());
         let sidebar_width = Option::<u16>::from(ThemeStore::default());
-        let config = DesktopConfig::from((cwd.as_path(), Profile::current()));
+        let config = DesktopConfig::from((cwd.as_path(), Profile::from(())));
         let mut app = App::new();
         app.add_plugins((
             TuiRuntimePlugin {

@@ -9,7 +9,7 @@ use std::task::Waker;
 use std::thread;
 use std::time::Duration;
 
-use vmux_path::BoundedFile;
+use vmux_path::BoundedRegular;
 
 use crate::WorkflowError;
 use crate::runner::RunSignal;
@@ -77,7 +77,7 @@ impl TryFrom<&Path> for YamlSource {
     type Error = WorkflowError;
 
     fn try_from(path: &Path) -> Result<Self, WorkflowError> {
-        BoundedFile::read_regular_to_string(path, MAX_WORKFLOW_BYTES)
+        String::try_from(BoundedRegular(path, MAX_WORKFLOW_BYTES))
             .map(Self)
             .map_err(|error| match error.kind() {
                 ErrorKind::InvalidInput => WorkflowError::Io(format!(

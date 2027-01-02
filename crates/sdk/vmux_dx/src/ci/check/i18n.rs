@@ -3,7 +3,7 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use vmux_path::BoundedFile;
+use vmux_path::BoundedSymlink;
 
 use crate::Result;
 use crate::fs_jobs::ReadDir;
@@ -182,7 +182,7 @@ impl TryFrom<CatalogAuditInput<'_>> for I18nCatalogAudit {
     fn try_from(input: CatalogAuditInput<'_>) -> Result<Self> {
         let reference_path = input.dir.join(format!("{REFERENCE_LOCALE}.ftl"));
         let reference_source =
-            BoundedFile::read_following_symlinks_to_string(&reference_path, MAX_FTL_BYTES)?;
+            String::try_from(BoundedSymlink(reference_path.as_ref(), MAX_FTL_BYTES))?;
         let reference = ParsedFtl::from(reference_source.as_str());
 
         let ReadDir(entries) = ReadDir::try_from(input.dir.to_path_buf())?;
@@ -204,7 +204,7 @@ impl TryFrom<CatalogAuditInput<'_>> for I18nCatalogAudit {
             if locale == REFERENCE_LOCALE {
                 continue;
             }
-            let source = BoundedFile::read_following_symlinks_to_string(path, MAX_FTL_BYTES)?;
+            let source = String::try_from(BoundedSymlink(path.as_ref(), MAX_FTL_BYTES))?;
             let parsed = ParsedFtl::from(source.as_str());
             let mut missing_keys = Vec::new();
             let mut extra_keys = Vec::new();

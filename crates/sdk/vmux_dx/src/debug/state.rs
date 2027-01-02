@@ -8,7 +8,7 @@ pub(super) struct StagingPath<'a>(pub(super) &'a Path);
 
 impl From<StagingPath<'_>> for PathBuf {
     fn from(path: StagingPath<'_>) -> Self {
-        let sequence = vmux_path::AtomicFile::next_temp_sequence();
+        let sequence = vmux_path::TempSequence::from(()).0;
         let pid = process::id();
         let name = path
             .0

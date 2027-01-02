@@ -142,10 +142,11 @@ impl<P: AsRef<Path>> TryFrom<(&mut Environment, P)> for EnvFileLoaded {
     type Error = Box<dyn StdError + Send + Sync>;
 
     fn try_from((environment, root): (&mut Environment, P)) -> Result<Self> {
-        let text = match vmux_path::BoundedFile::read_following_symlinks_to_string(
-            root.as_ref().join(".env"),
+        let env_path = root.as_ref().join(".env");
+        let text = match String::try_from(vmux_path::BoundedSymlink(
+            env_path.as_path(),
             16 * 1024 * 1024,
-        ) {
+        )) {
             Ok(text) => text,
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Self),
             Err(error) => return Err(error.into()),

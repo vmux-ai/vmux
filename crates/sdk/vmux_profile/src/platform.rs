@@ -2,7 +2,10 @@ use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use vmux_path::{AtomicFile, FileLock, SecurePath};
+use vmux_path::{
+    AtomicPublication, BlockingExclusiveFileLock, FileLock, FileModeSet, PrivateDirEnsured,
+    SecurePath,
+};
 use zeroize::Zeroizing;
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
@@ -66,8 +69,8 @@ impl TryFrom<&Path> for RootLock {
     fn try_from(directory: &Path) -> io::Result<Self> {
         let lock_dir = directory.parent().unwrap_or(directory);
         let lock_path = lock_dir.join(".safe-storage-root.lock");
-        let file = FileLock::open_regular(&lock_path)?;
-        FileLock::lock_exclusive(&file)?;
+        let file = FileLock::try_from(lock_path.as_path())?.0;
+        BlockingExclusiveFileLock::try_from(&file)?;
         Ok(Self(file))
     }
 }
@@ -97,8 +100,10 @@ impl TryFrom<(&Path, &[u8])> for RestrictedFileWritten {
         let Some(parent) = path.parent() else {
             return Err(McpCredentialStorageError::MissingParentPath);
         };
-        SecurePath::ensure_private_dir(parent)?;
-        AtomicFile::write_private(path, bytes).map_err(McpCredentialStorageError::from)?;
+        PrivateDirEnsured::try_from(parent)?;
+        AtomicPublication::from((path, bytes, SecurePath::PRIVATE_FILE_MODE))
+            .result
+            .map_err(McpCredentialStorageError::from)?;
         Ok(Self(()))
     }
 }
@@ -112,9 +117,9 @@ impl TryFrom<(&Path, &Path, &[u8])> for ProtectedFileWritten {
         let Some(parent) = path.parent() else {
             return Err(io::Error::other("Vmux Safe Storage path has no parent"));
         };
-        SecurePath::ensure_private_dir(parent)?;
-        SecurePath::restrict_dir(root)?;
-        AtomicFile::write_private(path, bytes)?;
+        PrivateDirEnsured::try_from(parent)?;
+        FileModeSet::try_from((root, SecurePath::PRIVATE_DIR_MODE))?;
+        AtomicPublication::from((path, bytes, SecurePath::PRIVATE_FILE_MODE)).result?;
         Ok(Self(()))
     }
 }
@@ -134,7 +139,7 @@ pub(crate) struct McpAccountRemoved;
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 impl From<&Paths> for McpBackendHandle {
     fn from(paths: &Paths) -> Self {
-        Self(SafeStorageContext::from(paths.application_data()))
+        Self(SafeStorageContext::from(paths.data.clone()))
     }
 }
 

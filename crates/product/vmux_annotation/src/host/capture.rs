@@ -258,7 +258,10 @@ fn enqueue(
     let output_dir = state
         .store_root
         .clone()
-        .unwrap_or_else(|| vmux_profile::Paths::current().profile().join("annotations"))
+        .unwrap_or_else(|| {
+            PathBuf::from(vmux_profile::StateDirectory(&vmux_profile::Paths::from(())))
+                .join("annotations")
+        })
         .join("crops");
     for req in requests.read() {
         sequence.0 = sequence.0.wrapping_add(1);
@@ -347,7 +350,13 @@ fn apply(
                 };
                 let mut buf = Cursor::new(Vec::new());
                 scaled.write_to(&mut buf, ImageFormat::Png).ok()?;
-                vmux_path::AtomicFile::write_with_mode(path, &buf.into_inner(), 0o644).ok()?;
+                vmux_path::AtomicPublication::from((
+                    path.as_path(),
+                    buf.into_inner().as_slice(),
+                    0o644,
+                ))
+                .result
+                .ok()?;
             }
             Some((
                 crop_path.to_string_lossy().into_owned(),
@@ -470,9 +479,11 @@ mod tests {
                 let context = region.context_path.as_deref().expect("context_path");
                 assert!(crop.ends_with("-crop.png"));
                 assert!(context.ends_with("-context.png"));
-                let ctx_bytes =
-                    vmux_path::BoundedFile::read_regular(Path::new(context), 4 * 1024 * 1024)
-                        .unwrap();
+                let ctx_bytes = Vec::<u8>::try_from(vmux_path::BoundedRegular(
+                    Path::new(context),
+                    4 * 1024 * 1024,
+                ))
+                .unwrap();
                 let ctx_img = image::load_from_memory_with_format(&ctx_bytes, ImageFormat::Png)
                     .unwrap()
                     .to_rgba8();

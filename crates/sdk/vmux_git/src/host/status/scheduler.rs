@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_path::PathIdentity;
+use vmux_path::{LexicalPath, PathIdentity};
 
 use crate::core::repository::CatalogPage;
 use crate::event::{FileStatus, GitFileStatus};
@@ -159,7 +159,7 @@ impl Command for SpawnGitStatusTask {
                     };
                     match repo {
                         Ok(repo) => {
-                            let key = PathBuf::from(PathIdentity::resolve(&repo.0));
+                            let key = PathBuf::from(PathIdentity::from(&repo.0));
                             repos
                                 .entry(key)
                                 .or_insert_with(|| (repo, Vec::new()))
@@ -440,7 +440,7 @@ fn submit_requests(
         let key = request
             .repo_root
             .as_ref()
-            .map(|root| PathBuf::from(PathIdentity::lexical(root)));
+            .map(|root| PathBuf::from(PathIdentity::from(LexicalPath(root.as_ref()))));
         if active.contains(&key) {
             continue;
         }

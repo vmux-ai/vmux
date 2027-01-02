@@ -370,7 +370,7 @@ fn drain_watch(
     let storage = accepted
         .map(|accepted| accepted.0.clone())
         .unwrap_or_default();
-    let resolved_root = PathBuf::from(PathIdentity::resolve(storage.root.as_path()));
+    let resolved_root = PathBuf::from(PathIdentity::from(storage.root.as_path()));
     let is_managed = |path: &Path| {
         path.strip_prefix(storage.root.as_path())
             .ok()

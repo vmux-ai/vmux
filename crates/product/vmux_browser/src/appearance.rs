@@ -11,7 +11,7 @@ use vmux_contract::overlay::WindowOverlay;
 use vmux_contract::{AppearanceState, ColorScheme, ResolvedColorScheme, ResolvedScheme};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{UiPageReady, UiStatePlugin, UiStateWrite};
-use vmux_path::{BoundedFile, EntryMetadata};
+use vmux_path::{BoundedRegular, EntryMetadata};
 use vmux_profile::Paths;
 use vmux_ui::i18n::Locale;
 use vmux_ui::theme::{ThemeScheme, ThemeUiState};
@@ -135,12 +135,12 @@ fn webview_ready_send_theme(
     let appearance = appearances.iter().next().unwrap_or(&default_appearance);
     let locale = Locale::from(Some(&appearance.locale));
     let tag = locale.as_ref();
-    let directory = Paths::current().config().join("locales");
+    let directory = Paths::from(()).config.join("locales");
     let mut catalog = None;
     for candidate in [tag, tag.split('-').next().unwrap_or(tag)] {
         let path = directory.join(format!("{candidate}.ftl"));
         if EntryMetadata::try_from(path.as_path()).is_ok_and(|meta| meta.0.is_file())
-            && let Ok(content) = BoundedFile::read_regular_to_string(&path, MAX_CATALOG_BYTES)
+            && let Ok(content) = String::try_from(BoundedRegular(path.as_ref(), MAX_CATALOG_BYTES))
         {
             catalog = Some(content);
             break;
@@ -211,12 +211,12 @@ fn sync_to_cef(
         set_accept_language_list(browsers, &next_accept_language_list);
     }
     let tag = locale.as_ref();
-    let directory = Paths::current().config().join("locales");
+    let directory = Paths::from(()).config.join("locales");
     let mut catalog = None;
     for candidate in [tag, tag.split('-').next().unwrap_or(tag)] {
         let path = directory.join(format!("{candidate}.ftl"));
         if EntryMetadata::try_from(path.as_path()).is_ok_and(|meta| meta.0.is_file())
-            && let Ok(content) = BoundedFile::read_regular_to_string(&path, MAX_CATALOG_BYTES)
+            && let Ok(content) = String::try_from(BoundedRegular(path.as_ref(), MAX_CATALOG_BYTES))
         {
             catalog = Some(content);
             break;

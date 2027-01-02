@@ -19,7 +19,7 @@ pub(crate) type ServiceWriteFn<'a> = Box<dyn FnOnce(&[u8]) -> io::Result<()> + '
 
 impl<'a> From<ServiceFs<'a>> for ServiceWriteFn<'a> {
     fn from(fs: ServiceFs<'a>) -> Self {
-        Box::new(move |contents| vmux_path::AtomicFile::write(fs.0, contents))
+        Box::new(move |contents| vmux_path::AtomicPublication::from((fs.0, contents)).result)
     }
 }
 

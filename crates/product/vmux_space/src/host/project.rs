@@ -93,12 +93,12 @@ impl From<(&[ProjectRow], &RepositoryRoots)> for SpaceProjectCatalog {
                 }
                 projected.path = checkout.to_string_lossy().into_owned();
             } else {
-                projected.path = PathIdentity::resolve(&row.path)
+                projected.path = PathIdentity::from(&row.path)
                     .as_path()
                     .to_string_lossy()
                     .into_owned();
             }
-            projected.display_path = DisplayPath::project(identity);
+            projected.display_path = DisplayPath::from(identity).0;
             projected.is_worktree = checkout != identity;
             candidates.push((Some(identity.clone()), projected));
         }
@@ -169,10 +169,10 @@ impl From<(&[ProjectRow], &[ProjectRow])> for SpaceLayoutProjects {
         }
         let mut rows = Vec::new();
         for root in roots {
-            let root_path = PathIdentity::resolve(&root.path);
+            let root_path = PathIdentity::from(&root.path);
             let Some(index) = source
                 .iter()
-                .position(|row| row.depth == 0 && PathIdentity::resolve(&row.path) == root_path)
+                .position(|row| row.depth == 0 && PathIdentity::from(&row.path) == root_path)
             else {
                 rows.push(root.clone());
                 continue;
@@ -212,7 +212,10 @@ fn sync_catalog(
     registrations: Query<RegistrationData, RegistrationFilter>,
     mut commands: Commands,
 ) {
-    let root = project_roots.single().ok().and_then(|p| p.path().ok());
+    let root = project_roots
+        .single()
+        .ok()
+        .and_then(|p| <&Path>::try_from(p).ok());
     let ready_root =
         root.filter(|root| RootReady::try_from((&registrations, *root)) == Ok(RootReady(true)));
     let mut observed = BTreeMap::new();
@@ -305,11 +308,11 @@ impl
                     if snapshot.hidden.contains(id) {
                         return false;
                     }
-                    let resolved_dir = PathIdentity::resolve(&record.directory);
+                    let resolved_dir = PathIdentity::from(&record.directory);
                     projects.iter().any(|project| {
                         (!project.id.is_empty() && project.id == *id)
                             || Path::new(&project.path) == record.directory
-                            || PathIdentity::resolve(&project.path) == resolved_dir
+                            || PathIdentity::from(&project.path) == resolved_dir
                     })
                 })
             });
@@ -318,11 +321,11 @@ impl
             let path = Path::new(active);
             for (id, record) in &snapshot.projects {
                 let allowed = projects.is_none_or(|projects| {
-                    let resolved_dir = PathIdentity::resolve(&record.directory);
+                    let resolved_dir = PathIdentity::from(&record.directory);
                     projects.iter().any(|project| {
                         (!project.id.is_empty() && project.id == *id)
                             || Path::new(&project.path) == record.directory
-                            || PathIdentity::resolve(&project.path) == resolved_dir
+                            || PathIdentity::from(&project.path) == resolved_dir
                     })
                 });
                 if !allowed {
@@ -344,11 +347,11 @@ impl
         let mut rows = Vec::new();
         for (id, record) in snapshot.projects {
             let allowed = projects.is_none_or(|projects| {
-                let resolved_dir = PathIdentity::resolve(&record.directory);
+                let resolved_dir = PathIdentity::from(&record.directory);
                 projects.iter().any(|project| {
                     (!project.id.is_empty() && project.id == id)
                         || Path::new(&project.path) == record.directory
-                        || PathIdentity::resolve(&project.path) == resolved_dir
+                        || PathIdentity::from(&project.path) == resolved_dir
                 })
             });
             if snapshot.hidden.contains(&id) || !allowed {
@@ -367,7 +370,7 @@ impl
                 label: record.name,
                 display_path: record
                     .repository
-                    .unwrap_or_else(|| DisplayPath::project(&record.directory)),
+                    .unwrap_or_else(|| DisplayPath::from(&record.directory).0),
                 is_active,
                 kind: ProjectRowKind::Project,
                 ..Default::default()

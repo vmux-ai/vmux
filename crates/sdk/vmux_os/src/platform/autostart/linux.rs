@@ -5,7 +5,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Res, Single};
-use vmux_path::{AtomicFile, UserConfigDir};
+use vmux_path::{AtomicPublication, UserConfigDir};
 
 use crate::autostart::{
     AutostartBackend, AutostartBackendKind, AutostartChanged, AutostartConfig, AutostartEnvConfig,
@@ -55,7 +55,8 @@ fn enable(
         let file_name = DesktopFileName::try_from(*config)?;
         let entry = DesktopEntry::try_from(*config)?;
         let path = dir.join(file_name.0);
-        AtomicFile::write(&path, entry.0.as_bytes())
+        AtomicPublication::from((path.as_ref(), entry.0.as_bytes()))
+            .result
             .map_err(|error| AutostartError::from(("write desktop entry", error)))?;
         Ok(AutostartState::Enabled)
     });

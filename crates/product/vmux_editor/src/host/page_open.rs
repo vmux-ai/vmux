@@ -176,7 +176,7 @@ fn resolve_file_target(
     mut record_writer: MessageWriter<RecordVisitRequest>,
     mut commands: Commands,
 ) {
-    let knowledge_root = Paths::current().config().join("knowledge");
+    let knowledge_root = Paths::from(()).config.join("knowledge");
     let knowledge_url = KNOWLEDGE_PAGE_URL.trim_end_matches('/');
     for (entity, task, restoring) in &tasks {
         let Ok((nav, restored, persisted, stack_restoring)) = stacks.get(task.stack) else {
@@ -199,7 +199,7 @@ fn resolve_file_target(
             projects
                 .single()
                 .map_err(ProjectsRootError::from)
-                .and_then(|item| item.path())
+                .and_then(<&Path>::try_from)
                 .map_err(|e| e.to_string()),
             knowledge_root.as_path(),
             knowledge_landing.as_deref(),
@@ -224,8 +224,8 @@ fn resolve_file_target(
             WorkspaceKind::Knowledge
         } else if restoring || stack_restoring {
             persisted.copied().unwrap_or_else(|| {
-                let root = PathIdentity::resolve(&knowledge_root);
-                let resolved = PathIdentity::resolve(&path);
+                let root = PathIdentity::from(&knowledge_root);
+                let resolved = PathIdentity::from(&path);
                 if resolved.as_path().starts_with(root.as_path()) {
                     WorkspaceKind::Knowledge
                 } else {
@@ -376,7 +376,9 @@ struct CodeLanding {
 impl From<&str> for CodeLanding {
     fn from(url: &str) -> Self {
         Self {
-            is_root: vmux_path::NavigationText::new(url).native_root() == Some("file://"),
+            is_root: vmux_path::NavigationAnalysis::from(vmux_path::NavigationText(url))
+                .native_root
+                == Some("file://"),
             requested: url::Url::parse(url).is_ok_and(|parsed| {
                 parsed
                     .query_pairs()
@@ -433,7 +435,9 @@ where
         };
         let mut recent = None;
         for (metadata, visited) in landing.1 {
-            let Some(path) = vmux_path::FileUrl::parse(&metadata.url).and_then(|url| url.path())
+            let Some(path) = vmux_path::FileUrl::try_from(&metadata.url)
+                .and_then(PathBuf::try_from)
+                .ok()
             else {
                 continue;
             };

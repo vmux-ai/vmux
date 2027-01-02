@@ -12,7 +12,7 @@ use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Dirty, JobWake, Revision};
-use vmux_profile::{ActiveProfile, ProfileDirectories};
+use vmux_profile::{ActiveProfile, ProfileDirectories, StateDirectory};
 
 use super::editor::FileView;
 use super::file_lifecycle::EditorFileLoadedSet;
@@ -53,7 +53,7 @@ fn bind(
     mut commands: Commands,
 ) {
     for (entity, directories, root) in &profiles {
-        let path = directories.0.profile().join("folds.ron");
+        let path = PathBuf::from(StateDirectory(&directories.0)).join("folds.ron");
         if root.is_none_or(|root| root.0 != path) {
             commands.entity(entity).insert(Root(path));
         }
@@ -76,7 +76,7 @@ fn attach(
     }
     let ticket = &scope.0;
     for (entity, file, buffer, binding) in &views {
-        let path = PathBuf::from(vmux_path::PathIdentity::resolve(&file.path));
+        let path = PathBuf::from(vmux_path::PathIdentity::from(&file.path));
         if !buffer.is_added()
             && binding.is_some_and(|binding| binding.ticket == *ticket && binding.path == path)
         {
@@ -109,7 +109,7 @@ fn forward(
         if root_path.0 != binding.ticket.path
             || scope.0 != binding.ticket
             || loaded.is_none()
-            || vmux_path::PathIdentity::resolve(&file.path).as_path() != binding.path
+            || vmux_path::PathIdentity::from(&file.path).as_path() != binding.path
         {
             continue;
         }
@@ -150,7 +150,7 @@ fn project(
             .is_ok_and(|(path, scope, loaded)| {
                 path.0 == binding.ticket.path && scope.0 == binding.ticket && loaded.is_some()
             });
-        if !ready || vmux_path::PathIdentity::resolve(&file.path).as_path() != binding.path {
+        if !ready || vmux_path::PathIdentity::from(&file.path).as_path() != binding.path {
             continue;
         }
         let mut record = None;

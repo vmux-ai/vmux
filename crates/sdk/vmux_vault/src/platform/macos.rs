@@ -18,7 +18,7 @@ use crate::storage::keys::{KeyWriteReceipt, LOCKED};
 impl From<()> for EnvConfig {
     fn from((): ()) -> Self {
         Self {
-            home_dir: UserHome::current().map(PathBuf::from),
+            home_dir: UserHome::try_from(()).ok().map(PathBuf::from),
             ..Self::default()
         }
     }

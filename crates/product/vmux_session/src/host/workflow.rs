@@ -199,7 +199,7 @@ fn run(
         .map_or_else(|| AgentId("claude".to_string()), AgentId);
     let cwd = [
         workspace.and_then(|snapshot| snapshot.project_root.as_deref().map(PathBuf::from)),
-        vmux_path::UserHome::current().map(PathBuf::from),
+        vmux_path::UserHome::try_from(()).ok().map(PathBuf::from),
         env::current_dir().ok(),
     ]
     .into_iter()

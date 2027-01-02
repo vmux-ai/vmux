@@ -6,7 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use ron::extensions::Extensions;
 use ron::ser::{self, PrettyConfig};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use vmux_path::{AtomicFile, BoundedFile};
+use vmux_path::{AtomicPublication, BoundedRegular, SecurePath, TempSequence};
 
 use crate::document::{DocumentFormat, DocumentStoreConfig, DocumentStoreError, DocumentWriteMode};
 
@@ -47,8 +47,9 @@ impl<T: Default + DeserializeOwned>
     fn try_from(
         (spec, migrate): (DocumentLoadSpec, Option<fn(u32, &str) -> Result<T, String>>),
     ) -> Result<Self, Self::Error> {
-        let Some(raw) = BoundedFile::read_optional_regular_to_string(&spec.path, spec.max_bytes)
-            .map_err(|error| DocumentStoreError::Io(error.to_string()))?
+        let Some(raw) =
+            Option::<String>::try_from(BoundedRegular(spec.path.as_ref(), spec.max_bytes))
+                .map_err(|error| DocumentStoreError::Io(error.to_string()))?
         else {
             return Ok(Self::Loaded {
                 value: T::default(),
@@ -129,7 +130,7 @@ impl From<&Path> for CorruptBackupPath {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis();
-        let seq = AtomicFile::next_temp_sequence();
+        let seq = TempSequence::from(()).0;
         let mut candidate = OsString::from(path.as_os_str());
         if seq == 0 {
             candidate.push(format!(".corrupt.{timestamp}.bak"));
@@ -139,7 +140,7 @@ impl From<&Path> for CorruptBackupPath {
         let target = PathBuf::from(candidate);
         if target.exists() {
             let mut fallback = OsString::from(path.as_os_str());
-            let extra = AtomicFile::next_temp_sequence();
+            let extra = TempSequence::from(()).0;
             fallback.push(format!(".corrupt.{timestamp}-{extra}.bak"));
             return Self(PathBuf::from(fallback));
         }
@@ -203,16 +204,25 @@ impl TryFrom<DocumentWriteSpec> for DocumentWriteOutcome {
 
     fn try_from(spec: DocumentWriteSpec) -> Result<Self, Self::Error> {
         if spec.skip_unchanged
-            && BoundedFile::read_regular(&spec.path, spec.max_bytes)
+            && Vec::<u8>::try_from(BoundedRegular(spec.path.as_ref(), spec.max_bytes))
                 .is_ok_and(|current| current == spec.bytes)
         {
             return Ok(Self { skipped: true });
         }
         let write_result = match spec.mode {
-            DocumentWriteMode::Default => AtomicFile::write(&spec.path, &spec.bytes),
-            DocumentWriteMode::Private => AtomicFile::write_private(&spec.path, &spec.bytes),
+            DocumentWriteMode::Default => {
+                AtomicPublication::from((spec.path.as_ref(), spec.bytes.as_ref())).result
+            }
+            DocumentWriteMode::Private => {
+                AtomicPublication::from((
+                    spec.path.as_ref(),
+                    spec.bytes.as_ref(),
+                    SecurePath::PRIVATE_FILE_MODE,
+                ))
+                .result
+            }
             DocumentWriteMode::Mode(mode) => {
-                AtomicFile::write_with_mode(&spec.path, &spec.bytes, mode)
+                AtomicPublication::from((spec.path.as_ref(), spec.bytes.as_ref(), mode)).result
             }
         };
         write_result.map_err(|error| DocumentStoreError::Io(error.to_string()))?;

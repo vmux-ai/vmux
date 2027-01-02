@@ -17,7 +17,7 @@ use vmux_manifest::command::{
     ContributedCommand, ContributedPage, ResolvedLocale,
 };
 use vmux_manifest::manifest::FeatureManifest;
-use vmux_path::{NavigationText, UserHome};
+use vmux_path::{LoopbackHost, NavigationAnalysis, NavigationText, UserHome};
 use vmux_ui::i18n::{FormattedText, TranslationValue};
 
 pub(super) struct CommandBarInputPlugin;
@@ -169,7 +169,7 @@ fn open(
     let webview = trigger.event().page;
     let request = &trigger.event().payload;
     let mut custom_keyboard_restore = false;
-    let home = UserHome::current().map(PathBuf::from);
+    let home = UserHome::try_from(()).ok().map(PathBuf::from);
     let value = match (request.value.strip_prefix("file://"), home.as_ref()) {
         (Some("~"), Some(h)) => format!("file://{}", h.display()),
         (Some(path), Some(h)) if let Some(rest) = path.strip_prefix("~/") => {
@@ -202,12 +202,12 @@ fn open(
             .iter()
             .flat_map(|m| m.search_engines.iter())
             .find(|e| e.id == id);
-        let query = NavigationText::new(trimmed);
-        let url = if query.is_data_uri() || (trimmed.contains("://") && query.looks_like_url()) {
+        let query = NavigationAnalysis::from(NavigationText(trimmed));
+        let url = if query.is_data_uri || (trimmed.contains("://") && query.looks_like_url) {
             trimmed.to_string()
-        } else if query.looks_like_url() {
+        } else if query.looks_like_url {
             let host = trimmed.split('/').next().unwrap_or(trimmed);
-            let scheme = if NavigationText::is_loopback_host(host) {
+            let scheme = if bool::from(LoopbackHost(host)) {
                 "http"
             } else {
                 "https"

@@ -233,7 +233,7 @@ impl TryFrom<(&Path, &Path)> for DirectorySymlink {
 
 impl From<&Path> for CanonicalRoot {
     fn from(path: &Path) -> Self {
-        let resolved = PathBuf::from(vmux_path::PathIdentity::resolve(path));
+        let resolved = PathBuf::from(vmux_path::PathIdentity::from(path));
         let text = resolved.to_string_lossy();
         let normalized = WindowsNormalizedPath::try_from(text.as_ref())
             .map(|normalized| PathBuf::from(normalized.display))

@@ -1,5 +1,6 @@
 use std::fs;
 use std::iter;
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
 use bevy_ecs::message::Messages;
@@ -368,7 +369,12 @@ fn project_code_entry_prefers_readme_without_changing_directory_navigation() {
     let directory = vmux_test::TempDir::new("vmux-ed-src-host-page-open-tests").unwrap();
     let readme = directory.path().join("README.md");
     fs::write(&readme, "# Project").unwrap();
-    let url = vmux_path::FileUrl::from_path(directory.path(), None, None, None);
+    let url = String::from(vmux_path::FileUrlLocation(
+        directory.path(),
+        None,
+        None,
+        None,
+    ));
     let normal = FilePageTarget::try_from((
         url.as_str(),
         Ok(directory.path()),
@@ -478,11 +484,13 @@ fn opening_another_file_navigates_the_editor_already_in_the_stack() {
 fn knowledge_page_opens_its_landing_note() {
     let mut stack = EditorStack::showing(KNOWLEDGE_PAGE_URL);
     let page = stack.page();
-    let root = Paths::current().config().join("knowledge");
+    let root = vmux_profile::Paths::from(()).config.join("knowledge");
     let expected = Option::<PathBuf>::from(KnowledgeLanding(&root, iter::empty())).unwrap_or(root);
 
     assert_eq!(
-        vmux_path::FileUrl::parse(&stack.url(page)).and_then(|url| url.path()),
+        vmux_path::FileUrl::try_from(&stack.url(page))
+            .and_then(PathBuf::try_from)
+            .ok(),
         Some(expected)
     );
     assert_eq!(
@@ -522,7 +530,7 @@ fn restoring_a_knowledge_file_accepts_task_or_stack_restore_ownership() {
             .world_mut()
             .entity_mut(stack.stack)
             .insert(WorkspaceKind::Knowledge);
-        let url = vmux_path::FileUrl::from_path(&path, None, None, None);
+        let url = String::from(vmux_path::FileUrlLocation(&path, None, None, None));
         let task = PageOpenFixture::task(&mut stack.app, stack.stack, &url);
         if restore_on_stack {
             stack
@@ -554,11 +562,11 @@ fn knowledge_landing_prefers_the_most_recent_note() {
     fs::write(&older, "older").unwrap();
     fs::write(&recent, "recent").unwrap();
     let older_metadata = PageMetadata {
-        url: vmux_path::FileUrl::from_path(&older, None, None, None),
+        url: String::from(vmux_path::FileUrlLocation(&older, None, None, None)),
         ..Default::default()
     };
     let recent_metadata = PageMetadata {
-        url: vmux_path::FileUrl::from_path(&recent, None, None, None),
+        url: String::from(vmux_path::FileUrlLocation(&recent, None, None, None)),
         ..Default::default()
     };
     let older_visit = LastVisitedAt(10);

@@ -226,8 +226,8 @@ fn prepare(
         return;
     };
     let root = index.root.as_path();
-    let old = PathBuf::from(PathIdentity::resolve(&request.old));
-    let new = PathBuf::from(PathIdentity::resolve(&request.new));
+    let old = PathBuf::from(PathIdentity::from(&request.old));
+    let new = PathBuf::from(PathIdentity::from(&request.new));
     commands.entity(request.entity).remove::<RewriteFailed>();
     let mut post_paths = HashSet::new();
     for (entity, note, parent) in &notes {
@@ -313,8 +313,8 @@ fn apply(
     mut commands: Commands,
 ) {
     let request = trigger.event();
-    let old = PathBuf::from(PathIdentity::resolve(&request.old));
-    let new = PathBuf::from(PathIdentity::resolve(&request.new));
+    let old = PathBuf::from(PathIdentity::from(&request.old));
+    let new = PathBuf::from(PathIdentity::from(&request.new));
     for (entity, patch, parent) in &patches {
         if parent.parent() != request.entity {
             continue;

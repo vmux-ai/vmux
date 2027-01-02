@@ -26,7 +26,7 @@ impl TryFrom<(&Path, &str)> for CredentialRead {
 
     fn try_from((application_data, variable): (&Path, &str)) -> Result<Self, String> {
         let store =
-            CredentialStore::from((Profile::current(), application_data.to_path_buf(), "acp"));
+            CredentialStore::from((Profile::from(()), application_data.to_path_buf(), "acp"));
         match CredentialValue::try_from((&store, variable))
             .map_err(|error| error.to_string())?
             .0

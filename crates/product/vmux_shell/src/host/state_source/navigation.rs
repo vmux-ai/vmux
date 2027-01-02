@@ -76,7 +76,10 @@ impl
         ),
     ) -> Self {
         let title = PagePresentation::from((&metadata, identity)).title;
-        let address = match vmux_path::FileUrl::parse(&metadata.url).and_then(|url| url.path()) {
+        let address = match vmux_path::FileUrl::try_from(&metadata.url)
+            .and_then(PathBuf::try_from)
+            .ok()
+        {
             None if VmuxRoute::try_from(metadata.url.as_str()).is_ok() => {
                 AddressParts::from(metadata.url.as_str())
             }
@@ -96,7 +99,8 @@ impl
                         info.branch.as_str(),
                     ))
                 } else {
-                    let home = vmux_path::UserHome::current()
+                    let home = vmux_path::UserHome::try_from(())
+                        .ok()
                         .map(PathBuf::from)
                         .unwrap_or_default();
                     AddressParts::from((path.as_path(), home.as_path()))

@@ -45,10 +45,10 @@ pub struct Storage {
 
 impl Default for Storage {
     fn default() -> Self {
-        let profile = vmux_profile::Paths::current();
+        let profile = vmux_profile::Paths::from(());
         Self {
-            root: profile.config(),
-            repository: profile.application_data().join("vault"),
+            root: profile.config,
+            repository: profile.data.join("vault"),
         }
     }
 }

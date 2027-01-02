@@ -79,14 +79,15 @@ fn validate(
                 if owner.0 != account
                     || (consent.is_some_and(|c| c.0) && !linked)
                     || stored_scope.0 != scope
-                    || Directory::named(&directory.0).id() != directory.0
+                    || Directory::from(directory.0.as_str()).id != directory.0
                     || !directories.insert(&directory.0)
                 {
                     return Err(Failure::from(FailureKind::InvalidStore));
                 }
             }
             for (owner, directory, _) in &observations {
-                if owner.parent() == operation && Directory::named(&directory.0).id() != directory.0
+                if owner.parent() == operation
+                    && Directory::from(directory.0.as_str()).id != directory.0
                 {
                     return Err(Failure::from(FailureKind::InvalidStore));
                 }

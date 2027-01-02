@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use vmux_path::BoundedFile;
+use vmux_path::BoundedRegular;
 
 use crate::crash::model::{CrashReport, CrashReportFormat, CrashReportSummary, EncodedCrashReport};
 
@@ -28,7 +28,8 @@ impl TryFrom<RetentionQuery<'_>> for RetainedReports {
                 Some("ron") => CrashReportFormat::Ron,
                 _ => continue,
             };
-            let Ok(payload) = BoundedFile::read_regular_to_string(&path, MAX_CRASH_REPORT_BYTES)
+            let Ok(payload) =
+                String::try_from(BoundedRegular(path.as_ref(), MAX_CRASH_REPORT_BYTES))
             else {
                 continue;
             };

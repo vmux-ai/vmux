@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use ron::ser::{self, PrettyConfig};
 use serde::{Deserialize, Serialize};
 use toml::de;
-use vmux_path::{AtomicFile, BoundedFile, FileCodecError, FileLock};
+use vmux_path::{
+    AtomicEncoded, BlockingExclusiveFileLock, BoundedRegular, FileCodecError, FileLock,
+};
 
 use super::io::Migrated;
 use crate::{DotfilesManifest, ToolsManifest};
@@ -231,8 +233,9 @@ impl TryFrom<(&LegacyToolsMigration<'_>, bool)> for Migrated {
         if !has_registry_dir && (tools_ron.exists() || !has_legacy_file) {
             return Ok(Self);
         }
-        let lock = FileLock::open_regular(migration.0.join(".tools.ron.lock"))?;
-        FileLock::lock_exclusive(&lock)?;
+        let lock = FileLock::try_from((migration.0.join(".tools.ron.lock")).as_ref())
+            .map(|lock| lock.0)?;
+        BlockingExclusiveFileLock::try_from(&lock).map(|_| ())?;
         if registry_dir.symlink_metadata().is_ok() {
             if tools_dir.symlink_metadata().is_ok() {
                 return Err(LegacyMigrationError::TargetAlreadyExists {
@@ -252,11 +255,15 @@ impl TryFrom<(&LegacyToolsMigration<'_>, bool)> for Migrated {
         } else {
             return Ok(Self);
         };
-        let parsed = BoundedFile::read_decoded_str(
-            &legacy_source,
+        let parsed = String::try_from(BoundedRegular(
+            legacy_source.as_ref(),
             LegacyToolsMigration::MAX_LEGACY_BYTES,
-            |raw| toml::from_str::<LegacyToolsManifest>(raw),
-        )
+        ))
+        .map_err(FileCodecError::Io)
+        .and_then(|text| {
+            let raw: &str = &text;
+            (toml::from_str::<LegacyToolsManifest>(raw)).map_err(FileCodecError::Decode)
+        })
         .map_err(|error| LegacyMigrationError::from((legacy_source.as_path(), error)))
         .and_then(|manifest| {
             if manifest.version.0 == 1 {
@@ -287,7 +294,12 @@ impl TryFrom<(&LegacyToolsMigration<'_>, bool)> for Migrated {
             packages: legacy.packages,
             dotfiles: legacy.dotfiles,
         };
-        AtomicFile::write_encoded(&tools_ron, &manifest, |manifest| String::try_from(manifest))?;
+        AtomicEncoded::try_from((
+            tools_ron.as_path(),
+            &manifest,
+            |manifest: &ToolsManifest| String::try_from(manifest),
+        ))
+        .map(|_| ())?;
         let mut backup = legacy_source.as_os_str().to_os_string();
         backup.push(".migrated");
         if let Err(error) = fs::rename(&legacy_source, Path::new(&backup)) {
@@ -308,11 +320,18 @@ struct McpConfigMerge<'a> {
 impl From<McpConfigMerge<'_>> for bool {
     fn from(merge: McpConfigMerge<'_>) -> Self {
         let mcp_path = merge.config_dir.join("mcp.ron");
-        let mut config = match BoundedFile::read_optional_decoded_str(
-            &mcp_path,
+        let mut config = match Option::<String>::try_from(BoundedRegular(
+            mcp_path.as_ref(),
             LegacyToolsMigration::MAX_LEGACY_BYTES,
-            |raw| ron::from_str::<MigratedMcpConfigFile>(raw),
-        ) {
+        ))
+        .map_err(FileCodecError::Io)
+        .and_then(|opt| {
+            opt.map(|text| {
+                let raw: &str = &text;
+                (ron::from_str::<MigratedMcpConfigFile>(raw)).map_err(FileCodecError::Decode)
+            })
+            .transpose()
+        }) {
             Ok(Some(parsed)) if parsed.version.0 == 1 => parsed,
             Ok(Some(parsed)) => {
                 bevy_log::warn!(
@@ -367,9 +386,15 @@ impl From<McpConfigMerge<'_>> for bool {
         let pretty = PrettyConfig::new()
             .struct_names(false)
             .separate_tuple_members(true);
-        if let Err(error) = AtomicFile::write_encoded(&mcp_path, &config, |config| {
-            ser::to_string_pretty(config, pretty).map(|encoded| format!("{encoded}\n"))
-        }) {
+        if let Err(error) = AtomicEncoded::try_from((
+            mcp_path.as_path(),
+            &config,
+            |config: &MigratedMcpConfigFile| {
+                ser::to_string_pretty(config, pretty).map(|encoded| format!("{encoded}\n"))
+            },
+        ))
+        .map(|_| ())
+        {
             match error {
                 FileCodecError::Io(error) => {
                     bevy_log::warn!("failed to write migrated {}: {error}", mcp_path.display());

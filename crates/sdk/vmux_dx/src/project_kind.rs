@@ -176,9 +176,8 @@ impl TryFrom<&Path> for MaybeManifest {
         {
             return Ok(Self(None));
         }
-        let source =
-            vmux_path::BoundedFile::read_following_symlinks_to_string(&path, 16 * 1024 * 1024)
-                .map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
+        let source = String::try_from(vmux_path::BoundedSymlink(path.as_ref(), 16 * 1024 * 1024))
+            .map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
         let table: toml::Table = toml::from_str(&source)
             .map_err(|error| format!("Invalid {}: {error}", path.display()))?;
         Ok(Self(Some(ParsedManifest { table })))

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::thread;
 use std::time::Duration;
 
-use vmux_path::{AtomicFile, BoundedFile, FileCodecError};
+use vmux_path::{AtomicPublication, BoundedRegular, FileCodecError};
 
 use super::Status;
 use super::preparation::Owner;
@@ -18,11 +18,15 @@ use crate::{Settings, SettingsPaths};
 impl From<&Settings> for Status {
     fn from(settings: &Settings) -> Self {
         let running = EngineLockHeld::from(settings.directory.join("engine.lock").as_path()).0;
-        let state = BoundedFile::read_decoded(
-            PathBuf::from(StateFile(&settings.directory)),
+        let state = Vec::<u8>::try_from(BoundedRegular(
+            (PathBuf::from(StateFile(&settings.directory))).as_ref(),
             64 * 1024,
-            |bytes| serde_json::from_slice::<State>(bytes),
-        )
+        ))
+        .map_err(FileCodecError::Io)
+        .and_then(|bytes| {
+            let bytes: &[u8] = &bytes;
+            (serde_json::from_slice::<State>(bytes)).map_err(FileCodecError::Decode)
+        })
         .ok();
         let phase = if running {
             match state.as_ref().map(|state| state.phase) {
@@ -62,7 +66,11 @@ impl TryFrom<&Settings> for EngineShutdown {
     fn try_from(settings: &Settings) -> io::Result<Self> {
         let deadline = Timeout::from(Duration::from_secs(75));
         if settings.directory.exists() {
-            AtomicFile::write(settings.directory.join("stop.request"), b"")?;
+            AtomicPublication::from((
+                (settings.directory.join("stop.request")).as_ref(),
+                b"".as_slice(),
+            ))
+            .result?;
         }
         let status = Status::from(settings);
         if status.running
@@ -147,11 +155,18 @@ impl TryFrom<(&Settings, &Owner)> for OwnedShutdown {
             }
             Err(error) => return Err(error),
         };
-        let Some(state) = BoundedFile::read_optional_decoded(
-            PathBuf::from(StateFile(&settings.directory)),
+        let Some(state) = Option::<Vec<u8>>::try_from(BoundedRegular(
+            (PathBuf::from(StateFile(&settings.directory))).as_ref(),
             64 * 1024,
-            |bytes| serde_json::from_slice::<State>(bytes),
-        )
+        ))
+        .map_err(FileCodecError::Io)
+        .and_then(|opt| {
+            opt.map(|bytes| {
+                let bytes: &[u8] = &bytes;
+                (serde_json::from_slice::<State>(bytes)).map_err(FileCodecError::Decode)
+            })
+            .transpose()
+        })
         .map_err(|error| match error {
             FileCodecError::Io(error) => error,
             FileCodecError::Encode(error) | FileCodecError::Decode(error) => {

@@ -47,7 +47,9 @@ fn contribute(
         }
     }
     let query = request.query.trim();
-    if request.start || !vmux_path::NavigationText::new(query).looks_like_path() {
+    if request.start
+        || !vmux_path::NavigationAnalysis::from(vmux_path::NavigationText(query)).looks_like_path
+    {
         return;
     }
     let path = query.to_string();
@@ -118,7 +120,8 @@ fn open(
         None
     } else if let Some(rest) = value.strip_prefix("~/") {
         Some(
-            vmux_path::UserHome::current()
+            vmux_path::UserHome::try_from(())
+                .ok()
                 .map(|home| home.as_path().join(rest))
                 .unwrap_or_else(|| PathBuf::from(value)),
         )
@@ -126,7 +129,8 @@ fn open(
         Some(PathBuf::from(value))
     } else {
         Some(
-            vmux_path::UserHome::current()
+            vmux_path::UserHome::try_from(())
+                .ok()
                 .map(|home| home.as_path().join(value))
                 .unwrap_or_else(|| PathBuf::from(value)),
         )

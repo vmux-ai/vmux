@@ -1,12 +1,13 @@
 use std::io::{self, ErrorKind};
+use std::path::PathBuf;
 
-use vmux_path::{AtomicFile, BoundedFile};
+use vmux_path::{AtomicPublication, BoundedRegular, SecurePath};
 use vmux_profile::mcp_credentials::{
     McpCredentialStorage, McpCredentialStorageError, McpCredentialsLoaded, McpCredentialsRemoved,
     McpCredentialsStored, McpOauthCredentials,
 };
 use vmux_profile::safe_storage::{SafeStorageError, SafeStorageName};
-use vmux_profile::{Paths, Profile};
+use vmux_profile::{Paths, Profile, StateDirectory};
 use vmux_tool::io::MAX_CONFIG_READ_BYTES;
 
 use crate::platform::ClearedFallbackOauthCredentials;
@@ -37,23 +38,23 @@ impl TryFrom<(&McpOauthStorage, &str)> for LoadedOauthCredentials {
     fn try_from((storage, server_id): (&McpOauthStorage, &str)) -> Result<Self, Self::Error> {
         let fallback_path = || {
             let account = format!("{}:{server_id}", storage.profile);
-            storage
-                .paths
-                .profile()
+            PathBuf::from(StateDirectory(&storage.paths))
                 .join("mcp-credentials")
                 .join(format!(
                     "{}.json",
                     SafeStorageName::from(account.as_str()).0
                 ))
         };
-        let read_fallback =
-            || match BoundedFile::read_regular(fallback_path(), MAX_CONFIG_READ_BYTES) {
-                Ok(bytes) => serde_json::from_slice(&bytes)
-                    .map(|value| Self(Some(value)))
-                    .map_err(|err| err.to_string()),
-                Err(err) if err.kind() == ErrorKind::NotFound => Ok(Self(None)),
-                Err(err) => Err(err.to_string()),
-            };
+        let read_fallback = || match Vec::<u8>::try_from(BoundedRegular(
+            (fallback_path()).as_ref(),
+            MAX_CONFIG_READ_BYTES,
+        )) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map(|value| Self(Some(value)))
+                .map_err(|err| err.to_string()),
+            Err(err) if err.kind() == ErrorKind::NotFound => Ok(Self(None)),
+            Err(err) => Err(err.to_string()),
+        };
         match McpCredentialsLoaded::try_from((&storage.storage, server_id)) {
             Ok(McpCredentialsLoaded(Some(value))) => Ok(Self(Some(value))),
             Ok(McpCredentialsLoaded(None)) => read_fallback(),
@@ -74,9 +75,7 @@ impl TryFrom<(&McpOauthStorage, &str, &McpOauthCredentials)> for OauthStorageOut
         (storage, server_id, credentials): (&McpOauthStorage, &str, &McpOauthCredentials),
     ) -> Result<Self, Self::Error> {
         let account = format!("{}:{server_id}", storage.profile);
-        let fallback = storage
-            .paths
-            .profile()
+        let fallback = PathBuf::from(StateDirectory(&storage.paths))
             .join("mcp-credentials")
             .join(format!(
                 "{}.json",
@@ -94,7 +93,14 @@ impl TryFrom<(&McpOauthStorage, &str, &McpOauthCredentials)> for OauthStorageOut
                 fallback
                     .parent()
                     .ok_or_else(|| io::Error::other("MCP credential path has no parent"))
-                    .and_then(|_| AtomicFile::write_private(&fallback, &bytes))
+                    .and_then(|_| {
+                        AtomicPublication::from((
+                            fallback.as_ref(),
+                            bytes.as_ref(),
+                            SecurePath::PRIVATE_FILE_MODE,
+                        ))
+                        .result
+                    })
                     .map_err(|err| err.to_string())?;
                 Ok(Self)
             }
@@ -108,9 +114,7 @@ impl TryFrom<(&McpOauthStorage, &str)> for OauthStorageOutcome {
 
     fn try_from((storage, server_id): (&McpOauthStorage, &str)) -> Result<Self, Self::Error> {
         let account = format!("{}:{server_id}", storage.profile);
-        let fallback_path = storage
-            .paths
-            .profile()
+        let fallback_path = PathBuf::from(StateDirectory(&storage.paths))
             .join("mcp-credentials")
             .join(format!(
                 "{}.json",

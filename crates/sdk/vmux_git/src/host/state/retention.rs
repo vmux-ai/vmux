@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use bevy_app::{App, Plugin, PostUpdate};
 use bevy_ecs::prelude::*;
-use vmux_path::PathIdentity;
+use vmux_path::{LexicalPath, PathIdentity};
 
 use crate::state::{PageControllerState, PageSnapshot};
 
@@ -69,7 +69,7 @@ impl
             &repository.repo_root,
         ] {
             if !path.is_empty() {
-                let lexical = PathBuf::from(PathIdentity::lexical(path));
+                let lexical = PathBuf::from(PathIdentity::from(LexicalPath(path.as_ref())));
                 let identity = match source {
                     Some(source) if lexical == source.requested => source.request.clone(),
                     Some(source) => source.root.clone(),
@@ -147,7 +147,7 @@ impl TryFrom<(&mut Query<'_, '_, RetainedPageData>, &str)> for RestoredPage {
     fn try_from(
         (entries, path): (&mut Query<'_, '_, RetainedPageData>, &str),
     ) -> Result<Self, Self::Error> {
-        let requested = PathBuf::from(PathIdentity::lexical(path));
+        let requested = PathBuf::from(PathIdentity::from(LexicalPath(path.as_ref())));
         for mut entry in entries.iter_mut() {
             let matches = entry
                 .source
@@ -195,7 +195,7 @@ fn evict_retained_pages(
             commands.entity(entity).despawn();
             continue;
         };
-        let root = PathIdentity::lexical(&repository.repo_root);
+        let root = PathIdentity::from(LexicalPath(repository.repo_root.as_ref()));
         retained.push((touched.0, entity, root));
     }
     retained.sort_by_key(|(touched, _, _)| Reverse(*touched));

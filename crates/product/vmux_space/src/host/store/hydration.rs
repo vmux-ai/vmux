@@ -14,14 +14,13 @@ use bevy_world_serialization::serde::WorldDeserializer;
 use serde::de::DeserializeSeed;
 use vmux_contract::store::{WorkspaceRestore, WorkspaceRestoreValidator, WorkspaceStore};
 use vmux_ecs::EntityTarget;
-use vmux_path::AtomicFile;
+use vmux_path::{AtomicPublication, BoundedSymlink};
 use vmux_store::{AutoSave, Save, State, ValidatedRestore};
 
 use super::super::restored::Snapshot;
 use super::recovery::{Warning, WorkspaceLoadRefused};
 use super::schema::STORE_SCHEMA_VERSION;
 use crate::platform::{MAX_STORE_BYTES, ResetBackupPath, StoreBytes};
-use vmux_path::BoundedFile;
 
 pub(super) struct WorkspaceHydrationPlugin;
 
@@ -252,13 +251,17 @@ fn restore_failed(
         .path
         .with_extension(format!("ron.restore-failed-{stamp}"));
     let copy_result = StoreBytes::try_from(request.path.as_path()).and_then(|StoreBytes(body)| {
-        AtomicFile::write(&backup, &body)?;
+        AtomicPublication::from((backup.as_ref(), body.as_ref())).result?;
         let version = PathBuf::from(StoreFiles(&request.path));
         match StoreBytes::try_from(version.as_path()) {
             Ok(StoreBytes(version)) => {
                 let mut backup_version = backup.as_os_str().to_os_string();
                 backup_version.push(".version");
-                AtomicFile::write(PathBuf::from(backup_version), &version)
+                AtomicPublication::from((
+                    (PathBuf::from(backup_version)).as_ref(),
+                    version.as_ref(),
+                ))
+                .result
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
             Err(error) => Err(error),
@@ -339,10 +342,10 @@ impl From<StoreFiles<'_>> for PathBuf {
 
 impl From<StoreFiles<'_>> for Option<u32> {
     fn from(files: StoreFiles<'_>) -> Self {
-        BoundedFile::read_following_symlinks_to_string(
+        String::try_from(BoundedSymlink(
             PathBuf::from(files).as_path(),
             MAX_STORE_BYTES,
-        )
+        ))
         .ok()
         .and_then(|value| value.trim().parse::<u32>().ok())
     }
@@ -361,9 +364,10 @@ impl TryFrom<StoreFiles<'_>> for () {
     type Error = io::Error;
 
     fn try_from(files: StoreFiles<'_>) -> io::Result<Self> {
-        AtomicFile::write(
-            PathBuf::from(files),
+        AtomicPublication::from((
+            (PathBuf::from(files)).as_ref(),
             STORE_SCHEMA_VERSION.to_string().as_bytes(),
-        )
+        ))
+        .result
     }
 }

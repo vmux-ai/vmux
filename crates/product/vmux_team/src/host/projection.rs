@@ -435,7 +435,7 @@ fn sync_profiles(
     let (Ok(active), Ok(root)) = (active.single(), roots.single()) else {
         return;
     };
-    let directory = active.0.id();
+    let directory = active.0.id.as_str();
     let Some(name) = profiles.iter().find_map(|(profile_id, name, owner)| {
         if profile_id.0 != directory {
             return None;
@@ -483,9 +483,9 @@ mod tests {
         let mut app = App::new();
         app.add_systems(Update, sync_user_profile_name);
         app.world_mut().spawn((
-            ActiveProfile(StoredProfile::current()),
+            ActiveProfile(StoredProfile::from(())),
             Name::new("Personal"),
-            ProfileDirectories(Paths::current()),
+            ProfileDirectories(Paths::from(())),
         ));
         let user = app
             .world_mut()
@@ -511,7 +511,7 @@ mod tests {
         let root = app.world_mut().spawn((Root, Active, Ready)).id();
         let account = app.world_mut().spawn((Account, ChildOf(root))).id();
         app.world_mut()
-            .spawn(ActiveProfile(StoredProfile::named("personal")));
+            .spawn(ActiveProfile(StoredProfile::from("personal")));
         let canonical = app
             .world_mut()
             .spawn((

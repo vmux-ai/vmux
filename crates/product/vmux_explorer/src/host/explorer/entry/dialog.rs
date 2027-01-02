@@ -70,7 +70,7 @@ fn open_file_prompt(
     } else {
         selected
             .parent()
-            .filter(|parent| vmux_path::ScopedPath::resolve(root, parent).is_ok())
+            .filter(|parent| vmux_path::ScopedPath::try_from((root, *parent)).is_ok())
             .map(Path::to_path_buf)
             .unwrap_or_else(|| root.to_path_buf())
     };
@@ -129,7 +129,7 @@ fn open_directory_prompt(
     } else {
         selected
             .parent()
-            .filter(|parent| vmux_path::ScopedPath::resolve(root, parent).is_ok())
+            .filter(|parent| vmux_path::ScopedPath::try_from((root, *parent)).is_ok())
             .map(Path::to_path_buf)
             .unwrap_or_else(|| root.to_path_buf())
     };

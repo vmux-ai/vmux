@@ -3,7 +3,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::Instant;
 
-use vmux_path::BoundedFile;
+use vmux_path::BoundedRegular;
 
 use super::proc_codec::{ProcCmdline, ProcStat, ProcStatus, ProcUptime};
 use crate::host::process_sampler::{LocalProcess, ProcSample, ProcessSnapshot};
@@ -190,7 +190,8 @@ impl TryFrom<(&ProcDir, u32)> for ProcStat {
 
     fn try_from((proc_dir, pid): (&ProcDir, u32)) -> Result<Self, Self::Error> {
         let path = proc_dir.0.join(pid.to_string()).join("stat");
-        let bytes = BoundedFile::read_regular(&path, ProcDir::MAX_STAT_BYTES).map_err(|_| ())?;
+        let bytes = Vec::<u8>::try_from(BoundedRegular(path.as_ref(), ProcDir::MAX_STAT_BYTES))
+            .map_err(|_| ())?;
         let text = String::from_utf8_lossy(&bytes);
         let stat = Self::try_from(text.as_ref()).map_err(|_| ())?;
         (stat.pid == pid).then_some(stat).ok_or(())
@@ -202,7 +203,8 @@ impl TryFrom<(&ProcDir, u32)> for ProcStatus {
 
     fn try_from((proc_dir, pid): (&ProcDir, u32)) -> Result<Self, Self::Error> {
         let path = proc_dir.0.join(pid.to_string()).join("status");
-        let bytes = BoundedFile::read_regular(&path, ProcDir::MAX_STATUS_BYTES).map_err(|_| ())?;
+        let bytes = Vec::<u8>::try_from(BoundedRegular(path.as_ref(), ProcDir::MAX_STATUS_BYTES))
+            .map_err(|_| ())?;
         let text = String::from_utf8_lossy(&bytes);
         Self::try_from(text.as_ref()).map_err(|_| ())
     }
@@ -213,7 +215,8 @@ impl TryFrom<(&ProcDir, u32)> for ProcCmdline {
 
     fn try_from((proc_dir, pid): (&ProcDir, u32)) -> Result<Self, Self::Error> {
         let path = proc_dir.0.join(pid.to_string()).join("cmdline");
-        let bytes = BoundedFile::read_regular(&path, ProcDir::MAX_CMDLINE_BYTES).map_err(|_| ())?;
+        let bytes = Vec::<u8>::try_from(BoundedRegular(path.as_ref(), ProcDir::MAX_CMDLINE_BYTES))
+            .map_err(|_| ())?;
         Self::try_from(bytes.as_slice()).map_err(|_| ())
     }
 }
@@ -221,7 +224,7 @@ impl TryFrom<(&ProcDir, u32)> for ProcCmdline {
 impl From<&ProcDir> for ProcUptime {
     fn from(proc_dir: &ProcDir) -> Self {
         let path = proc_dir.0.join("uptime");
-        BoundedFile::read_regular_to_string(&path, ProcDir::MAX_UPTIME_BYTES)
+        String::try_from(BoundedRegular(path.as_ref(), ProcDir::MAX_UPTIME_BYTES))
             .ok()
             .and_then(|text| Self::try_from(text.as_str()).ok())
             .unwrap_or(Self { seconds: 0 })

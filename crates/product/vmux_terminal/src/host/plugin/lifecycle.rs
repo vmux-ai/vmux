@@ -278,7 +278,7 @@ fn respond_stack_spawn(
                     .and_then(|name| name.to_str())
                     .filter(|name| !name.is_empty())
                     .map(str::to_string)
-                    .unwrap_or_else(|| vmux_path::DisplayPath::project(cwd));
+                    .unwrap_or_else(|| vmux_path::DisplayPath::from(cwd).0);
                 format!("Terminal ({label})")
             })
             .unwrap_or_else(|| "Terminal".to_string());

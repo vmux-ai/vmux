@@ -336,7 +336,7 @@ fn arm_recording_profile_guard(
         guard.0 = Some(RecordingProfileScope {
             entity: EntityTarget::new(current.entity),
             identity: current.profile.0.clone(),
-            namespace: current.directories.0.shared_data(),
+            namespace: current.directories.0.data.clone(),
         });
     }
 }
@@ -374,7 +374,7 @@ fn watch_recording_profile(
     let valid = profiles
         .get(Entity::from(scope.entity))
         .is_ok_and(|(profile, paths)| {
-            profile.0 == scope.identity && paths.0.shared_data() == scope.namespace
+            profile.0 == scope.identity && paths.0.data.clone() == scope.namespace
         });
     if !valid {
         if active {

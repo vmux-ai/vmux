@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use bevy_app::prelude::*;
 use bevy_ecs::component::Components;
 use bevy_ecs::prelude::*;
@@ -8,7 +10,7 @@ use vmux_contract::store::{
     WorkspaceStored,
 };
 use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState};
-use vmux_profile::{ActiveProfile, ActiveProfileQuery, SessionEnvironment};
+use vmux_profile::{ActiveProfile, ActiveProfileQuery, SessionEnvironment, StoreDirectory};
 use vmux_store::{AutoSave, FilePath, Phase, Save, State};
 
 use super::super::hydration::RestoreFailure;
@@ -72,7 +74,8 @@ fn admit(
         seen.push(request.clone());
         let profile_ok = current.as_ref().is_some_and(|profile| {
             profile.entity == request.profile
-                && profile.directories.0.store().join("store.ron") == request.path
+                && PathBuf::from(StoreDirectory(&profile.directories.0)).join("store.ron")
+                    == request.path
         });
         let blocked = SessionEnvironment::from(()).test
             || refused.is_some()

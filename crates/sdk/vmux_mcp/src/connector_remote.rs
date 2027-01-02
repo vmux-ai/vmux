@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -14,7 +15,7 @@ use vmux_profile::mcp_credentials::{
     McpCredentialsStored, McpOauthCredentials, McpResourceAuthorized, McpTokenExpiringSoon,
     McpTokenExpiry,
 };
-use vmux_profile::{McpCredentials, Paths};
+use vmux_profile::{McpCredentials, Paths, StateDirectory};
 
 use crate::mcp_config::ServerSpec;
 use crate::proxy::McpConfigLoader;
@@ -95,11 +96,11 @@ impl TryFrom<&ConnectorAuth> for LoadedConnectorEndpoint {
     type Error = String;
 
     fn try_from(auth: &ConnectorAuth) -> Result<Self, Self::Error> {
-        let paths = Paths::current();
+        let paths = Paths::from(());
         let crate::proxy::ResolvedConfigServers(servers, _) =
             crate::proxy::ResolvedConfigServers::try_from(&McpConfigLoader {
-                config_dir: paths.config(),
-                profile_dir: paths.profile(),
+                config_dir: paths.config.clone(),
+                profile_dir: PathBuf::from(StateDirectory(&paths)),
                 cwd: None,
             })?;
         let server = servers

@@ -170,8 +170,8 @@ fn bootstrap_preserves_profile_identity_and_refuses_existing_or_restored_spaces(
     for case in 0..3 {
         let mut fixture = IdentityFixture::new();
         fixture.app.world_mut().spawn((
-            ActiveProfile(EcsProfile::current()),
-            ProfileDirectories(Paths::current()),
+            ActiveProfile(EcsProfile::from(())),
+            ProfileDirectories(Paths::from(())),
             Name::new("Team"),
         ));
         if case == 1 {

@@ -212,7 +212,12 @@ fn ProjectGit(root: String, repository: Option<RepositorySummary>, loading: bool
 fn ProjectCode(root: String, name: String) -> Element {
     let url = format!(
         "{}?vmux-entry=1",
-        vmux_path::FileUrl::from_path(Path::new(&root), None, None, None)
+        String::from(vmux_path::FileUrlLocation(
+            Path::new(&root),
+            None,
+            None,
+            None
+        ))
     );
     rsx! {
         ProjectSection { title: translate("editor-editor"), count: 0,

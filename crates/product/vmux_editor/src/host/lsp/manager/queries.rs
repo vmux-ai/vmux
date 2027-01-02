@@ -59,7 +59,7 @@ impl<'a>
             return Self(false);
         };
         let snapshot = entry.snapshot;
-        let wanted = PathIdentity::resolve(path);
+        let wanted = PathIdentity::from(path);
         for (owner, version, document, buffer_path, source_known) in &snapshot.0 {
             if buffer_path != wanted.as_path() {
                 continue;
@@ -71,7 +71,7 @@ impl<'a>
                 return Self(false);
             };
             if row.editor.core.revision.content != *version
-                || PathIdentity::resolve(&row.view.path) != wanted
+                || PathIdentity::from(&row.view.path) != wanted
                 || row.binding.map(|b| b.0) != *document
             {
                 return Self(false);
@@ -106,15 +106,14 @@ impl<'a>
             &'a Query<'_, '_, DocumentEntry>,
         ),
     ) -> Self {
-        let target = PathIdentity::resolve(path);
+        let target = PathIdentity::from(path);
         if let Some(server) = server {
             if lookup.key(server).is_none() {
                 return Self(None);
             }
             let mut found = None;
             for entry in documents {
-                if entry.parent.parent() != server || PathIdentity::resolve(&entry.path.0) != target
-                {
+                if entry.parent.parent() != server || PathIdentity::from(&entry.path.0) != target {
                     continue;
                 }
                 if found.is_some() {
@@ -126,7 +125,7 @@ impl<'a>
         }
         let mut found = None;
         for entry in documents {
-            if PathIdentity::resolve(&entry.path.0) != target {
+            if PathIdentity::from(&entry.path.0) != target {
                 continue;
             }
             if found.is_some() {

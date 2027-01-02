@@ -8,7 +8,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliInvocation, CliOutcome};
 use vmux_ecs::{CreatedAt, Cwd, OperationBundle, OperationState};
-use vmux_path::BoundedFile;
+use vmux_path::BoundedRegular;
 
 use crate::Result;
 use crate::environment::{CommandSpec, Environment};
@@ -281,10 +281,10 @@ impl TryFrom<&Path> for WorkflowYamlText {
         if metadata.len() > MAX_WORKFLOW_BYTES {
             return Err(format!("Workflow file exceeds 1 MiB: {}", path.display()).into());
         }
-        Ok(Self(BoundedFile::read_regular_to_string(
+        Ok(Self(String::try_from(BoundedRegular(
             path,
             MAX_WORKFLOW_BYTES,
-        )?))
+        ))?))
     }
 }
 

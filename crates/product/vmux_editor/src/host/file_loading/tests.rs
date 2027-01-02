@@ -104,7 +104,7 @@ impl Host {
 #[test]
 fn loaded_editor_projects_fold_preferences_from_the_same_native_runtime() {
     let mut host = Host::new("file.rs", "fn main() {\n    work();\n}\n");
-    let path = PathBuf::from(vmux_path::PathIdentity::resolve(
+    let path = PathBuf::from(vmux_path::PathIdentity::from(
         host.directory.path().join("file.rs"),
     ));
     let store = host.directory.path().join("folds.ron");
@@ -121,7 +121,7 @@ fn loaded_editor_projects_fold_preferences_from_the_same_native_runtime() {
         .insert_resource(FileWake(wake));
     host.app
         .world_mut()
-        .spawn((Root(store), ActiveProfile(Profile::current())));
+        .spawn((Root(store), ActiveProfile(Profile::from(()))));
     host.app.update();
     host.ready();
     loop {

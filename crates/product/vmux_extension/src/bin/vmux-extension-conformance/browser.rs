@@ -12,7 +12,7 @@ use vmux_extension::platform::{
     DebugCefFrameworkLinked, ProcessExists, ProcessKilled, ProcessTerminated,
     SUPPORTS_PROCESS_SIGNALS, VmuxDataDir,
 };
-use vmux_path::SecurePath;
+use vmux_path::{FileModeSet, PrivateDirEnsured, SecurePath};
 
 use super::CHROMIUM_MAJOR;
 use super::fixture;
@@ -114,7 +114,9 @@ pub(super) fn persist_diagnostics(
     if destination.exists() {
         fs::remove_dir_all(&destination).map_err(|error| error.to_string())?;
     }
-    SecurePath::ensure_private_dir(&destination).map_err(|error| error.to_string())?;
+    PrivateDirEnsured::try_from(destination.as_ref())
+        .map(|_| ())
+        .map_err(|error| error.to_string())?;
     copy_diagnostic_file(stderr_path, &destination.join("stderr.log"))?;
     if let Some(home) = vmux_home {
         let data = vmux_data_dir(home)?;
@@ -233,10 +235,14 @@ fn copy_diagnostic_directory(source: &Path, destination: &Path) -> Result<(), St
 
 fn copy_diagnostic_file(source: &Path, destination: &Path) -> Result<(), String> {
     if let Some(parent) = destination.parent() {
-        SecurePath::ensure_private_dir(parent).map_err(|error| error.to_string())?;
+        PrivateDirEnsured::try_from(parent.as_ref())
+            .map(|_| ())
+            .map_err(|error| error.to_string())?;
     }
     match fs::copy(source, destination) {
-        Ok(_) => SecurePath::restrict_file(destination).map_err(|error| error.to_string()),
+        Ok(_) => FileModeSet::try_from((destination.as_path(), SecurePath::PRIVATE_FILE_MODE))
+            .map(|_| ())
+            .map_err(|error| error.to_string()),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error.to_string()),
     }

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use vmux_job::process::Reaper;
 #[cfg(test)]
 use vmux_process::Signal;
-use vmux_profile::{InheritedServiceEnvironment, Product, ServicePaths};
+use vmux_profile::{BUILD_PROFILE, InheritedServiceEnvironment, Product, ServicePaths};
 use vmux_transport::DeviceId;
 
 use super::sm_app_service::AppService;
@@ -144,9 +144,9 @@ impl TryFrom<(&LaunchAgent, &Path)> for InstalledAgent {
 
     fn try_from((agent, binary_path): (&LaunchAgent, &Path)) -> io::Result<Self> {
         let plist = PathBuf::try_from(agent)?;
-        fs::create_dir_all(ServicePaths::dir())?;
-        fs::create_dir_all(ServicePaths::log_dir())?;
-        let log = ServicePaths::current().log();
+        fs::create_dir_all(ServicePaths::from(()).dir)?;
+        fs::create_dir_all(ServicePaths::from(()).log_dir)?;
+        let log = ServicePaths::from(()).log;
         let _ = ReconciledPlist::try_from((agent, plist.as_path(), binary_path, log.as_path()))?;
         let _ = BootstrappedPlist::try_from(LaunchdPlist(&plist))?;
         Ok(Self(plist))
@@ -174,10 +174,10 @@ impl TryFrom<(&LaunchAgent, &Path)> for RunningAgent {
     type Error = io::Error;
 
     fn try_from((agent, binary_path): (&LaunchAgent, &Path)) -> io::Result<Self> {
-        fs::create_dir_all(ServicePaths::dir())?;
-        fs::create_dir_all(ServicePaths::log_dir())?;
+        fs::create_dir_all(ServicePaths::from(()).dir)?;
+        fs::create_dir_all(ServicePaths::from(()).log_dir)?;
         let plist = PathBuf::try_from(agent)?;
-        let log = ServicePaths::current().log();
+        let log = ServicePaths::from(()).log;
         let rewrote =
             ReconciledPlist::try_from((agent, plist.as_path(), binary_path, log.as_path()))?.0;
         if rewrote {
@@ -191,7 +191,7 @@ impl TryFrom<(&LaunchAgent, &Path)> for RunningAgent {
 
 impl From<()> for DefaultManagedAgent {
     fn from((): ()) -> Self {
-        if ServicePaths::build_profile() == "release" && !InheritedServiceEnvironment::from(()).0 {
+        if BUILD_PROFILE == "release" && !InheritedServiceEnvironment::from(()).0 {
             Self(ManagedAgent(Some(LaunchAgent::from("release"))))
         } else {
             Self(ManagedAgent(None))
@@ -283,12 +283,11 @@ impl TryFrom<(&Backend, &DaemonBinary)> for ServiceRegistered {
                         .map(|_| ())
                         .map_err(RegistrationError::from)
                 }
-                RegistrationStep::EnsureLaunchAgent => RunningAgent::try_from((
-                    &LaunchAgent::from(ServicePaths::build_profile()),
-                    binary.0.as_path(),
-                ))
-                .map(|_| ())
-                .map_err(RegistrationError::from),
+                RegistrationStep::EnsureLaunchAgent => {
+                    RunningAgent::try_from((&LaunchAgent::from(BUILD_PROFILE), binary.0.as_path()))
+                        .map(|_| ())
+                        .map_err(RegistrationError::from)
+                }
             };
             step_result?;
         }
@@ -300,8 +299,7 @@ impl TryFrom<()> for CliBeforeStop {
     type Error = io::Error;
 
     fn try_from((): ()) -> io::Result<Self> {
-        let detached =
-            ServicePaths::build_profile() != "release" || InheritedServiceEnvironment::from(()).0;
+        let detached = BUILD_PROFILE != "release" || InheritedServiceEnvironment::from(()).0;
         if !detached {
             let _ = BootedOutAgent::try_from(&LaunchAgent::default())?;
         }
@@ -317,8 +315,7 @@ impl TryFrom<(fn() -> bool, fn() -> io::Result<()>)> for CliStartService {
             return Ok(Self(0));
         }
         let binary = DaemonBinary::try_from(())?;
-        let detached =
-            ServicePaths::build_profile() != "release" || InheritedServiceEnvironment::from(()).0;
+        let detached = BUILD_PROFILE != "release" || InheritedServiceEnvironment::from(()).0;
         if detached {
             <()>::try_from(Reaper(
                 DetachedServiceChild::try_from(binary.0.as_path())?.0,

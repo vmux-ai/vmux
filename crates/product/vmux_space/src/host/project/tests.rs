@@ -300,7 +300,7 @@ fn git_projects_show_top_level_repositories_once() {
         String::from(&IdenticonSpec::from(projection[0].as_ref())),
         String::from(&IdenticonSpec::from(cloud_path.as_ref()))
     );
-    assert_eq!(projection[0].display_path, DisplayPath::project(cloud));
+    assert_eq!(projection[0].display_path, DisplayPath::from(&cloud).0);
 }
 
 #[test]

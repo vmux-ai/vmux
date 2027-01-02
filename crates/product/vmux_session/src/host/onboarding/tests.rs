@@ -28,7 +28,9 @@ fn load_draft(path: &Path) -> Draft {
 
 fn save_draft(draft: &Draft, path: &Path) -> Result<(), String> {
     let bytes = serde_json::to_vec(draft).map_err(|error| error.to_string())?;
-    vmux_path::AtomicFile::write(path, &bytes).map_err(|error| error.to_string())
+    vmux_path::AtomicPublication::from((path, bytes.as_slice()))
+        .result
+        .map_err(|error| error.to_string())
 }
 
 struct Setup {

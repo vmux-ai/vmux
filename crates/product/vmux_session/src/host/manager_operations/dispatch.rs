@@ -88,7 +88,7 @@ fn stage(
         };
         let profile_ok = *context == active_context
             && current.as_ref().is_some_and(|p| {
-                p.entity == Entity::from(*profile) && p.profile.0.id() == profile_id.0
+                p.entity == Entity::from(*profile) && p.profile.0.id == profile_id.0
             });
         if !profile_ok {
             commands
@@ -194,7 +194,7 @@ fn archive(
         };
         let profile_ok = *context == active_context
             && current.as_ref().is_some_and(|p| {
-                p.entity == Entity::from(*profile) && p.profile.0.id() == profile_id.0
+                p.entity == Entity::from(*profile) && p.profile.0.id == profile_id.0
             });
         if !profile_ok {
             commands
@@ -286,7 +286,7 @@ fn cleanup(
         };
         let profile_ok = *context == active_context
             && current.as_ref().is_some_and(|p| {
-                p.entity == Entity::from(*profile) && p.profile.0.id() == profile_id.0
+                p.entity == Entity::from(*profile) && p.profile.0.id == profile_id.0
             });
         if !target_ok || !profile_ok {
             commands
@@ -344,7 +344,7 @@ fn restore(
     for (entity, target, kind, id, profile, profile_id, context) in &operations {
         let profile_ok = *context == active_context
             && current.as_ref().is_some_and(|p| {
-                p.entity == Entity::from(*profile) && p.profile.0.id() == profile_id.0
+                p.entity == Entity::from(*profile) && p.profile.0.id == profile_id.0
             });
         if tombstones.get(Entity::from(*target)) != Ok((kind, id)) || !profile_ok {
             commands

@@ -328,22 +328,26 @@ pub const STORAGE_CATALOG: &[StorageEntry] = &[
 #[derive(Clone, Copy, Debug)]
 pub struct Storage<'a>(pub &'a Paths);
 
-impl Paths {
-    pub fn storage(&self) -> Storage<'_> {
-        Storage(self)
-    }
-}
-
 impl Storage<'_> {
     pub const WINDOW_STATE: &'static str = "window-state.json";
     pub const FLAG_OVERRIDES: &'static str = "flag_overrides.json";
+}
 
-    pub fn agent_approvals(self) -> PathBuf {
-        self.0.profile().join("agent-approvals.ron")
+#[derive(Clone, Copy, Debug)]
+pub struct AgentApprovalsFile<'a>(pub &'a Paths);
+
+impl From<AgentApprovalsFile<'_>> for PathBuf {
+    fn from(AgentApprovalsFile(paths): AgentApprovalsFile<'_>) -> Self {
+        Self::from(crate::StateDirectory(paths)).join("agent-approvals.ron")
     }
+}
 
-    pub fn container_settings(self) -> PathBuf {
-        self.0.shared_data().join("containers").join("settings.ron")
+#[derive(Clone, Copy, Debug)]
+pub struct ContainerSettingsFile<'a>(pub &'a Paths);
+
+impl From<ContainerSettingsFile<'_>> for PathBuf {
+    fn from(ContainerSettingsFile(paths): ContainerSettingsFile<'_>) -> Self {
+        paths.data.join("containers").join("settings.ron")
     }
 }
 
@@ -352,7 +356,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
-    use crate::Profile;
+    use crate::{Isolated, Profile, StateDirectory};
 
     #[test]
     fn storage_catalog_has_unique_ids_and_non_empty_fields() {
@@ -372,15 +376,14 @@ mod tests {
     #[test]
     fn profile_storage_resolves_canonical_and_legacy_paths() {
         let root = tempfile::tempdir().unwrap();
-        let paths = Paths::isolated_at(Profile::named("work"), root.path().to_path_buf());
-        let storage = paths.storage();
+        let paths = Paths::from((Isolated, Profile::from("work"), root.path().to_path_buf()));
         assert_eq!(
-            storage.agent_approvals(),
-            paths.profile().join("agent-approvals.ron")
+            PathBuf::from(AgentApprovalsFile(&paths)),
+            PathBuf::from(StateDirectory(&paths)).join("agent-approvals.ron")
         );
         assert_eq!(
-            storage.container_settings(),
-            paths.shared_data().join("containers/settings.ron")
+            PathBuf::from(ContainerSettingsFile(&paths)),
+            paths.data.join("containers/settings.ron")
         );
     }
 }

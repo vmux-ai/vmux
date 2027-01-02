@@ -69,13 +69,13 @@ pub struct WatchTargetFile(pub PathBuf);
 
 impl From<PathBuf> for WatchTargetFile {
     fn from(path: PathBuf) -> Self {
-        Self(PathBuf::from(PathIdentity::resolve(path)))
+        Self(PathBuf::from(PathIdentity::from(path)))
     }
 }
 
 impl From<&Path> for WatchTargetFile {
     fn from(path: &Path) -> Self {
-        Self(PathBuf::from(PathIdentity::resolve(path)))
+        Self(PathBuf::from(PathIdentity::from(path)))
     }
 }
 
@@ -152,7 +152,7 @@ impl Default for SuppressWatchPath {
 impl From<PathBuf> for SuppressWatchPath {
     fn from(path: PathBuf) -> Self {
         Self {
-            path: PathBuf::from(PathIdentity::resolve(path)),
+            path: PathBuf::from(PathIdentity::from(path)),
             ..Self::default()
         }
     }
@@ -161,7 +161,7 @@ impl From<PathBuf> for SuppressWatchPath {
 impl From<&Path> for SuppressWatchPath {
     fn from(path: &Path) -> Self {
         Self {
-            path: PathBuf::from(PathIdentity::resolve(path)),
+            path: PathBuf::from(PathIdentity::from(path)),
             ..Self::default()
         }
     }
@@ -264,7 +264,7 @@ impl FileWatchEvent {
                 let paths = event
                     .paths
                     .into_iter()
-                    .map(|path| PathBuf::from(PathIdentity::resolve(path)))
+                    .map(|path| PathBuf::from(PathIdentity::from(path)))
                     .collect();
                 Some(Self {
                     paths,

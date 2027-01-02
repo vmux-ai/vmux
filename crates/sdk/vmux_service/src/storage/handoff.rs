@@ -5,7 +5,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use vmux_api::protocol::ClientMessage;
-use vmux_profile::{DataLease, Paths, Product};
+use vmux_profile::{
+    ActiveLeaseBuild, DataLease, DesktopLease, Paths, Product, RuntimeActivated, RuntimeData,
+};
 use vmux_transport::service::{
     ServiceClientBlockingWrite, ServiceCodec, ServiceMessageBlockingRead,
 };
@@ -19,20 +21,22 @@ impl TryFrom<()> for RuntimeHandoff {
     type Error = io::Error;
 
     fn try_from((): ()) -> io::Result<Self> {
-        let mut lease = DataLease::reserve_desktop()?;
-        match lease.activate_runtime() {
-            Ok(()) => return Ok(Self(lease)),
+        let mut lease = DataLease::try_from(DesktopLease)?;
+        match RuntimeActivated::try_from(&mut lease) {
+            Ok(RuntimeActivated) => return Ok(Self(lease)),
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
             Err(error) => return Err(error),
         }
-        let build = lease.active_build()?;
-        let data = Paths::current().shared_data();
-        let directory = Paths::runtime_data_for(&data, &build).join("services");
+        let build = String::try_from(ActiveLeaseBuild(&lease))?;
+        let data = Paths::from(()).data;
+        let directory = RuntimeData::from((data.as_path(), build.as_str()))
+            .0
+            .join("services");
         let deadline = Instant::now() + Duration::from_secs(5);
         let _ = BuildServicesShutdown::try_from((directory.as_path(), build.as_str(), deadline))?;
         loop {
-            match lease.activate_runtime() {
-                Ok(()) => return Ok(Self(lease)),
+            match RuntimeActivated::try_from(&mut lease) {
+                Ok(RuntimeActivated) => return Ok(Self(lease)),
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
                     if Instant::now() >= deadline {
                         return Err(io::Error::new(

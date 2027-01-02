@@ -49,9 +49,9 @@ fn relaunch(
     if requests.read().count() == 0 {
         return;
     }
-    let profile = vmux_profile::Profile::current();
+    let profile = vmux_profile::Profile::from(());
     spawns.write(RelaunchExeRequest {
-        profile: profile.id().to_string(),
+        profile: profile.id,
         restarting: true,
     });
 }

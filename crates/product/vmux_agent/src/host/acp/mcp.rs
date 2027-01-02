@@ -66,7 +66,7 @@ impl From<()> for SidecarDir {
             return Self(None);
         };
         let sidecar = dir.join(format!("vmux{}", consts::EXE_SUFFIX));
-        if Executable::at(&sidecar).is_none() {
+        if Executable::try_from(sidecar.as_path()).is_err() {
             return Self(None);
         }
         Self(sidecar.parent().map(Path::to_path_buf))
@@ -117,11 +117,9 @@ impl TryFrom<McpLaunchSpec> for McpServerConfig {
             dir.join(format!("vmux{}", consts::EXE_SUFFIX))
         };
         #[cfg(test)]
-        let profile = spec
-            .profile
-            .unwrap_or_else(|| Profile::current().id().to_string());
+        let profile = spec.profile.unwrap_or_else(|| Profile::from(()).id);
         #[cfg(not(test))]
-        let profile = Profile::current().id().to_string();
+        let profile = Profile::from(()).id;
         let launch_args = match &spec.builtin {
             None => vec!["--profile".to_string(), profile],
             Some(builtin) => {
@@ -143,7 +141,7 @@ impl TryFrom<McpLaunchSpec> for McpServerConfig {
                 args
             }
         };
-        if Executable::at(&sidecar).is_some() {
+        if Executable::try_from(sidecar.as_path()).is_ok() {
             return Ok(Self {
                 command: sidecar.to_string_lossy().to_string(),
                 args: launch_args,

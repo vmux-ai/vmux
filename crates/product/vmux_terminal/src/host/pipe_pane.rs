@@ -64,7 +64,7 @@ impl From<PipePathSpec<'_>> for PathBuf {
             return env::temp_dir().join(format!("vmux-pipe-{short}.log"));
         };
         if let Some(rest) = raw.strip_prefix("~/")
-            && let Some(home) = vmux_path::UserHome::current()
+            && let Some(home) = vmux_path::UserHome::try_from(()).ok()
         {
             return home.as_path().join(rest);
         }

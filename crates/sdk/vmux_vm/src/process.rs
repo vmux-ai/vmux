@@ -10,7 +10,9 @@ use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::{Component, Resource};
 use vmux_job::process::{Descriptors, ProcessGroup};
-use vmux_path::FileLock;
+#[cfg(test)]
+use vmux_path::FileModeSet;
+use vmux_path::{ExclusiveFileLock, FileLock};
 
 use crate::control::GuestControl;
 use crate::storage::fs::LocalCommand;
@@ -47,8 +49,9 @@ impl TryFrom<&str> for Executable {
     type Error = io::Error;
 
     fn try_from(name: &str) -> io::Result<Self> {
-        vmux_path::Executable::find(name)
-            .map(vmux_path::Executable::into_path)
+        vmux_path::Executable::try_from(name)
+            .ok()
+            .map(PathBuf::from)
             .map(Self)
             .ok_or_else(|| {
                 io::Error::new(io::ErrorKind::NotFound, format!("{name} is not installed"))
@@ -157,8 +160,8 @@ impl TryFrom<(&Path, &str)> for Lease {
         if !directory.exists() {
             return Err(io::Error::from(io::ErrorKind::NotFound));
         }
-        let file = FileLock::open_regular(directory.join(name))?;
-        match FileLock::try_lock_exclusive(&file) {
+        let file = FileLock::try_from((directory.join(name)).as_ref()).map(|lock| lock.0)?;
+        match ExclusiveFileLock::try_from(&file).map(|_| ()) {
             Ok(()) => Ok(Self(file)),
             Err(TryLockError::WouldBlock) => Err(io::Error::from(io::ErrorKind::WouldBlock)),
             Err(TryLockError::Error(error)) => Err(error),
@@ -234,7 +237,6 @@ mod tests {
     use std::os::unix::net::UnixStream;
     use std::str;
     use vmux_job::process::ProcessAlive;
-    use vmux_path::SecurePath;
 
     #[test]
     fn named_helpers_remain_executable_and_replace_obsolete_copies() {
@@ -242,7 +244,9 @@ mod tests {
         let settings = Settings::from((directory.path().join("Docker"), directory.path()));
         let source = directory.path().join("helper");
         fs::write(&source, b"#!/bin/sh\nprintf '%s' \"$0\"\n").unwrap();
-        SecurePath::set_mode(&source, 0o755).unwrap();
+        FileModeSet::try_from((source.as_path(), 0o755))
+            .map(|_| ())
+            .unwrap();
         let process_fs = ProcessFs::from(&settings.directory);
         let helper = ProcessFs::try_from((&process_fs, source.as_path(), " - Linux"))
             .unwrap()

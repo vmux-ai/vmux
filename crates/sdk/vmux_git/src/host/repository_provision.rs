@@ -159,11 +159,13 @@ fn queue(
 ) {
     let mut queued = HashMap::<PathBuf, (Entity, PendingRepositoryProvision)>::new();
     for request in requests.read() {
-        let destination =
-            PathBuf::from(vmux_path::PathIdentity::lexical(request.operation.as_ref()));
+        let destination = PathBuf::from(vmux_path::PathIdentity::from(vmux_path::LexicalPath(
+            request.operation.as_ref(),
+        )));
         let mut accepted = false;
         for mut existing in &mut pending {
-            if vmux_path::PathIdentity::lexical(existing.operation.as_ref()).as_path()
+            if vmux_path::PathIdentity::from(vmux_path::LexicalPath(existing.operation.as_ref()))
+                .as_path()
                 != destination.as_path()
             {
                 continue;
@@ -239,7 +241,9 @@ fn start(
     let wake = wake.as_deref().map(|wake| wake.0.clone());
     for (entity, pending) in &pending {
         let operation = pending.operation.clone();
-        let destination = PathBuf::from(vmux_path::PathIdentity::lexical(operation.as_ref()));
+        let destination = PathBuf::from(vmux_path::PathIdentity::from(vmux_path::LexicalPath(
+            operation.as_ref(),
+        )));
         let queued_operation = operation.clone();
         let Some(task) = GitTask::try_from((&runtime.operations, wake.clone(), move || {
             <()>::try_from(operation)

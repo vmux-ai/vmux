@@ -84,7 +84,10 @@ fn sync_metadata(
     }
     for (entity, bookmark) in &bookmarks {
         let mut metadata = PageMetadata::clone(&bookmark);
-        if let Some(url) = vmux_path::NavigationText::new(&metadata.url).native_root() {
+        if let Some(url) =
+            vmux_path::NavigationAnalysis::from(vmux_path::NavigationText(&metadata.url))
+                .native_root
+        {
             metadata.url = url.to_string();
         }
         if let Some(page) = metadata_by_url.get(&bookmark.url) {

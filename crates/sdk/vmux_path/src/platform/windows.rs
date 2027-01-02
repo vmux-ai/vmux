@@ -5,9 +5,9 @@ use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use super::{
-    CreateModeApplied, DirAllCreatedWithMode, ExecutableCandidates, FallbackExecutableDirs,
+    CreateModeApplied, DirAllCreatedWithMode, ExecutableLookup, FallbackExecutableDirs,
     FilePermissionsModeSet, FileUrlPath, HomeDir, IsExecutable, ParentDirSynced,
-    PermissionsModeSet, RegularOpenFlagsApplied,
+    PermissionsModeSet, RegularOpenFlagsApplied, WindowsExecutableLookup,
 };
 use crate::windows_path::{WindowsHomeEnv, WindowsPathExt, WindowsPathValidator};
 use crate::{EnvText, UserConfigDir};
@@ -84,10 +84,14 @@ impl From<&Path> for IsExecutable {
     }
 }
 
-impl From<(&Path, &str)> for ExecutableCandidates {
-    fn from((directory, command): (&Path, &str)) -> Self {
+impl From<ExecutableLookup<'_>> for Vec<PathBuf> {
+    fn from(ExecutableLookup(directory, command): ExecutableLookup<'_>) -> Self {
         let pathext = WindowsEnvValue::from("PATHEXT").0;
-        Self::from((WindowsPathExt(pathext.as_deref()), directory, command))
+        Self::from(WindowsExecutableLookup(
+            WindowsPathExt(pathext.as_deref()),
+            directory,
+            command,
+        ))
     }
 }
 

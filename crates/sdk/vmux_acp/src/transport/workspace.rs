@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use vmux_path::BoundedFile;
+use vmux_path::BoundedRegular;
 
 const MAX_GIT_POINTER_BYTES: u64 = 64 * 1024;
 
@@ -19,7 +19,8 @@ impl From<WorkspaceProbe<'_>> for Option<PathBuf> {
             if !meta.is_file() {
                 return None;
             }
-            let raw = BoundedFile::read_regular_to_string(&marker, MAX_GIT_POINTER_BYTES).ok()?;
+            let raw =
+                String::try_from(BoundedRegular(marker.as_ref(), MAX_GIT_POINTER_BYTES)).ok()?;
             let gitdir = raw.trim().strip_prefix("gitdir:")?.trim();
             let candidate = Path::new(gitdir);
             let resolved = if candidate.is_absolute() {
@@ -30,9 +31,10 @@ impl From<WorkspaceProbe<'_>> for Option<PathBuf> {
             .canonicalize()
             .ok()?;
             let commondir_file = resolved.join("commondir");
-            if let Ok(common_raw) =
-                BoundedFile::read_regular_to_string(&commondir_file, MAX_GIT_POINTER_BYTES)
-            {
+            if let Ok(common_raw) = String::try_from(BoundedRegular(
+                commondir_file.as_ref(),
+                MAX_GIT_POINTER_BYTES,
+            )) {
                 let common = common_raw.trim();
                 let candidate = Path::new(common);
                 let path = if candidate.is_absolute() {
@@ -67,7 +69,7 @@ impl From<WorktreeVerifier<'_>> for bool {
             if !meta.is_file() {
                 return false;
             }
-            let Ok(raw) = BoundedFile::read_regular_to_string(&marker, MAX_GIT_POINTER_BYTES)
+            let Ok(raw) = String::try_from(BoundedRegular(marker.as_ref(), MAX_GIT_POINTER_BYTES))
             else {
                 return false;
             };
@@ -87,9 +89,10 @@ impl From<WorktreeVerifier<'_>> for bool {
                 return false;
             }
             let commondir_file = resolved_gitdir.join("commondir");
-            let Ok(common_raw) =
-                BoundedFile::read_regular_to_string(&commondir_file, MAX_GIT_POINTER_BYTES)
-            else {
+            let Ok(common_raw) = String::try_from(BoundedRegular(
+                commondir_file.as_ref(),
+                MAX_GIT_POINTER_BYTES,
+            )) else {
                 return false;
             };
             let common_candidate = Path::new(common_raw.trim());
@@ -103,7 +106,7 @@ impl From<WorktreeVerifier<'_>> for bool {
             }
             let back_pointer = resolved_gitdir.join("gitdir");
             let Ok(back_raw) =
-                BoundedFile::read_regular_to_string(&back_pointer, MAX_GIT_POINTER_BYTES)
+                String::try_from(BoundedRegular(back_pointer.as_ref(), MAX_GIT_POINTER_BYTES))
             else {
                 return false;
             };

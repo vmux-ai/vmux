@@ -184,7 +184,7 @@ fn build_snapshot(
             } else {
                 &row.display_path
             };
-            row.display_path = DisplayPath::project(path);
+            row.display_path = DisplayPath::from(Path::new(path)).0;
         }
         let mut boundary = projects
             .iter()

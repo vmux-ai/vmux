@@ -118,9 +118,7 @@ fn submit_observe_path(
                         Err(error) => return Err(error.to_string()),
                     };
                     Ok(PathFacts {
-                        path: vmux_path::PathIdentity::resolve(path)
-                            .as_path()
-                            .to_path_buf(),
+                        path: vmux_path::PathIdentity::from(path).as_path().to_path_buf(),
                         metadata,
                     })
                 })();

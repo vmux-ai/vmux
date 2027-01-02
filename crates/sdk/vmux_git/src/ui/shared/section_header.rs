@@ -93,8 +93,12 @@ pub(super) fn DiffSectionHeader(
     on_viewed_change: EventHandler<bool>,
     on_toggle_collapse: EventHandler<()>,
 ) -> Element {
-    let file_url =
-        vmux_path::FileUrl::from_path(&Path::new(&repo_root()).join(&file_path), None, None, None);
+    let file_url = String::from(vmux_path::FileUrlLocation(
+        &Path::new(&repo_root()).join(&file_path),
+        None,
+        None,
+        None,
+    ));
     let anchor = crate::DiffAnchor::from(file_path.as_bytes()).0;
     let section_id = format!("git-diff-section-{anchor}");
     rsx! {

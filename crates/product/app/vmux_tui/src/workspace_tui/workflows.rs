@@ -130,7 +130,7 @@ impl From<WorkflowsReloaded<'_>> for () {
         let mut rows = Vec::new();
         for rel in files {
             let full = dir.join(&rel);
-            let body = vmux_path::BoundedFile::read_regular_to_string(&full, 2 * 1024 * 1024)
+            let body = String::try_from(vmux_path::BoundedRegular(full.as_ref(), 2 * 1024 * 1024))
                 .unwrap_or_default();
             let name = body
                 .lines()

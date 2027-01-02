@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use ron::error::SpannedError;
 use ron::extensions::Extensions;
 use serde::{Deserialize, Serialize};
-use vmux_path::{AtomicFile, BoundedFile};
+use vmux_path::{AtomicEncoded, BoundedRegular, BoundedSymlink, FileCodecError};
 
 use super::spec::ScenarioCatalog;
 use super::sync::RecordedDemo;
@@ -182,7 +182,7 @@ impl TryFrom<(&Path, &Path, &ReviewCtx<'_>)> for LoadedInputs {
     fn try_from(
         (demos_ron, spec, ctx): (&Path, &Path, &ReviewCtx<'_>),
     ) -> Result<Self, Self::Error> {
-        let raw = BoundedFile::read_following_symlinks_to_string(demos_ron, MAX_MANIFEST_BYTES)
+        let raw = String::try_from(BoundedSymlink(demos_ron, MAX_MANIFEST_BYTES))
             .map_err(|e| DemoReviewError::Io(demos_ron.to_path_buf(), e.to_string()))?;
         let parsed: ReviewCatalogFile = ron::Options::default()
             .with_default_extension(Extensions::IMPLICIT_SOME)
@@ -198,7 +198,7 @@ impl TryFrom<(&Path, &Path, &ReviewCtx<'_>)> for LoadedInputs {
             .filter(|d| !d.slug.trim().is_empty())
             .collect();
         let catalog = if spec.is_file() {
-            let src = BoundedFile::read_following_symlinks_to_string(spec, MAX_MANIFEST_BYTES)
+            let src = String::try_from(BoundedSymlink(spec, MAX_MANIFEST_BYTES))
                 .map_err(|e| DemoReviewError::Io(spec.to_path_buf(), e.to_string()))?;
             Some(src.parse().map_err(|e: SpannedError| {
                 DemoReviewError::ParseManifest(spec.to_path_buf(), e.to_string())
@@ -210,9 +210,13 @@ impl TryFrom<(&Path, &Path, &ReviewCtx<'_>)> for LoadedInputs {
         for dir in [ctx.media, ctx.out] {
             let p = dir.join("manifest.json");
             if p.is_file()
-                && let Ok(items) = BoundedFile::read_decoded_str(&p, MAX_MANIFEST_BYTES, |s| {
-                    serde_json::from_str::<Vec<RecordedDemo>>(s)
-                })
+                && let Ok(items) = String::try_from(BoundedRegular(p.as_ref(), MAX_MANIFEST_BYTES))
+                    .map_err(FileCodecError::Io)
+                    .and_then(|text| {
+                        let s: &str = &text;
+                        ({ serde_json::from_str::<Vec<RecordedDemo>>(s) })
+                            .map_err(FileCodecError::Decode)
+                    })
             {
                 items.into_iter().for_each(|i| {
                     recorded.entry(i.slug.clone()).or_insert(i);
@@ -472,7 +476,8 @@ impl TryFrom<&DemoReviewSpec> for DemoReviewPack {
             screenshots,
             critic_rubric: CRITIC_RUBRIC.iter().map(|s| (*s).to_owned()).collect(),
         };
-        AtomicFile::write_encoded_with_mode(&pack_path, &pack, 0o644, serde_json::to_vec_pretty)
+        AtomicEncoded::try_from((pack_path.as_ref(), &pack, 0o644, serde_json::to_vec_pretty))
+            .map(|_| ())
             .map_err(|e| DemoReviewError::Io(pack_path, e.to_string()))?;
         Ok(pack)
     }

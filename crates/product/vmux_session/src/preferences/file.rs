@@ -13,7 +13,7 @@ use vmux_job::{
     JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning, WorkerTaskSpawned,
 };
 use vmux_path::{
-    AtomicFile, BoundedFile, DirectoryTreeCreated, EntryRenamed, FileCodecError, FileLock,
+    AtomicEncoded, BoundedRegular, DirectoryTreeCreated, EntryRenamed, FileCodecError, FileLock,
 };
 
 use super::codec::{
@@ -99,8 +99,13 @@ impl TryFrom<(&FileJob, Instant, &vmux_job::CancelToken)> for Content {
                 SectionUpdate::Models(models) => store.models = models.clone(),
                 SectionUpdate::Modes(modes) => store.modes = modes.clone(),
             }
-            AtomicFile::write_encoded(&job.path, &store, |store| Vec::<u8>::try_from(store))
-                .map_err(|error| error.to_string())?;
+            AtomicEncoded::try_from((
+                job.path.as_path(),
+                &store,
+                |store: &StoredSessionPreferences| Vec::<u8>::try_from(store),
+            ))
+            .map(|_| ())
+            .map_err(|error| error.to_string())?;
             return Ok(Self::Written);
         }
         let (store, _) = <(StoredSessionPreferences, bool)>::try_from(PreferenceMigration {
@@ -168,8 +173,11 @@ impl TryFrom<OnboardingSave<'_>> for () {
             );
         }
         store.onboarding = save.onboarding.clone();
-        AtomicFile::write_encoded(save.path, &store, |store| Vec::<u8>::try_from(store))
-            .map_err(|error| error.to_string())
+        AtomicEncoded::try_from((save.path, &store, |store: &StoredSessionPreferences| {
+            Vec::<u8>::try_from(store)
+        }))
+        .map(|_| ())
+        .map_err(|error| error.to_string())
     }
 }
 
@@ -256,7 +264,9 @@ impl TryFrom<PreferenceLockRequest<'_>> for PreferenceLock {
             .ok_or("preference file has no name")?
             .to_string_lossy();
         let lock_path = parent.join(format!(".{name}.lock"));
-        let lock = FileLock::open_regular(&lock_path).map_err(|error| error.to_string())?;
+        let lock = FileLock::try_from(lock_path.as_ref())
+            .map(|lock| lock.0)
+            .map_err(|error| error.to_string())?;
         let clock = Clock::default();
         loop {
             if bool::from(&request.cancel) {
@@ -287,9 +297,15 @@ impl<T: DeserializeOwned> TryFrom<LegacySection<'_>> for LegacyValue<T> {
     type Error = String;
 
     fn try_from(section: LegacySection<'_>) -> Result<Self, Self::Error> {
-        match BoundedFile::read_optional_decoded(section.path, section.max_bytes, |bytes| {
-            serde_json::from_slice::<T>(bytes)
-        }) {
+        match Option::<Vec<u8>>::try_from(BoundedRegular(section.path, section.max_bytes))
+            .map_err(FileCodecError::Io)
+            .and_then(|opt| {
+                opt.map(|bytes| {
+                    let bytes: &[u8] = &bytes;
+                    ({ serde_json::from_slice::<T>(bytes) }).map_err(FileCodecError::Decode)
+                })
+                .transpose()
+            }) {
             Ok(Some(value)) => Ok(Self(Some(Some(value)))),
             Ok(None) => Ok(Self(None)),
             Err(error) => {
@@ -319,11 +335,18 @@ impl TryFrom<PreferenceMigration> for (StoredSessionPreferences, bool) {
     type Error = String;
 
     fn try_from(migration: PreferenceMigration) -> Result<Self, Self::Error> {
-        if let Some(store) = BoundedFile::read_optional_decoded(
-            &migration.canonical,
+        if let Some(store) = Option::<Vec<u8>>::try_from(BoundedRegular(
+            migration.canonical.as_ref(),
             Content::MAX_BYTES as u64,
-            |bytes| StoredSessionPreferences::try_from(bytes),
-        )
+        ))
+        .map_err(FileCodecError::Io)
+        .and_then(|opt| {
+            opt.map(|bytes| {
+                let bytes: &[u8] = &bytes;
+                (StoredSessionPreferences::try_from(bytes)).map_err(FileCodecError::Decode)
+            })
+            .transpose()
+        })
         .map_err(|error| error.to_string())?
         {
             return Ok((store, true));
@@ -387,9 +410,12 @@ impl TryFrom<PreferenceMigration> for (StoredSessionPreferences, bool) {
             None => {}
         }
         if complete && !migrated_paths.is_empty() {
-            AtomicFile::write_encoded(&migration.canonical, &store, |store| {
-                Vec::<u8>::try_from(store)
-            })
+            AtomicEncoded::try_from((
+                migration.canonical.as_path(),
+                &store,
+                |store: &StoredSessionPreferences| Vec::<u8>::try_from(store),
+            ))
+            .map(|_| ())
             .map_err(|error| error.to_string())?;
             for legacy in migrated_paths {
                 let mut backup = legacy.as_os_str().to_os_string();
@@ -415,18 +441,28 @@ mod tests {
         let regular = dir.path().join("session-preferences.ron");
         fs::write(&regular, b"(version: 1)\n").unwrap();
         assert_eq!(
-            BoundedFile::read_regular(&regular, FileJob::ONBOARDING_MAX_BYTES).unwrap(),
+            Vec::<u8>::try_from(BoundedRegular(
+                regular.as_ref(),
+                FileJob::ONBOARDING_MAX_BYTES
+            ))
+            .unwrap(),
             b"(version: 1)\n"
         );
 
         let link = dir.path().join("link.ron");
         symlink(&regular, &link).unwrap();
-        assert!(BoundedFile::read_regular(&link, FileJob::ONBOARDING_MAX_BYTES).is_err());
+        assert!(
+            Vec::<u8>::try_from(BoundedRegular(link.as_ref(), FileJob::ONBOARDING_MAX_BYTES))
+                .is_err()
+        );
 
         let fifo = dir.path().join("pipe.ron");
         let name = CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
-        assert!(BoundedFile::read_regular(&fifo, FileJob::ONBOARDING_MAX_BYTES).is_err());
+        assert!(
+            Vec::<u8>::try_from(BoundedRegular(fifo.as_ref(), FileJob::ONBOARDING_MAX_BYTES))
+                .is_err()
+        );
 
         let oversized = dir.path().join("huge.ron");
         fs::write(
@@ -434,6 +470,12 @@ mod tests {
             vec![b'a'; FileJob::ONBOARDING_MAX_BYTES as usize + 1],
         )
         .unwrap();
-        assert!(BoundedFile::read_regular(&oversized, FileJob::ONBOARDING_MAX_BYTES).is_err());
+        assert!(
+            Vec::<u8>::try_from(BoundedRegular(
+                oversized.as_ref(),
+                FileJob::ONBOARDING_MAX_BYTES
+            ))
+            .is_err()
+        );
     }
 }

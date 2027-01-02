@@ -6,7 +6,7 @@ use vmux_job::process::Reaper;
 #[cfg(all(target_os = "linux", test))]
 use vmux_process::Signal;
 #[cfg(target_os = "linux")]
-use vmux_profile::{InheritedServiceEnvironment, ServicePaths};
+use vmux_profile::{BUILD_PROFILE, InheritedServiceEnvironment};
 
 #[cfg(target_os = "linux")]
 use super::{
@@ -38,7 +38,7 @@ pub(crate) struct ManagedAgent(Option<SystemdAgent>);
 #[cfg(target_os = "linux")]
 impl From<()> for DefaultManagedAgent {
     fn from((): ()) -> Self {
-        if ServicePaths::build_profile() == "release" && !InheritedServiceEnvironment::from(()).0 {
+        if BUILD_PROFILE == "release" && !InheritedServiceEnvironment::from(()).0 {
             Self(ManagedAgent(Some(SystemdAgent::from("release"))))
         } else {
             Self(ManagedAgent(None))
@@ -80,7 +80,7 @@ impl TryFrom<(&Backend, &DaemonBinary)> for ServiceRegistered {
     fn try_from((backend, binary): (&Backend, &DaemonBinary)) -> Result<Self, RegistrationError> {
         for step in backend.as_ref() {
             if matches!(step, RegistrationStep::EnsureLaunchAgent) {
-                let agent = SystemdAgent::from(ServicePaths::build_profile());
+                let agent = SystemdAgent::from(BUILD_PROFILE);
                 let _ = SystemdRunning::try_from((&agent, binary.0.as_path()))
                     .map_err(RegistrationError::from)?;
             }
@@ -94,8 +94,7 @@ impl TryFrom<()> for CliBeforeStop {
     type Error = io::Error;
 
     fn try_from((): ()) -> io::Result<Self> {
-        let detached =
-            ServicePaths::build_profile() != "release" || InheritedServiceEnvironment::from(()).0;
+        let detached = BUILD_PROFILE != "release" || InheritedServiceEnvironment::from(()).0;
         if !detached {
             let _ = SystemdStopped::try_from(&SystemdAgent::default())?;
         }
@@ -112,8 +111,7 @@ impl TryFrom<(fn() -> bool, fn() -> io::Result<()>)> for CliStartService {
             return Ok(Self(0));
         }
         let binary = DaemonBinary::try_from(())?;
-        let detached =
-            ServicePaths::build_profile() != "release" || InheritedServiceEnvironment::from(()).0;
+        let detached = BUILD_PROFILE != "release" || InheritedServiceEnvironment::from(()).0;
         if detached {
             <()>::try_from(Reaper(
                 DetachedServiceChild::try_from(binary.0.as_path())?.0,
@@ -214,22 +212,26 @@ impl From<u32> for TestProcessStateLabel {
 #[cfg(test)]
 #[cfg(target_os = "linux")]
 mod test_proc {
-    use vmux_path::BoundedFile;
+    use vmux_path::BoundedRegular;
 
     pub(super) struct ProcStat(pub(super) u32);
 
     impl ProcStat {
         pub(super) fn state(&self) -> Option<char> {
-            let stat =
-                BoundedFile::read_regular_to_string(format!("/proc/{}/stat", self.0), 16 * 1024)
-                    .ok()?;
+            let stat = String::try_from(BoundedRegular(
+                (format!("/proc/{}/stat", self.0)).as_ref(),
+                16 * 1024,
+            ))
+            .ok()?;
             stat.rsplit_once(')')?.1.trim_start().chars().next()
         }
 
         pub(super) fn starttime(&self) -> Option<String> {
-            let stat =
-                BoundedFile::read_regular_to_string(format!("/proc/{}/stat", self.0), 16 * 1024)
-                    .ok()?;
+            let stat = String::try_from(BoundedRegular(
+                (format!("/proc/{}/stat", self.0)).as_ref(),
+                16 * 1024,
+            ))
+            .ok()?;
             stat.rsplit_once(')')?
                 .1
                 .split_whitespace()

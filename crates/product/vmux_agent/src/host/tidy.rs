@@ -357,16 +357,25 @@ mod tests {
     #[test]
     fn parses_canonical_file_urls() {
         assert_eq!(
-            FileUrl::parse("file:///a/b.rs#L3:1-4").and_then(|url| url.path()),
+            FileUrl::try_from("file:///a/b.rs#L3:1-4")
+                .and_then(PathBuf::try_from)
+                .ok(),
             Some(PathBuf::from("/a/b.rs"))
         );
         assert_eq!(
-            FileUrl::parse("file:///a/my%20file.rs").and_then(|url| url.path()),
+            FileUrl::try_from("file:///a/my%20file.rs")
+                .and_then(PathBuf::try_from)
+                .ok(),
             Some(PathBuf::from("/a/my file.rs"))
         );
-        assert!(FileUrl::parse("file:/rel#x").is_none());
-        assert!(FileUrl::parse("https://x/y").is_none());
-        assert_eq!(FileUrl::parse("file://").and_then(|url| url.path()), None);
+        assert!(FileUrl::try_from("file:/rel#x").is_err());
+        assert!(FileUrl::try_from("https://x/y").is_err());
+        assert_eq!(
+            FileUrl::try_from("file://")
+                .and_then(PathBuf::try_from)
+                .ok(),
+            None
+        );
     }
 
     fn run_tidy_case(rows: &[(i64, bool)], max: usize) -> Vec<usize> {

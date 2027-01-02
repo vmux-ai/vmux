@@ -137,11 +137,11 @@ mod tests {
         assert_eq!(
             data_dir
                 .join("profiles")
-                .join(Profile::named("Work/Team").id()),
+                .join(Profile::from("Work/Team").id),
             data_dir.join("profiles").join("work-team")
         );
         assert_eq!(
-            data_dir.join("profiles").join(Profile::named("  ").id()),
+            data_dir.join("profiles").join(Profile::from("  ").id),
             data_dir.join("profiles").join("personal")
         );
     }

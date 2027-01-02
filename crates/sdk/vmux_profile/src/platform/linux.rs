@@ -196,7 +196,8 @@ impl Default for LinuxXdgDataHome {
 
 impl From<()> for NativeHome {
     fn from((): ()) -> Self {
-        let home = vmux_path::UserHome::current()
+        let home = vmux_path::UserHome::try_from(())
+            .ok()
             .and_then(|value| PathBuf::from(value).into_os_string().into_string().ok());
         Self(PathBuf::from(LinuxHomeDir(home.as_deref())))
     }
@@ -214,7 +215,8 @@ impl TryFrom<CurrentRemoteApp> for RemoteAppPaths {
 
     fn try_from(CurrentRemoteApp: CurrentRemoteApp) -> Result<Self, Self::Error> {
         let xdg_data_home = LinuxXdgDataHome::default();
-        let home = vmux_path::UserHome::current()
+        let home = vmux_path::UserHome::try_from(())
+            .ok()
             .and_then(|value| PathBuf::from(value).into_os_string().into_string().ok());
         let base = Option::<PathBuf>::from(LinuxRemoteAppDataBase(
             xdg_data_home.0.as_deref(),

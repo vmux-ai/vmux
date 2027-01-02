@@ -61,10 +61,9 @@ impl From<&CrossCrateSystemSetsScanner<'_>> for BTreeSet<String> {
                 skip_build_rs: true,
             });
             for path in sources {
-                let Ok(source) = vmux_path::BoundedFile::read_following_symlinks_to_string(
-                    &path,
-                    16 * 1024 * 1024,
-                ) else {
+                let Ok(source) =
+                    String::try_from(vmux_path::BoundedSymlink(path.as_ref(), 16 * 1024 * 1024))
+                else {
                     continue;
                 };
                 let Ok(file) = syn::parse_file(&source) else {
@@ -81,10 +80,9 @@ impl From<&CrossCrateSystemSetsScanner<'_>> for BTreeSet<String> {
                 skip_build_rs: true,
             });
             for path in sources {
-                let Ok(source) = vmux_path::BoundedFile::read_following_symlinks_to_string(
-                    &path,
-                    16 * 1024 * 1024,
-                ) else {
+                let Ok(source) =
+                    String::try_from(vmux_path::BoundedSymlink(path.as_ref(), 16 * 1024 * 1024))
+                else {
                     continue;
                 };
                 let Ok(file) = syn::parse_file(&source) else {
@@ -118,10 +116,10 @@ impl From<&CrossCrateSystemSetsScanner<'_>> for BTreeMap<String, PathBuf> {
             {
                 continue;
             }
-            let Ok(source) = vmux_path::BoundedFile::read_following_symlinks_to_string(
-                &manifest_path,
+            let Ok(source) = String::try_from(vmux_path::BoundedSymlink(
+                manifest_path.as_ref(),
                 16 * 1024 * 1024,
-            ) else {
+            )) else {
                 continue;
             };
             let Ok(table) = toml::from_str::<toml::Table>(&source) else {

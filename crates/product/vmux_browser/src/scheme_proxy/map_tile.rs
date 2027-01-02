@@ -8,7 +8,7 @@ use vmux_ecs::JobWake;
 use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
 use vmux_http::client::{BoundedResponse, Client, ClientConfig, ClientRequest, ClientResponse};
 use vmux_job::worker::{WorkerPool, WorkerTask};
-use vmux_path::{AtomicFile, BoundedFile};
+use vmux_path::{AtomicPublication, BoundedRegular};
 use vmux_profile::{Paths, SessionEnvironment};
 
 const MAX_TILE_BYTES: usize = 512 * 1024;
@@ -105,8 +105,9 @@ impl From<MapTileRequest> for String {
 
 impl From<MapTileRequest> for PathBuf {
     fn from(request: MapTileRequest) -> Self {
-        Paths::current()
-            .shared_data()
+        Paths::from(())
+            .data
+            .clone()
             .join("cache")
             .join("map-tiles-osm")
             .join(<&'static str>::from(request.theme))
@@ -172,13 +173,14 @@ fn drain(
         let waker = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let task = WorkerTask::try_from((&runtime.pool, waker, move || {
             let cache = PathBuf::from(request);
-            if let Ok(cached) = BoundedFile::read_regular(&cache, MAX_TILE_BYTES as u64)
+            if let Ok(cached) =
+                Vec::<u8>::try_from(BoundedRegular(cache.as_ref(), MAX_TILE_BYTES as u64))
                 && cached.starts_with(PNG_MAGIC)
             {
                 return cached;
             }
             if SessionEnvironment::from(()).test
-                && vmux_profile::AgentHomeIsolated::from(&Paths::current()).0
+                && vmux_profile::AgentHomeIsolated::from(&Paths::from(())).0
             {
                 return TRANSPARENT_PNG.to_vec();
             }
@@ -202,7 +204,7 @@ fn drain(
             if !bytes.starts_with(PNG_MAGIC) {
                 return TRANSPARENT_PNG.to_vec();
             }
-            let _ = AtomicFile::write(&cache, &bytes);
+            let _ = AtomicPublication::from((cache.as_ref(), bytes.as_ref())).result;
             bytes
         }))
         .ok();

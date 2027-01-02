@@ -438,7 +438,7 @@ fn locks(
             else {
                 continue;
             };
-            match vmux_path::FileLock::try_lock_exclusive(file) {
+            match vmux_path::ExclusiveFileLock::try_from(file.as_ref()).map(|_| ()) {
                 Ok(()) => {
                     commands.entity(*profile).insert(Lock(file.clone()));
                 }

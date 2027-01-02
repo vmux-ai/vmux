@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::mem::take;
+use std::path::Path;
 use std::time::Instant;
 
 use bevy_app::{App, Plugin, PostUpdate};
@@ -356,7 +357,10 @@ fn finalize(
     let snapshot = take(&mut payload.snapshot);
     let repositories = SessionRepositories::from(RepositorySnapshot {
         catalog: &snapshot,
-        projects_root: projects.single().ok().and_then(|p| p.path().ok()),
+        projects_root: projects
+            .single()
+            .ok()
+            .and_then(|p| <&Path>::try_from(p).ok()),
         cache: cache.as_mut().map(|cache| cache.bypass_change_detection()),
     });
     let mut presentation = ManagerPresentation::from(ManagerProjection {

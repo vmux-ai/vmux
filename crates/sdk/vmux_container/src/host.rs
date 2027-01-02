@@ -45,7 +45,7 @@ impl From<ProcessContainerEnv> for EnvConfig {
         Self {
             docker_host: EnvText::from("DOCKER_HOST").0,
             xdg_runtime_dir: EnvText::from("XDG_RUNTIME_DIR").0,
-            home_dir: UserHome::current().map(PathBuf::from),
+            home_dir: UserHome::try_from(()).ok().map(PathBuf::from),
             user_profile: EnvText::from("USERPROFILE").0,
             local_app_data: EnvText::from("LOCALAPPDATA").0,
         }
@@ -178,11 +178,9 @@ struct Source(PathBuf);
 
 impl Default for Source {
     fn default() -> Self {
-        Self(
-            vmux_profile::Paths::current()
-                .storage()
-                .container_settings(),
-        )
+        Self(PathBuf::from(vmux_profile::ContainerSettingsFile(
+            &vmux_profile::Paths::from(()),
+        )))
     }
 }
 
@@ -225,7 +223,7 @@ fn hydrate_engine(
     let directory = source.0.parent().map(Path::to_path_buf).unwrap_or_default();
     let default_share = match env_config.home_dir.clone() {
         Some(path) => path,
-        None => vmux_profile::Paths::current().projects(),
+        None => vmux_profile::Paths::from(()).config.join("projects"),
     };
     let (settings, error) = match Settings::try_from(source.0.as_path()) {
         Ok(settings) => (Some(settings), String::new()),

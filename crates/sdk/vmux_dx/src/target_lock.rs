@@ -8,7 +8,7 @@ use std::thread;
 use std::time::Duration;
 
 use vmux_job::CancelToken;
-use vmux_path::{BoundedFile, FileLock};
+use vmux_path::{BoundedRegular, ExclusiveFileLock};
 
 use crate::Result;
 use crate::environment::{EnvVar, Environment};
@@ -80,7 +80,7 @@ impl<F: FnMut()> TryFrom<(&Path, F, &CancelToken)> for TargetLock {
         let file = Arc::new(OpenedLockNofollow::try_from(path)?.0);
         loop {
             ActiveAcquisition::try_from(cancel)?;
-            match FileLock::try_lock_exclusive(&file) {
+            match ExclusiveFileLock::try_from(file.as_ref()).map(|_| ()) {
                 Ok(()) => break,
                 Err(TryLockError::WouldBlock) => {}
                 Err(TryLockError::Error(error)) => return Err(error.into()),
@@ -116,7 +116,7 @@ impl TryFrom<&Path> for TryTargetLock {
 
     fn try_from(path: &Path) -> Result<Self> {
         let file = Arc::new(OpenedLockNofollow::try_from(path)?.0);
-        match FileLock::try_lock_exclusive(&file) {
+        match ExclusiveFileLock::try_from(file.as_ref()).map(|_| ()) {
             Ok(()) => {
                 let _ = WrittenLockHolder::from(file.as_ref());
                 Ok(Self(Some(TargetLock {
@@ -158,7 +158,7 @@ impl TryFrom<(&Path, &Path)> for TargetLockPath {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((root, target): (&Path, &Path)) -> Result<Self> {
-        let resolved = PathBuf::from(vmux_path::PathIdentity::resolve(target));
+        let resolved = PathBuf::from(vmux_path::PathIdentity::from(target));
         let key = TargetHash::try_from((root, resolved.as_path()))?.0;
         let uid = CurrentUid::try_from(())?.0;
         let environment = Environment::default();
@@ -262,7 +262,7 @@ struct LockHolderPid(Option<u32>);
 impl From<&Path> for LockHolderPid {
     fn from(path: &Path) -> Self {
         Self(
-            BoundedFile::read_regular_to_string(path, 64)
+            String::try_from(BoundedRegular(path, 64))
                 .ok()
                 .and_then(|text| text.trim().parse::<u32>().ok()),
         )

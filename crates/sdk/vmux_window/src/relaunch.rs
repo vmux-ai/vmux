@@ -210,7 +210,9 @@ mod tests {
                 "#!/bin/sh\nprintf '%s\\0' \"$@\" > \"$VMUX_RELAUNCH_CAPTURE\"\n",
             )
             .unwrap();
-        vmux_path::SecurePath::set_mode(&launcher, 0o755).unwrap();
+        vmux_path::FileModeSet::try_from((launcher.as_path(), 0o755))
+            .map(|_| ())
+            .unwrap();
         let capture = directory.join("arguments");
         for profile in [None, Some("work")] {
             let args = plan(

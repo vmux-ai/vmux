@@ -6,7 +6,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use vmux_ecs::cli::{CliArgValue, CliFlag, CliInvocation};
-use vmux_path::{AtomicFile, BoundedFile};
+use vmux_path::{AtomicPublication, BoundedSymlink};
 
 use crate::Result;
 use crate::fs_jobs::CreateDirAll;
@@ -88,13 +88,13 @@ impl TryFrom<&TsRustSync<'_>> for usize {
     fn try_from(sync: &TsRustSync<'_>) -> Result<Self> {
         let contracts = Vec::<TsContractSpec>::try_from(RustContractScanner(sync.src))?;
         let rendered = String::from(TsCodegen(&contracts));
-        let existing = BoundedFile::read_following_symlinks_to_string(sync.out, 16 * 1024 * 1024)
-            .unwrap_or_default();
+        let existing =
+            String::try_from(BoundedSymlink(sync.out, 16 * 1024 * 1024)).unwrap_or_default();
         if existing != rendered {
             if let Some(parent) = sync.out.parent() {
                 CreateDirAll::try_from(parent.to_path_buf())?;
             }
-            AtomicFile::write(sync.out, rendered.as_bytes())?;
+            AtomicPublication::from((sync.out, rendered.as_bytes())).result?;
         }
         Ok(contracts.len())
     }
@@ -138,7 +138,7 @@ impl TryFrom<&TsCodegenPlan> for Vec<TsContractSpec> {
             return Self::try_from(RustContractScanner(target));
         }
         if let Some(target) = &plan.input {
-            let raw = BoundedFile::read_following_symlinks_to_string(target, 16 * 1024 * 1024)?;
+            let raw = String::try_from(BoundedSymlink(target, 16 * 1024 * 1024))?;
             return serde_json::from_str(&raw)
                 .map_err(|err| format!("Invalid contract catalog: {err}").into());
         }
@@ -181,8 +181,7 @@ impl TryFrom<&TsCodegenPlan> for () {
         if let Some(target) = &plan.out {
             if plan.check {
                 let existing =
-                    BoundedFile::read_following_symlinks_to_string(target, 16 * 1024 * 1024)
-                        .unwrap_or_default();
+                    String::try_from(BoundedSymlink(target, 16 * 1024 * 1024)).unwrap_or_default();
                 if existing != rendered {
                     return Err(format!(
                         "TypeScript contracts at {} are out of date; re-run `vmux dx codegen`",
@@ -199,7 +198,7 @@ impl TryFrom<&TsCodegenPlan> for () {
             if let Some(parent) = target.parent() {
                 CreateDirAll::try_from(parent.to_path_buf())?;
             }
-            AtomicFile::write(target, rendered.as_bytes())?;
+            AtomicPublication::from((target.as_path(), rendered.as_bytes())).result?;
             println!(
                 "Generated {} TypeScript contract(s) to {}",
                 contracts.len(),
@@ -221,8 +220,8 @@ impl TryFrom<TsCodegenWatcher<'_>> for () {
         let Some(target) = watcher.0.out.as_deref() else {
             return Err("`--watch` requires `--out <PATH>`".into());
         };
-        let mut last = BoundedFile::read_following_symlinks_to_string(target, 16 * 1024 * 1024)
-            .unwrap_or_default();
+        let mut last =
+            String::try_from(BoundedSymlink(target, 16 * 1024 * 1024)).unwrap_or_default();
         let mut last_error = String::new();
         loop {
             match Vec::<TsContractSpec>::try_from(watcher.0) {
@@ -233,7 +232,7 @@ impl TryFrom<TsCodegenWatcher<'_>> for () {
                         if let Some(parent) = target.parent() {
                             CreateDirAll::try_from(parent.to_path_buf())?;
                         }
-                        AtomicFile::write(target, rendered.as_bytes())?;
+                        AtomicPublication::from((target, rendered.as_bytes())).result?;
                         println!(
                             "Regenerated {} TypeScript contract(s) to {}",
                             contracts.len(),

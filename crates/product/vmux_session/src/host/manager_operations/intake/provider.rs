@@ -101,7 +101,7 @@ fn stage(
     };
     let (profile_entity, profile_id) = (
         current.entity,
-        vmux_contract::ProfileId(current.profile.0.id().to_string()),
+        vmux_contract::ProfileId(current.profile.0.id.clone()),
     );
     let context = NativeContext::from((
         Some(current.entity),
@@ -216,7 +216,7 @@ fn archive(
     };
     let (profile_entity, profile_id) = (
         current.entity,
-        vmux_contract::ProfileId(current.profile.0.id().to_string()),
+        vmux_contract::ProfileId(current.profile.0.id.clone()),
     );
     let context = NativeContext::from((
         Some(current.entity),
@@ -369,7 +369,7 @@ fn cleanup(
     };
     let (profile_entity, profile_id) = (
         current.entity,
-        vmux_contract::ProfileId(current.profile.0.id().to_string()),
+        vmux_contract::ProfileId(current.profile.0.id.clone()),
     );
     let context = NativeContext::from((
         Some(current.entity),

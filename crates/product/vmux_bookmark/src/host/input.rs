@@ -12,7 +12,7 @@ use vmux_api::open_target::OpenTarget;
 use vmux_contract::workspace::ProjectContextOpenRequest;
 use vmux_contract::{NewTabRequest, OpenPolicy, OpenRequest};
 use vmux_ecs::{UiEvent, UiEventPlugin, UiIpcEventPlugin, UiIpcSet};
-use vmux_path::NavigationText;
+use vmux_path::{NavigationAnalysis, NavigationText};
 
 use super::entry::BookmarkUrlCheck;
 use super::request::{
@@ -105,8 +105,8 @@ fn request_open(
     mut tabs: MessageWriter<NewTabRequest>,
     mut commands: Commands,
 ) {
-    let url = NavigationText::new(&trigger.event().payload.url)
-        .native_root()
+    let url = NavigationAnalysis::from(NavigationText(&trigger.event().payload.url))
+        .native_root
         .unwrap_or(&trigger.event().payload.url)
         .to_string();
     if !BookmarkUrlCheck::from(url.as_str()).0 {

@@ -63,9 +63,10 @@ pub(crate) struct CompactPath<'a>(pub(crate) &'a Path);
 
 impl fmt::Display for CompactPath<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let shortened = vmux_path::UserHome::current()
+        let shortened = vmux_path::UserHome::try_from(())
+            .ok()
             .and_then(|home| {
-                let rel = self.0.strip_prefix(home.as_path()).ok()?;
+                let rel = self.0.strip_prefix(&home.0).ok()?;
                 if rel.as_os_str().is_empty() {
                     Some("~".to_owned())
                 } else {

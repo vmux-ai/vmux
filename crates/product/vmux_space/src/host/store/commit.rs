@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
@@ -5,7 +7,7 @@ use vmux_contract::store::{
     WorkspaceCommitCompleted, WorkspaceCommitRequest, WorkspaceRestore, WorkspaceStore,
 };
 use vmux_ecs::{EntityTarget, OperationCompleted, OperationRetained, OperationState, Uuid};
-use vmux_profile::{ActiveProfile, ActiveProfileQuery};
+use vmux_profile::{ActiveProfile, ActiveProfileQuery, StoreDirectory};
 use vmux_store::{AutoSave, FilePath, Phase, State};
 
 use super::persistence::AutoSnapshot;
@@ -139,7 +141,8 @@ fn retire(
             })
             && active_profile.as_ref().is_some_and(|profile| {
                 profile.entity == commit.request.profile
-                    && profile.directories.0.store().join("store.ron") == commit.request.path
+                    && PathBuf::from(StoreDirectory(&profile.directories.0)).join("store.ron")
+                        == commit.request.path
             });
         let requester = requesters.get(commit.request.requester).is_ok_and(|state| {
             !matches!(
@@ -232,7 +235,8 @@ fn settle(
             });
         let profile_matches = active_profile.as_ref().is_some_and(|profile| {
             profile.entity == commit.request.profile
-                && profile.directories.0.store().join("store.ron") == commit.request.path
+                && PathBuf::from(StoreDirectory(&profile.directories.0)).join("store.ron")
+                    == commit.request.path
         });
         if !profile_matches || !requester || !source {
             result = Err("Workspace commit delivery owner retired".into());

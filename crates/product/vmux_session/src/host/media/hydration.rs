@@ -170,7 +170,7 @@ fn submit_attachments(
                     {
                         let raw = path.to_string_lossy();
                         let local = if let Some(relative) = raw.strip_prefix("~/")
-                            && let Some(home) = vmux_path::UserHome::current()
+                            && let Some(home) = vmux_path::UserHome::try_from(()).ok()
                         {
                             PathBuf::from(home).join(relative)
                         } else {

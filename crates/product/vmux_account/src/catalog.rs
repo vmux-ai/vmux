@@ -37,7 +37,7 @@ impl<P: Into<PathBuf>> From<(P, &str)> for RootBundle {
             root: Root,
             name: Name::new("Account store"),
             location: Location(data.into()),
-            selection: Selection(String::from(Directory::named(active))),
+            selection: Selection(String::from(Directory::from(active))),
             revision: Revision(0),
             order: Order(0),
         }

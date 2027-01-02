@@ -126,13 +126,13 @@ binary.write_text("#!/bin/sh\nprintf language-ready")
                 LspToolPlugin,
                 NativeFixturePlugin,
             ));
-        let paths = Paths::at(Profile::named("test"), directory.path().join("data"));
-        let packages = PackageStore::from(paths.lsp());
+        let paths = Paths::from((Profile::from("test"), directory.path().join("data")));
+        let packages = PackageStore::from(paths.data.join("lsp"));
         let profile = app
             .world_mut()
             .spawn((
                 Name::new("Test"),
-                ActiveProfile(Profile::named("test")),
+                ActiveProfile(Profile::from("test")),
                 ProfileDirectories(paths),
             ))
             .id();
@@ -328,10 +328,10 @@ fn canceled_or_replaced_configuration_preserves_committed_declarations() {
                     .insert(OperationState::Canceled);
             }
             "profile" => {
-                let paths = Paths::at(
-                    Profile::named("replacement"),
+                let paths = Paths::from((
+                    Profile::from("replacement"),
                     fixture.directory.path().join("replacement-data"),
-                );
+                ));
                 fixture
                     .app
                     .world_mut()

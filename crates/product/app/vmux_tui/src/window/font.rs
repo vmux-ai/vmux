@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use ab_glyph::{Font, FontVec, PxScale, ScaleFont};
-use vmux_path::BoundedFile;
+use vmux_path::BoundedSymlink;
 
 use super::raster::{BASE_FONT_PT, CachedGlyph, TuiCellMetrics};
 
@@ -20,7 +20,7 @@ impl Default for TuiMonoFont {
             "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
         ];
         for path in CANDIDATES {
-            if let Ok(bytes) = BoundedFile::read_following_symlinks(Path::new(path), MAX_FONT_BYTES)
+            if let Ok(bytes) = Vec::<u8>::try_from(BoundedSymlink(Path::new(path), MAX_FONT_BYTES))
                 && let Ok(font) = FontVec::try_from_vec(bytes)
             {
                 return Self(Some(font));

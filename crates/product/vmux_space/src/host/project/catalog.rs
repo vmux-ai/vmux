@@ -55,7 +55,7 @@ fn rename(
     let Ok(root) = projects
         .single()
         .map_err(vmux_profile::ProjectsRootError::from)
-        .and_then(|item| item.path())
+        .and_then(<&Path>::try_from)
     else {
         return;
     };
@@ -92,7 +92,7 @@ fn remove(
     let Ok(root) = projects
         .single()
         .map_err(vmux_profile::ProjectsRootError::from)
-        .and_then(|item| item.path())
+        .and_then(<&Path>::try_from)
     else {
         return;
     };
@@ -130,7 +130,7 @@ fn associate(
     let Ok(root) = projects
         .single()
         .map_err(vmux_profile::ProjectsRootError::from)
-        .and_then(|item| item.path())
+        .and_then(<&Path>::try_from)
     else {
         return;
     };
@@ -191,7 +191,8 @@ impl From<PickerDirectory<'_>> for PathBuf {
         if current.is_dir() {
             return current;
         }
-        vmux_path::UserHome::current()
+        vmux_path::UserHome::try_from(())
+            .ok()
             .map(PathBuf::from)
             .filter(|home| home.is_dir())
             .unwrap_or_else(|| PathBuf::from("/"))
@@ -211,7 +212,7 @@ fn pick(
     let projects = catalog
         .single()
         .map_err(vmux_profile::ProjectsRootError::from)
-        .and_then(|item| item.path())
+        .and_then(<&Path>::try_from)
         .map(PathBuf::from)
         .unwrap_or_default();
     let initial = PathBuf::from(PickerDirectory(&projects, &event.payload.current_dir));
@@ -259,7 +260,7 @@ fn finish_picks(
             if let Ok(root) = projects
                 .single()
                 .map_err(vmux_profile::ProjectsRootError::from)
-                .and_then(|item| item.path())
+                .and_then(<&Path>::try_from)
                 && RootReady::try_from((&registrations, root)) == Ok(RootReady(true))
             {
                 let id = UrlLookup::from((&registrations, root, path.as_path())).0;

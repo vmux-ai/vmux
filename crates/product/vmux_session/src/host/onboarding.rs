@@ -1,5 +1,6 @@
 use bevy_app::{App, PostUpdate};
 use bevy_ecs::prelude::*;
+use std::path::Path;
 use vmux_api::session::SessionRouteUrl;
 use vmux_api::session::SetupReadinessUiState;
 use vmux_contract::store::WorkspaceRestore;
@@ -257,7 +258,7 @@ fn connect(
     let cwd = match projects
         .single()
         .map_err(vmux_profile::ProjectsRootError::from)
-        .and_then(|item| item.path())
+        .and_then(<&Path>::try_from)
     {
         Ok(path) => path.to_path_buf(),
         Err(error) => {

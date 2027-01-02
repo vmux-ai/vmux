@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -78,8 +78,12 @@ fn queue(
             });
             continue;
         }
-        if let Some(root) = projects.single().ok().and_then(|item| item.path().ok()) {
-            let resolved_root = vmux_path::PathIdentity::resolve(root);
+        if let Some(root) = projects
+            .single()
+            .ok()
+            .and_then(|item| <&Path>::try_from(item).ok())
+        {
+            let resolved_root = vmux_path::PathIdentity::from(root);
             match RootReady::try_from((&registrations, resolved_root.as_path()))
                 .map(|ready| ready.0)
                 .map_err(ProjectErrorFormatter::from(ProjectStorePlugin))
@@ -117,7 +121,7 @@ fn queue(
         let root = match projects
             .single()
             .map_err(ProjectsRootError::from)
-            .and_then(|item| item.path())
+            .and_then(<&Path>::try_from)
         {
             Ok(root) => root.to_path_buf(),
             Err(error) => {
@@ -307,7 +311,7 @@ fn finish_catalogs(
     let Ok(root) = projects
         .single()
         .map_err(ProjectsRootError::from)
-        .and_then(|item| item.path())
+        .and_then(<&Path>::try_from)
     else {
         return Vec::new();
     };
@@ -353,7 +357,7 @@ fn finish_catalogs(
             let Some(id) = id else {
                 continue;
             };
-            let resolved_root = vmux_path::PathIdentity::resolve(root);
+            let resolved_root = vmux_path::PathIdentity::from(root);
             let registered =
                 RecordLookup::from((registrations.0, resolved_root.as_path(), id.0.as_str())).0;
             let path = match &registered {

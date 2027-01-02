@@ -64,7 +64,8 @@ fn begin(
     if settings.is_empty() {
         return;
     }
-    let Some(cwd) = vmux_path::UserHome::current()
+    let Some(cwd) = vmux_path::UserHome::try_from(())
+        .ok()
         .map(PathBuf::from)
         .filter(|path| path.is_dir())
         .or_else(|| env::current_dir().ok().filter(|path| path.is_dir()))

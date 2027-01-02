@@ -39,11 +39,9 @@ impl TryFrom<VaultGitExec> for Output {
         cmd.args(GIT_PROTO_ARGS);
         if let Some(dir) = exec.dir {
             cmd.current_dir(dir);
-            if let Some(exe) = vmux_path::Executable::find("gh") {
-                let cfg = vmux_profile::Paths::current()
-                    .application_data()
-                    .join("auth/github");
-                let q = exe.into_path().to_string_lossy().replace('\'', "'\\''");
+            if let Ok(exe) = vmux_path::Executable::try_from("gh") {
+                let cfg = vmux_profile::Paths::from(()).data.join("auth/github");
+                let q = exe.0.to_string_lossy().replace('\'', "'\\''");
                 let h = format!(
                     "credential.https://github.com.helper=!'{}' auth git-credential",
                     q
@@ -70,12 +68,10 @@ impl TryFrom<VaultGhExec> for Output {
     type Error = String;
 
     fn try_from(exec: VaultGhExec) -> Result<Self, String> {
-        let exe = vmux_path::Executable::find("gh")
-            .ok_or_else(|| "GitHub CLI is not installed".to_string())?
-            .into_path();
-        let cfg = vmux_profile::Paths::current()
-            .application_data()
-            .join("auth/github");
+        let exe = vmux_path::Executable::try_from("gh")
+            .map_err(|_| "GitHub CLI is not installed".to_string())?
+            .0;
+        let cfg = vmux_profile::Paths::from(()).data.join("auth/github");
         fs::create_dir_all(&cfg)
             .map_err(|error| format!("failed to create GitHub config directory: {error}"))?;
         let mut cmd = Command::new(exe);
@@ -134,7 +130,9 @@ impl TryFrom<VaultTextMerge<'_>> for Vec<u8> {
             "vmux-vault-merge-{}",
             String::from(Hex::try_from(8)?)
         ));
-        vmux_path::SecurePath::ensure_private_dir(&directory).map_err(|error| error.to_string())?;
+        vmux_path::PrivateDirEnsured::try_from(directory.as_ref())
+            .map(|_| ())
+            .map_err(|error| error.to_string())?;
         let baseline_path = directory.join("baseline");
         let local_path = directory.join("local");
         let remote_path = directory.join("remote");
@@ -146,7 +144,7 @@ impl TryFrom<VaultTextMerge<'_>> for Vec<u8> {
             ] {
                 let mut options = OpenOptions::new();
                 options.write(true).create_new(true);
-                vmux_path::SecurePath::apply_private_create_mode(&mut options);
+                let _ = vmux_path::PrivateCreateMode::from(&mut options);
                 let mut file = options.open(path).map_err(|error| error.to_string())?;
                 file.write_all(bytes).map_err(|error| error.to_string())?;
             }

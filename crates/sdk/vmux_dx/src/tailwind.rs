@@ -57,7 +57,7 @@ impl From<&Path> for DetectedTailwindTarget {
                 continue;
             }
             if let Ok(source) =
-                vmux_path::BoundedFile::read_following_symlinks_to_string(&path, 16 * 1024 * 1024)
+                String::try_from(vmux_path::BoundedSymlink(path.as_ref(), 16 * 1024 * 1024))
                 && (source.contains("@import \"tailwindcss\"")
                     || source.contains("@import 'tailwindcss'")
                     || source.contains("@tailwind"))

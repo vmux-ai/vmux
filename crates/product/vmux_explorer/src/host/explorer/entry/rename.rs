@@ -73,7 +73,7 @@ fn rename(
         });
         return;
     };
-    let vault = vmux_profile::Paths::current().config().join("knowledge");
+    let vault = vmux_profile::Paths::from(()).config.join("knowledge");
     commands.entity(entity).insert(RenamePending {
         root: root.clone(),
         old,

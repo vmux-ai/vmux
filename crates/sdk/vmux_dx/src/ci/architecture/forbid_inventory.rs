@@ -115,10 +115,9 @@ impl TryFrom<&ForbidInventoryScanner<'_>> for BTreeMap<String, usize> {
                 if !bool::from(PathScopeMatch(&scanner.scope, &rel)) {
                     continue;
                 }
-                let Ok(content) = vmux_path::BoundedFile::read_following_symlinks_to_string(
-                    &path,
-                    16 * 1024 * 1024,
-                ) else {
+                let Ok(content) =
+                    String::try_from(vmux_path::BoundedSymlink(path.as_ref(), 16 * 1024 * 1024))
+                else {
                     continue;
                 };
                 if bool::from(ManifestInventoryChecker(&content)) {
@@ -138,10 +137,10 @@ impl TryFrom<&ForbidInventoryScanner<'_>> for BTreeMap<String, usize> {
                     if !bool::from(PathScopeMatch(&scanner.scope, &rel)) {
                         continue;
                     }
-                    let Ok(source) = vmux_path::BoundedFile::read_following_symlinks_to_string(
-                        &path,
+                    let Ok(source) = String::try_from(vmux_path::BoundedSymlink(
+                        path.as_ref(),
                         16 * 1024 * 1024,
-                    ) else {
+                    )) else {
                         continue;
                     };
                     let Ok(file) = syn::parse_file(&source) else {

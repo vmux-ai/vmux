@@ -239,9 +239,10 @@ impl From<MediaThumbnailReader<'_>> for String {
         if mime == "image/svg+xml" || mime == "image/avif" {
             return String::new();
         }
-        let Ok(bytes) =
-            vmux_path::BoundedFile::read_regular(reader.0, Media::MEDIA_THUMBNAIL_SOURCE_LIMIT)
-        else {
+        let Ok(bytes) = Vec::<u8>::try_from(vmux_path::BoundedRegular(
+            reader.0,
+            Media::MEDIA_THUMBNAIL_SOURCE_LIMIT,
+        )) else {
             return String::new();
         };
         let Ok(image) = image::load_from_memory(&bytes) else {

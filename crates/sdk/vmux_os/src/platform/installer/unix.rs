@@ -3,7 +3,7 @@ use std::io;
 use std::os::unix::fs::{self as unix_fs, MetadataExt, OpenOptionsExt};
 use std::path::Path;
 
-use vmux_path::SecurePath;
+use vmux_path::FileModeSet;
 
 use super::{
     ArchiveModeSet, ArchiveSymlinkCreated, BinLinkStaged, RegularNonReparse,
@@ -39,7 +39,9 @@ impl TryFrom<(&Path, u32)> for ArchiveModeSet {
     type Error = String;
 
     fn try_from((path, mode): (&Path, u32)) -> Result<Self, Self::Error> {
-        SecurePath::set_mode(path, mode & 0o777).map_err(|error| error.to_string())?;
+        FileModeSet::try_from((path, mode & 0o777))
+            .map(|_| ())
+            .map_err(|error| error.to_string())?;
         Ok(Self(()))
     }
 }
@@ -62,7 +64,9 @@ impl TryFrom<(&Path, &Metadata)> for ExecutableMarked {
     type Error = String;
 
     fn try_from((path, _metadata): (&Path, &Metadata)) -> Result<Self, Self::Error> {
-        SecurePath::set_mode(path, 0o755).map_err(|error| error.to_string())?;
+        FileModeSet::try_from((path, 0o755))
+            .map(|_| ())
+            .map_err(|error| error.to_string())?;
         Ok(Self(()))
     }
 }

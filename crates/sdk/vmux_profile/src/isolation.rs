@@ -3,13 +3,13 @@ use std::path::PathBuf;
 
 use crate::platform::NativeHome;
 use crate::storage::fs::PreparedBrowserProfile;
-use crate::{Environment, Paths};
+use crate::{Environment, Paths, StateDirectory};
 
 pub(crate) struct CefDirectory<'a>(pub(crate) &'a Paths);
 
 impl From<CefDirectory<'_>> for PathBuf {
     fn from(CefDirectory(paths): CefDirectory<'_>) -> Self {
-        let profile = paths.profile();
+        let profile = Self::from(StateDirectory(paths));
         if paths.test || paths.build == "release" {
             profile
         } else {
@@ -55,7 +55,7 @@ pub struct ToolHome(pub PathBuf);
 impl From<&Paths> for ToolHome {
     fn from(paths: &Paths) -> Self {
         if PathsIsolated::from(paths).0 {
-            Self(paths.profile().join("home"))
+            Self(PathBuf::from(StateDirectory(paths)).join("home"))
         } else {
             Self(paths.home.clone())
         }

@@ -54,7 +54,7 @@ fn adoption_moves_and_links_before_committing_configuration() {
     assert!(source.symlink_metadata().unwrap().file_type().is_symlink());
     assert_eq!(fs::read(&source).unwrap(), b"original content");
     assert_eq!(
-        vmux_path::PathIdentity::resolve(
+        vmux_path::PathIdentity::from(
             &fixture
                 .app
                 .world()
@@ -62,7 +62,7 @@ fn adoption_moves_and_links_before_committing_configuration() {
                 .unwrap()
                 .path
         ),
-        vmux_path::PathIdentity::resolve(&destination)
+        vmux_path::PathIdentity::from(&destination)
     );
     assert_eq!(
         vmux_tool::ToolsManifest::try_from(&fixture.store.paths.config_dir.join("tools.ron"))
@@ -410,8 +410,8 @@ fn link_and_disable_commit_only_after_native_links_complete() {
         let path = fs::read_link(&target).unwrap();
         assert!(!path.is_absolute());
         assert_eq!(
-            vmux_path::PathIdentity::resolve(&target),
-            vmux_path::PathIdentity::resolve(root.join(relative))
+            vmux_path::PathIdentity::from(&target),
+            vmux_path::PathIdentity::from(root.join(relative))
         );
     }
     let disable = fixture

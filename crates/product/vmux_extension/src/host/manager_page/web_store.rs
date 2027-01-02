@@ -164,7 +164,7 @@ fn inject_on_navigation(
         let Ok(current) = profiles.single() else {
             continue;
         };
-        let profile = current.profile.0.id();
+        let profile = current.profile.0.id.as_str();
         let Ok(catalog) = roots.single() else {
             continue;
         };
@@ -237,7 +237,7 @@ fn inject_on_load(
         let Ok(current) = profiles.single() else {
             continue;
         };
-        let profile = current.profile.0.id();
+        let profile = current.profile.0.id.as_str();
         let Ok(catalog) = roots.single() else {
             continue;
         };

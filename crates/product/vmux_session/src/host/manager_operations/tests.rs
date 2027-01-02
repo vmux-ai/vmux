@@ -255,7 +255,7 @@ fn unknown_stage_and_replaced_profile_refuse_mutation() {
         .app
         .world_mut()
         .entity_mut(profile)
-        .insert(vmux_profile::ActiveProfile(vmux_profile::Profile::named(
+        .insert(vmux_profile::ActiveProfile(vmux_profile::Profile::from(
             "replacement",
         )));
     fixture.input(SessionsStageChange {

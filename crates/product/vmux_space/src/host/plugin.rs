@@ -231,7 +231,7 @@ fn ensure_bootstrap(
         .to_string();
     let profile_id = current
         .as_ref()
-        .map(|current| current.profile.0.id())
+        .map(|current| current.profile.0.id.as_str())
         .unwrap_or("personal");
     let main = mains.single().ok();
     let mut initial = Vec::new();

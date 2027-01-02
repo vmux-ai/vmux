@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use bevy_app::prelude::*;
@@ -23,8 +24,7 @@ impl Plugin for PermissionsPlugin {
         app.add_plugins(DocumentPlugin::<MediaPermissionStore>::new(
             DocumentStoreConfig {
                 path: Some(
-                    vmux_profile::Paths::current()
-                        .profile()
+                    PathBuf::from(vmux_profile::StateDirectory(&vmux_profile::Paths::from(())))
                         .join("media_permissions.ron"),
                 ),
                 format: DocumentFormat::Ron,

@@ -54,7 +54,7 @@ fn start(mut commands: Commands, wake: Option<Res<JobWake>>) {
         }
     };
     let backend = Backend::from(&binary);
-    if RequiresRegistrationFn::from(&backend)(crate::ServicePaths::build_profile()) {
+    if RequiresRegistrationFn::from(&backend)(vmux_profile::BUILD_PROFILE) {
         service.insert((binary, ServiceRegistration(backend)));
     } else {
         service.insert((binary, DetachedServiceLaunch));

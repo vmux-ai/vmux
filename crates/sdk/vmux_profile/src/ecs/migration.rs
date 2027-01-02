@@ -102,8 +102,9 @@ fn seed_default(existing: Query<Entity, With<MigrationSpec>>, mut commands: Comm
     if !existing.is_empty() {
         return;
     }
-    let paths = Paths::current();
-    let home = vmux_path::UserHome::current()
+    let paths = Paths::from(());
+    let home = vmux_path::UserHome::try_from(())
+        .ok()
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/"));
     let env = Environment::from(());
@@ -111,8 +112,8 @@ fn seed_default(existing: Query<Entity, With<MigrationSpec>>, mut commands: Comm
         Name::new("Profile migration"),
         MigrationSpec {
             home,
-            data: paths.shared_data(),
-            managed_data: paths.application_data(),
+            data: paths.data.clone(),
+            managed_data: paths.data,
             disabled: env.test || env.data_dir.is_some(),
         },
         MigrationPending,

@@ -46,7 +46,7 @@ impl RepoInfoIndex {
 impl From<(&mut RepoInfoIndex, &Path)> for Repository {
     fn from((index, path): (&mut RepoInfoIndex, &Path)) -> Self {
         let requested = path.to_path_buf();
-        let resolved = PathBuf::from(PathIdentity::resolve(path));
+        let resolved = PathBuf::from(PathIdentity::from(path));
         if index.canonical.len() >= RepoInfoCache::CANONICAL_CAP
             && !index.canonical.contains_key(&requested)
         {

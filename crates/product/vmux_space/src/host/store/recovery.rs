@@ -19,7 +19,7 @@ use super::LoadStoreSet;
 use super::hydration::{DecodeSnapshot, StoreFiles, WorkspaceLoaded};
 use super::schema::{STORE_SCHEMA_VERSION, WorkspaceStoreSource};
 use crate::platform::{BackupCopied, MAX_STORE_BYTES, ResetBackupPath, WrittenStoreFile};
-use vmux_path::BoundedFile;
+use vmux_path::BoundedSymlink;
 
 pub(super) struct WorkspaceRecoveryPlugin;
 
@@ -233,9 +233,7 @@ fn load_on_startup(
         });
         return;
     }
-    if let Ok(body) =
-        BoundedFile::read_following_symlinks_to_string(path.as_path(), MAX_STORE_BYTES)
-    {
+    if let Ok(body) = String::try_from(BoundedSymlink(path.as_path(), MAX_STORE_BYTES)) {
         let normalized_body = Option::<String>::from(WorkspaceStoreSource(&body, None));
         let inspect = normalized_body.as_deref().unwrap_or(&body);
         let registry = registry.read();
@@ -269,8 +267,7 @@ fn load_on_startup(
             }
         }
     }
-    if let Ok(body) =
-        BoundedFile::read_following_symlinks_to_string(path.as_path(), MAX_STORE_BYTES)
+    if let Ok(body) = String::try_from(BoundedSymlink(path.as_path(), MAX_STORE_BYTES))
         && let Some(normalized) = Option::<String>::from(WorkspaceStoreSource(&body, None))
     {
         if let Err(error) = WrittenStoreFile::try_from((path.as_path(), normalized.as_str())) {
@@ -286,14 +283,13 @@ fn load_on_startup(
     restore.store_present = exists;
     if exists {
         tracing::info!("Loading space from {:?}", path);
-        let source =
-            BoundedFile::read_following_symlinks_to_string(path.as_path(), MAX_STORE_BYTES)
-                .ok()
-                .and_then(|body| Option::from(StoredPageIcons(&body)))
-                .map(|(body, unknown)| {
-                    tracing::warn!(?unknown, "Replacing unavailable persisted page icons");
-                    body
-                });
+        let source = String::try_from(BoundedSymlink(path.as_path(), MAX_STORE_BYTES))
+            .ok()
+            .and_then(|body| Option::from(StoredPageIcons(&body)))
+            .map(|(body, unknown)| {
+                tracing::warn!(?unknown, "Replacing unavailable persisted page icons");
+                body
+            });
         commands.queue(WorkspaceLoad {
             source,
             store: *owner,

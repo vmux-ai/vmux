@@ -80,7 +80,7 @@ impl<'a, 'w, 's> From<ProjectRegistrations<'a, 'w, 's>> for ProjectSnapshotFn<'a
     fn from(registrations: ProjectRegistrations<'a, 'w, 's>) -> Self {
         let query = registrations.0;
         Box::new(move |root: &Path| {
-            Snapshot::from((query, vmux_path::PathIdentity::resolve(root).as_path()))
+            Snapshot::from((query, vmux_path::PathIdentity::from(root).as_path()))
         })
     }
 }
@@ -89,7 +89,7 @@ impl<'a, 'w, 's> From<ProjectRegistrations<'a, 'w, 's>> for ProjectResolveFn<'a>
     fn from(registrations: ProjectRegistrations<'a, 'w, 's>) -> Self {
         let query = registrations.0;
         Box::new(move |url: &str, root: &Path| {
-            let root = PathBuf::from(vmux_path::PathIdentity::resolve(root));
+            let root = PathBuf::from(vmux_path::PathIdentity::from(root));
             let root = root.as_path();
             if <&str>::try_from(Route(url)).is_err() {
                 return None;
@@ -117,14 +117,14 @@ impl<'a, 'w, 's> From<ProjectRegistrations<'a, 'w, 's>> for ProjectCanonicalIdFn
     fn from(registrations: ProjectRegistrations<'a, 'w, 's>) -> Self {
         Box::new(move |root: &Path, url: &str| {
             let path = ProjectResolveFn::from(registrations)(url, root)?.ok()?;
-            let resolved_root = vmux_path::PathIdentity::resolve(root);
+            let resolved_root = vmux_path::PathIdentity::from(root);
             let id = if RecordLookup::from((registrations.0, resolved_root.as_path(), url))
                 .0
                 .is_some()
             {
                 url.to_string()
             } else {
-                let dir = vmux_path::PathIdentity::resolve(&path);
+                let dir = vmux_path::PathIdentity::from(&path);
                 UrlLookup::from((registrations.0, resolved_root.as_path(), dir.as_path()))
                     .0
                     .unwrap_or_else(|| url.to_string())
@@ -143,7 +143,7 @@ impl<'a, 'w, 's> From<ProjectRegistrations<'a, 'w, 's>> for ProjectDetailViewFn<
             };
             let id = ProjectCanonicalIdFn::from(registrations)(root, url)
                 .unwrap_or_else(|| Id(url.to_string()));
-            let resolved_root = vmux_path::PathIdentity::resolve(root);
+            let resolved_root = vmux_path::PathIdentity::from(root);
             let reg =
                 RecordLookup::from((registrations.0, resolved_root.as_path(), id.0.as_str())).0;
             let name = reg.as_ref().map_or_else(

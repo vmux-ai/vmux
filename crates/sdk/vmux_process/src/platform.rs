@@ -190,7 +190,7 @@ impl TryFrom<PtyCommandRequest<'_>> for BuiltPtyCommand {
 
     fn try_from(request: PtyCommandRequest<'_>) -> Result<Self, Self::Error> {
         let mut cmd = PtyCommandBase::try_from(&request)?.0;
-        let paths = Paths::current();
+        let paths = Paths::from(());
         if vmux_profile::PathsIsolated::from(&paths).0 {
             let _ = fs::create_dir_all(vmux_profile::ToolHome::from(&paths).0);
             let _ = usize::from(IsolatedPty(

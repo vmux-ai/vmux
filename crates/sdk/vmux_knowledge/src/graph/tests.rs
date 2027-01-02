@@ -61,7 +61,7 @@ impl GraphFixture {
 
     fn note(&mut self, path: &str) -> Entity {
         let path = self.directory.path().join(path);
-        let path = PathBuf::from(PathIdentity::resolve(path));
+        let path = PathBuf::from(PathIdentity::from(path));
         self.app
             .world_mut()
             .query::<(Entity, &Note, &ChildOf)>()
@@ -120,7 +120,7 @@ impl GraphFixture {
 
     fn backlinks(&self, owner: Entity, path: &Path) -> Vec<Backlink> {
         let world = self.app.world();
-        let canonical = PathBuf::from(PathIdentity::resolve(path));
+        let canonical = PathBuf::from(PathIdentity::from(path));
         let Some(target) = world
             .get::<NoteIndex>(owner)
             .zip(world.get::<Lookup>(owner))
@@ -183,7 +183,7 @@ impl GraphFixture {
 
     fn broken_links(&self, owner: Entity, path: &Path) -> Vec<BrokenLink> {
         let world = self.app.world();
-        let canonical = PathBuf::from(PathIdentity::resolve(path));
+        let canonical = PathBuf::from(PathIdentity::from(path));
         let Some(source) = world
             .get::<NoteIndex>(owner)
             .zip(world.get::<Lookup>(owner))
@@ -222,7 +222,7 @@ impl GraphFixture {
             .into_iter()
             .map(|r| r.path)
             .collect();
-        let canonical = PathBuf::from(PathIdentity::resolve(path));
+        let canonical = PathBuf::from(PathIdentity::from(path));
         let world = self.app.world();
         let Some(target) = world
             .get::<NoteIndex>(owner)
@@ -328,7 +328,7 @@ fn resolves_titles_aliases_headings_and_safe_candidates_through_canonical_entiti
     let fixture = GraphFixture::new();
     let owner = fixture.owner;
     let source = fixture.directory.path().join("projects/source.md");
-    let expected = PathBuf::from(PathIdentity::resolve(
+    let expected = PathBuf::from(PathIdentity::from(
         fixture.directory.path().join("projects/Missing Note.md"),
     ));
     let resolved = fixture.resolve(owner, &source, "Alpha", Some("Overview"));
@@ -459,7 +459,7 @@ fn relative_markdown_links_share_resolution_backlinks_and_broken_state() {
     let owner = fixture.owner;
     let alpha = fixture.directory.path().join("projects/alpha.md");
     let source = fixture.directory.path().join("projects/source.md");
-    let expected_missing = PathBuf::from(PathIdentity::resolve(
+    let expected_missing = PathBuf::from(PathIdentity::from(
         fixture.directory.path().join("projects/missing.md"),
     ));
     let backlinks = fixture.backlinks(owner, &alpha);

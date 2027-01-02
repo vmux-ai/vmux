@@ -8,7 +8,7 @@ use std::path::{Component, Path};
 use std::process;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use vmux_path::{AtomicFile, SecurePath};
+use vmux_path::{FileModeSet, TempSequence};
 
 use crate::Settings;
 
@@ -73,7 +73,7 @@ impl TryFrom<(&Root, &str, u32)> for Root {
             let name = CString::new(part.as_bytes()).map_err(io::Error::other)?;
             directory = Self::try_from((&directory, name.as_c_str(), true))?;
         }
-        SecurePath::set_file_mode(&directory.0, mode)?;
+        FileModeSet::try_from((&directory.0, mode)).map(|_| ())?;
         Ok(directory)
     }
 }
@@ -120,7 +120,7 @@ impl TryFrom<(File, &CStr, &[u8], u32)> for StagedWrite {
         let (temporary, fd) = {
             let mut created = None;
             for _ in 0..16 {
-                let seq = AtomicFile::next_temp_sequence();
+                let seq = TempSequence::from(()).0;
                 let candidate = CString::new(format!(".vmux-{}-{nonce}-{seq}", process::id()))
                     .map_err(io::Error::other)?;
                 let fd = unsafe {
@@ -149,7 +149,7 @@ impl TryFrom<(File, &CStr, &[u8], u32)> for StagedWrite {
         let mut file = unsafe { File::from_raw_fd(fd) };
         let result = (|| {
             file.write_all(bytes)?;
-            SecurePath::set_file_mode(&file, mode)?;
+            FileModeSet::try_from((&file, mode)).map(|_| ())?;
             file.sync_all()?;
             if unsafe {
                 libc::renameat(

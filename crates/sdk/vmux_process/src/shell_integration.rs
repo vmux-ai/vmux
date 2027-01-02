@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use vmux_path::{AtomicFile, BoundedFile};
+use vmux_path::{AtomicPublication, BoundedRegular};
 
 use crate::login_shell::{CurrentProcessEnv, ProcessEnvConfig};
 use crate::platform::{CreatedDirectory, ExistingPath, NuDefaultConfigBase};
@@ -93,14 +93,14 @@ impl<'a>
         };
         let _ = CreatedDirectory::try_from(integration.0);
         let write_atomic = |path: &Path, content: &[u8]| -> io::Result<()> {
-            if BoundedFile::read_optional_regular(path, content.len() as u64)
+            if Option::<Vec<u8>>::try_from(BoundedRegular(path, content.len() as u64))
                 .ok()
                 .flatten()
                 .is_some_and(|existing| existing == content)
             {
                 return Ok(());
             }
-            AtomicFile::write(path, content)
+            AtomicPublication::from((path, content)).result
         };
         let prepend_args = |args: &mut Vec<String>, mut head: Vec<String>| {
             head.append(args);
@@ -124,7 +124,7 @@ impl<'a>
                     && write_atomic(&zdir.join(".zshrc"), ZSH_ZSHRC.as_bytes()).is_ok()
                 {
                     let isolated =
-                        vmux_profile::PathsIsolated::from(&vmux_profile::Paths::current()).0;
+                        vmux_profile::PathsIsolated::from(&vmux_profile::Paths::from(())).0;
                     let orig = env
                         .iter()
                         .find(|(key, _)| key == "ZDOTDIR")
@@ -181,7 +181,7 @@ struct NuConfig(String);
 
 impl From<&[(String, String)]> for NuConfig {
     fn from(env: &[(String, String)]) -> Self {
-        let isolated = vmux_profile::PathsIsolated::from(&vmux_profile::Paths::current()).0;
+        let isolated = vmux_profile::PathsIsolated::from(&vmux_profile::Paths::from(())).0;
         let process_env = (!isolated).then(|| ProcessEnvConfig::from(CurrentProcessEnv));
         let lookup = |name: &str, fallback: Option<&Path>| {
             env.iter()

@@ -86,10 +86,10 @@ fn receive_reads(
 ) {
     for request in requests.read() {
         let ticket = &request.0;
-        let directory = PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.directory));
+        let directory = PathBuf::from(vmux_path::PathIdentity::from(&ticket.directory));
         if roots.iter().any(|(owner, row)| {
             owner != ticket.owner
-                && vmux_path::PathIdentity::resolve(&row.root.0).as_path() == directory
+                && vmux_path::PathIdentity::from(&row.root.0).as_path() == directory
         }) {
             completed.write(LoadCompleted {
                 ticket: ticket.clone(),
@@ -128,7 +128,7 @@ fn receive_cleanups(
         {
             continue;
         }
-        let directory = PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.directory));
+        let directory = PathBuf::from(vmux_path::PathIdentity::from(&ticket.directory));
         clock.0 = clock.0.saturating_add(1);
         commands.spawn((
             QueuedBundle::from((ticket.clone(), directory.clone(), clock.0)),
@@ -154,7 +154,7 @@ fn receive_writes(
         {
             continue;
         }
-        let directory = PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.directory));
+        let directory = PathBuf::from(vmux_path::PathIdentity::from(&ticket.directory));
         clock.0 = clock.0.saturating_add(1);
         commands.spawn((
             QueuedBundle::from((ticket.clone(), directory.clone(), clock.0)),
@@ -180,7 +180,7 @@ fn receive_materializations(
         {
             continue;
         }
-        let directory = PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.directory));
+        let directory = PathBuf::from(vmux_path::PathIdentity::from(&ticket.directory));
         clock.0 = clock.0.saturating_add(1);
         commands.spawn((
             QueuedBundle::from((ticket.clone(), directory.clone(), clock.0)),

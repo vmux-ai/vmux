@@ -10,7 +10,7 @@ use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, If, Populated, Query, Res, Single};
 use serde::{Deserialize, Serialize};
 use vmux_ecs::{AsyncRuntime, JobWake, OperationRetained, OperationState};
-use vmux_path::{BoundedFile, EntryRenamed, FileCodecError, FileRemoved};
+use vmux_path::{BoundedRegular, EntryRenamed, FileCodecError, FileRemoved};
 use vmux_store::{
     DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentReloadRequest,
     DocumentSaved, DocumentStoreConfig, DocumentStoreSet, DocumentWriteMode,
@@ -214,11 +214,19 @@ fn collect_loads(
                     let task = PendingIoTask::<LoadCredentialsJob, _>::from((
                         wake.as_deref(),
                         &*runtime,
-                        move || match BoundedFile::read_optional_decoded_str(
-                            &legacy_path,
+                        move || match Option::<String>::try_from(BoundedRegular(
+                            legacy_path.as_ref(),
                             MAX_CREDENTIALS_BYTES,
-                            |raw| serde_json::from_str::<Credentials>(raw),
-                        ) {
+                        ))
+                        .map_err(FileCodecError::Io)
+                        .and_then(|opt| {
+                            opt.map(|text| {
+                                let raw: &str = &text;
+                                (serde_json::from_str::<Credentials>(raw))
+                                    .map_err(FileCodecError::Decode)
+                            })
+                            .transpose()
+                        }) {
                             Ok(parsed) => Ok(parsed),
                             Err(FileCodecError::Io(error)) => Err(error.to_string()),
                             Err(FileCodecError::Decode(error) | FileCodecError::Encode(error)) => {

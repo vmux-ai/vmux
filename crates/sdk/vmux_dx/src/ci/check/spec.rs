@@ -4,7 +4,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use vmux_path::BoundedFile;
+use vmux_path::BoundedSymlink;
 
 use super::GateStatus;
 use super::spec_dag::{DetectedCycles, FlowchartGraph, MermaidBlock};
@@ -409,13 +409,12 @@ impl TryFrom<&Path> for SpecAuditReport {
     type Error = SpecAuditError;
 
     fn try_from(path: &Path) -> Result<Self, Self::Error> {
-        let source =
-            BoundedFile::read_following_symlinks_to_string(path, MAX_SPEC_BYTES).map_err(|e| {
-                SpecAuditError::ReadFile {
-                    path: path.to_path_buf(),
-                    detail: e.to_string(),
-                }
-            })?;
+        let source = String::try_from(BoundedSymlink(path, MAX_SPEC_BYTES)).map_err(|e| {
+            SpecAuditError::ReadFile {
+                path: path.to_path_buf(),
+                detail: e.to_string(),
+            }
+        })?;
         let mut report = Self::from(source.as_str());
         report.path = path.display().to_string();
         Ok(report)

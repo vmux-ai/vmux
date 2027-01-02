@@ -183,7 +183,7 @@ fn start_commands(
             }
         };
         let anchor = anchor.map(|anchor| anchor.0);
-        let socket = ServicePaths::from(request.profile.as_deref()).socket();
+        let socket = ServicePaths::from(request.profile.as_deref()).socket;
         let (sender, receiver) = oneshot::channel();
         let wake = wake.as_ref().clone();
         drop(runtime.0.spawn(async move {
@@ -237,7 +237,7 @@ fn start_queries(
             }
         };
         let out_path = request.out_path.clone();
-        let socket = ServicePaths::from(request.profile.as_deref()).socket();
+        let socket = ServicePaths::from(request.profile.as_deref()).socket;
         let (sender, receiver) = oneshot::channel();
         let wake = wake.as_ref().clone();
         drop(runtime.0.spawn(async move {

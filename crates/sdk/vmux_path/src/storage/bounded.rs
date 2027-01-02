@@ -3,117 +3,11 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use crate::platform::{ParentDirSynced, RegularOpenFlagsApplied};
-use crate::storage::codec::FileCodecError;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BoundedFile {
-    path: PathBuf,
-    max_bytes: u64,
-}
-
-impl BoundedFile {
-    pub fn read_regular(path: impl AsRef<Path>, max_bytes: u64) -> io::Result<Vec<u8>> {
-        Vec::try_from(BoundedRead(&Self::from((path.as_ref(), max_bytes)), false))
-    }
-
-    pub fn read_regular_to_string(path: impl AsRef<Path>, max_bytes: u64) -> io::Result<String> {
-        String::try_from(BoundedRead(&Self::from((path.as_ref(), max_bytes)), false))
-    }
-
-    pub fn read_optional_regular(
-        path: impl AsRef<Path>,
-        max_bytes: u64,
-    ) -> io::Result<Option<Vec<u8>>> {
-        Option::<Vec<u8>>::try_from(BoundedRead(&Self::from((path.as_ref(), max_bytes)), false))
-    }
-
-    pub fn read_optional_regular_to_string(
-        path: impl AsRef<Path>,
-        max_bytes: u64,
-    ) -> io::Result<Option<String>> {
-        Option::<String>::try_from(BoundedRead(&Self::from((path.as_ref(), max_bytes)), false))
-    }
-
-    pub fn read_optional_following_symlinks_to_string(
-        path: impl AsRef<Path>,
-        max_bytes: u64,
-    ) -> io::Result<Option<String>> {
-        Option::<String>::try_from(BoundedRead(&Self::from((path.as_ref(), max_bytes)), true))
-    }
-
-    pub fn read_following_symlinks(path: impl AsRef<Path>, max_bytes: u64) -> io::Result<Vec<u8>> {
-        Vec::try_from(BoundedRead(&Self::from((path.as_ref(), max_bytes)), true))
-    }
-
-    pub fn read_following_symlinks_to_string(
-        path: impl AsRef<Path>,
-        max_bytes: u64,
-    ) -> io::Result<String> {
-        String::try_from(BoundedRead(&Self::from((path.as_ref(), max_bytes)), true))
-    }
-
-    pub fn read_decoded<T, E>(
-        path: impl AsRef<Path>,
-        max_bytes: u64,
-        decode: impl FnOnce(&[u8]) -> Result<T, E>,
-    ) -> Result<T, FileCodecError<E>> {
-        let bytes = Self::read_regular(path, max_bytes)?;
-        decode(&bytes).map_err(FileCodecError::Decode)
-    }
-
-    pub fn read_optional_decoded<T, E>(
-        path: impl AsRef<Path>,
-        max_bytes: u64,
-        decode: impl FnOnce(&[u8]) -> Result<T, E>,
-    ) -> Result<Option<T>, FileCodecError<E>> {
-        let Some(bytes) = Self::read_optional_regular(path, max_bytes)? else {
-            return Ok(None);
-        };
-        decode(&bytes).map(Some).map_err(FileCodecError::Decode)
-    }
-
-    pub fn read_decoded_str<T, E>(
-        path: impl AsRef<Path>,
-        max_bytes: u64,
-        decode: impl FnOnce(&str) -> Result<T, E>,
-    ) -> Result<T, FileCodecError<E>> {
-        let text = Self::read_regular_to_string(path, max_bytes)?;
-        decode(&text).map_err(FileCodecError::Decode)
-    }
-
-    pub fn read_optional_decoded_str<T, E>(
-        path: impl AsRef<Path>,
-        max_bytes: u64,
-        decode: impl FnOnce(&str) -> Result<T, E>,
-    ) -> Result<Option<T>, FileCodecError<E>> {
-        let Some(text) = Self::read_optional_regular_to_string(path, max_bytes)? else {
-            return Ok(None);
-        };
-        decode(&text).map(Some).map_err(FileCodecError::Decode)
-    }
-
-    pub fn sync_regular(path: impl AsRef<Path>) -> io::Result<()> {
-        let path = path.as_ref();
-        let mut options = OpenOptions::new();
-        options.read(true);
-        let _ = RegularOpenFlagsApplied::from((&mut options, false));
-        let file = options.open(path)?;
-        if !file.metadata()?.file_type().is_file() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "path must be a regular file",
-            ));
-        }
-        file.sync_all()?;
-        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-            let _ = ParentDirSynced::try_from(parent)?;
-        }
-        Ok(())
-    }
-
-    pub fn sync_directory(path: impl AsRef<Path>) -> io::Result<()> {
-        ParentDirSynced::try_from(path.as_ref()).map(|_| ())
-    }
+    pub path: PathBuf,
+    pub max_bytes: u64,
 }
 
 impl From<(&Path, u64)> for BoundedFile {
@@ -125,14 +19,21 @@ impl From<(&Path, u64)> for BoundedFile {
     }
 }
 
-struct BoundedRead<'a>(&'a BoundedFile, bool);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BoundedRegular<'a>(pub &'a Path, pub u64);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BoundedSymlink<'a>(pub &'a Path, pub u64);
+
+#[derive(Clone, Copy)]
+struct BoundedRead<'a>(&'a Path, u64, bool);
 
 impl TryFrom<BoundedRead<'_>> for Vec<u8> {
     type Error = io::Error;
 
-    fn try_from(BoundedRead(file, follow_symlinks): BoundedRead<'_>) -> io::Result<Self> {
-        let path = file.path.as_path();
-        let max_bytes = file.max_bytes;
+    fn try_from(
+        BoundedRead(path, max_bytes, follow_symlinks): BoundedRead<'_>,
+    ) -> io::Result<Self> {
         if !follow_symlinks {
             let pre_meta = fs::symlink_metadata(path)?;
             if pre_meta.file_type().is_symlink() || !pre_meta.file_type().is_file() {
@@ -213,11 +114,113 @@ impl TryFrom<BoundedRead<'_>> for Option<String> {
     }
 }
 
-pub struct FileLock(File);
+impl TryFrom<BoundedRegular<'_>> for Vec<u8> {
+    type Error = io::Error;
 
-impl FileLock {
-    pub fn open_regular(path: impl AsRef<Path>) -> io::Result<File> {
-        let path = path.as_ref();
+    fn try_from(BoundedRegular(path, max_bytes): BoundedRegular<'_>) -> io::Result<Self> {
+        Self::try_from(BoundedRead(path, max_bytes, false))
+    }
+}
+
+impl TryFrom<BoundedRegular<'_>> for String {
+    type Error = io::Error;
+
+    fn try_from(BoundedRegular(path, max_bytes): BoundedRegular<'_>) -> io::Result<Self> {
+        Self::try_from(BoundedRead(path, max_bytes, false))
+    }
+}
+
+impl TryFrom<BoundedRegular<'_>> for Option<Vec<u8>> {
+    type Error = io::Error;
+
+    fn try_from(BoundedRegular(path, max_bytes): BoundedRegular<'_>) -> io::Result<Self> {
+        Self::try_from(BoundedRead(path, max_bytes, false))
+    }
+}
+
+impl TryFrom<BoundedRegular<'_>> for Option<String> {
+    type Error = io::Error;
+
+    fn try_from(BoundedRegular(path, max_bytes): BoundedRegular<'_>) -> io::Result<Self> {
+        Self::try_from(BoundedRead(path, max_bytes, false))
+    }
+}
+
+impl TryFrom<BoundedSymlink<'_>> for Vec<u8> {
+    type Error = io::Error;
+
+    fn try_from(BoundedSymlink(path, max_bytes): BoundedSymlink<'_>) -> io::Result<Self> {
+        Self::try_from(BoundedRead(path, max_bytes, true))
+    }
+}
+
+impl TryFrom<BoundedSymlink<'_>> for String {
+    type Error = io::Error;
+
+    fn try_from(BoundedSymlink(path, max_bytes): BoundedSymlink<'_>) -> io::Result<Self> {
+        Self::try_from(BoundedRead(path, max_bytes, true))
+    }
+}
+
+impl TryFrom<BoundedSymlink<'_>> for Option<Vec<u8>> {
+    type Error = io::Error;
+
+    fn try_from(BoundedSymlink(path, max_bytes): BoundedSymlink<'_>) -> io::Result<Self> {
+        Self::try_from(BoundedRead(path, max_bytes, true))
+    }
+}
+
+impl TryFrom<BoundedSymlink<'_>> for Option<String> {
+    type Error = io::Error;
+
+    fn try_from(BoundedSymlink(path, max_bytes): BoundedSymlink<'_>) -> io::Result<Self> {
+        Self::try_from(BoundedRead(path, max_bytes, true))
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct RegularFileSynced;
+
+impl TryFrom<&Path> for RegularFileSynced {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        let mut options = OpenOptions::new();
+        options.read(true);
+        let _ = RegularOpenFlagsApplied::from((&mut options, false));
+        let file = options.open(path)?;
+        if !file.metadata()?.file_type().is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "path must be a regular file",
+            ));
+        }
+        file.sync_all()?;
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            let _ = ParentDirSynced::try_from(parent)?;
+        }
+        Ok(Self)
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct DirectorySynced;
+
+impl TryFrom<&Path> for DirectorySynced {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        ParentDirSynced::try_from(path)?;
+        Ok(Self)
+    }
+}
+
+pub struct FileLock(pub File);
+
+impl TryFrom<&Path> for FileLock {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
         if let Some(parent) = path.parent()
             && !parent.as_os_str().is_empty()
         {
@@ -233,36 +236,60 @@ impl FileLock {
                 "lock path must be a regular file",
             ));
         }
-        Ok(Self(file).0)
+        Ok(Self(file))
     }
+}
 
-    pub fn try_lock_exclusive(file: &File) -> Result<(), TryLockError> {
+#[derive(Clone, Copy, Debug)]
+pub struct ExclusiveFileLock;
+
+impl TryFrom<&File> for ExclusiveFileLock {
+    type Error = TryLockError;
+
+    fn try_from(file: &File) -> Result<Self, Self::Error> {
         loop {
             match file.try_lock() {
+                Ok(()) => return Ok(Self),
                 Err(TryLockError::Error(error)) if error.kind() == io::ErrorKind::Interrupted => {
                     continue;
                 }
-                result => return result,
+                Err(error) => return Err(error),
             }
         }
     }
+}
 
-    pub fn try_lock_shared(file: &File) -> Result<(), TryLockError> {
+#[derive(Clone, Copy, Debug)]
+pub struct SharedFileLock;
+
+impl TryFrom<&File> for SharedFileLock {
+    type Error = TryLockError;
+
+    fn try_from(file: &File) -> Result<Self, Self::Error> {
         loop {
             match file.try_lock_shared() {
+                Ok(()) => return Ok(Self),
                 Err(TryLockError::Error(error)) if error.kind() == io::ErrorKind::Interrupted => {
                     continue;
                 }
-                result => return result,
+                Err(error) => return Err(error),
             }
         }
     }
+}
 
-    pub fn lock_exclusive(file: &File) -> io::Result<()> {
+#[derive(Clone, Copy, Debug)]
+pub struct BlockingExclusiveFileLock;
+
+impl TryFrom<&File> for BlockingExclusiveFileLock {
+    type Error = io::Error;
+
+    fn try_from(file: &File) -> io::Result<Self> {
         loop {
             match file.lock() {
+                Ok(()) => return Ok(Self),
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                result => return result,
+                Err(error) => return Err(error),
             }
         }
     }
@@ -274,7 +301,6 @@ mod tests {
     use std::ffi::CString;
     #[cfg(unix)]
     use std::os::unix::fs::symlink;
-    use std::str;
 
     use super::*;
 
@@ -284,20 +310,22 @@ mod tests {
         let regular = dir.path().join("ok.txt");
         fs::write(&regular, "hello").unwrap();
         assert_eq!(
-            BoundedFile::read_regular_to_string(&regular, 5).unwrap(),
+            String::try_from(BoundedRegular(regular.as_path(), 5)).unwrap(),
             "hello"
         );
         assert_eq!(
-            BoundedFile::read_regular(&regular, 4).unwrap_err().kind(),
+            Vec::<u8>::try_from(BoundedRegular(regular.as_path(), 4))
+                .unwrap_err()
+                .kind(),
             io::ErrorKind::InvalidData
         );
         assert_eq!(
-            BoundedFile::read_optional_regular_to_string(dir.path().join("missing.txt"), 16)
+            Option::<String>::try_from(BoundedRegular(&dir.path().join("missing.txt"), 16))
                 .unwrap(),
             None
         );
         assert_eq!(
-            BoundedFile::read_optional_regular_to_string(&regular, 16).unwrap(),
+            Option::<String>::try_from(BoundedRegular(regular.as_path(), 16)).unwrap(),
             Some("hello".to_string())
         );
 
@@ -306,11 +334,13 @@ mod tests {
             let link = dir.path().join("link.txt");
             symlink(&regular, &link).unwrap();
             assert_eq!(
-                BoundedFile::read_regular(&link, 16).unwrap_err().kind(),
+                Vec::<u8>::try_from(BoundedRegular(link.as_path(), 16))
+                    .unwrap_err()
+                    .kind(),
                 io::ErrorKind::InvalidInput
             );
             assert_eq!(
-                BoundedFile::read_following_symlinks_to_string(&link, 16).unwrap(),
+                String::try_from(BoundedSymlink(link.as_path(), 16)).unwrap(),
                 "hello"
             );
 
@@ -318,11 +348,13 @@ mod tests {
             let cname = CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
             assert_eq!(unsafe { libc::mkfifo(cname.as_ptr(), 0o600) }, 0);
             assert_eq!(
-                BoundedFile::read_regular(&fifo, 16).unwrap_err().kind(),
+                Vec::<u8>::try_from(BoundedRegular(fifo.as_path(), 16))
+                    .unwrap_err()
+                    .kind(),
                 io::ErrorKind::InvalidInput
             );
             assert_eq!(
-                BoundedFile::read_following_symlinks(&fifo, 16)
+                Vec::<u8>::try_from(BoundedSymlink(fifo.as_path(), 16))
                     .unwrap_err()
                     .kind(),
                 io::ErrorKind::InvalidInput
@@ -334,20 +366,20 @@ mod tests {
     fn file_lock_opens_regular_locks_exclusively_and_rejects_symlinks_and_fifos() {
         let dir = tempfile::tempdir().unwrap();
         let lock_path = dir.path().join("nested").join("state.lock");
-        let first = FileLock::open_regular(&lock_path).unwrap();
-        FileLock::try_lock_exclusive(&first).unwrap();
+        let first = FileLock::try_from(lock_path.as_path()).unwrap().0;
+        ExclusiveFileLock::try_from(&first).unwrap();
 
-        let second = FileLock::open_regular(&lock_path).unwrap();
+        let second = FileLock::try_from(lock_path.as_path()).unwrap().0;
         assert!(matches!(
-            FileLock::try_lock_exclusive(&second),
+            ExclusiveFileLock::try_from(&second),
             Err(TryLockError::WouldBlock)
         ));
         assert!(matches!(
-            FileLock::try_lock_shared(&second),
+            SharedFileLock::try_from(&second),
             Err(TryLockError::WouldBlock)
         ));
         drop(first);
-        FileLock::lock_exclusive(&second).unwrap();
+        BlockingExclusiveFileLock::try_from(&second).unwrap();
 
         #[cfg(unix)]
         {
@@ -355,86 +387,12 @@ mod tests {
             fs::write(&target, b"x").unwrap();
             let link = dir.path().join("link.lock");
             symlink(&target, &link).unwrap();
-            assert!(FileLock::open_regular(&link).is_err());
+            assert!(FileLock::try_from(link.as_path()).is_err());
 
             let fifo = dir.path().join("pipe.lock");
             let cname = CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
             assert_eq!(unsafe { libc::mkfifo(cname.as_ptr(), 0o600) }, 0);
-            assert!(FileLock::open_regular(&fifo).is_err());
+            assert!(FileLock::try_from(fifo.as_path()).is_err());
         }
-    }
-
-    #[derive(Debug, PartialEq, Eq, thiserror::Error)]
-    #[error("decode failed: {0}")]
-    struct FakeDecodeError(&'static str);
-
-    #[test]
-    fn bounded_file_decoded_helpers_roundtrip_handle_missing_corrupt_and_oversized_files() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("config.ron");
-        let missing = dir.path().join("absent.ron");
-
-        crate::AtomicFile::write(&file, b"version=42").unwrap();
-
-        let parsed = BoundedFile::read_decoded(&file, 64, |bytes| {
-            let text = str::from_utf8(bytes).map_err(|_| FakeDecodeError("utf8"))?;
-            let raw = text
-                .strip_prefix("version=")
-                .ok_or(FakeDecodeError("prefix"))?;
-            raw.parse::<u32>().map_err(|_| FakeDecodeError("number"))
-        })
-        .unwrap();
-        assert_eq!(parsed, 42);
-
-        let parsed_str = BoundedFile::read_decoded_str(&file, 64, |text| {
-            let raw = text
-                .strip_prefix("version=")
-                .ok_or(FakeDecodeError("prefix"))?;
-            raw.parse::<u32>().map_err(|_| FakeDecodeError("number"))
-        })
-        .unwrap();
-        assert_eq!(parsed_str, 42);
-
-        assert_eq!(
-            BoundedFile::read_optional_decoded(&missing, 64, |_| Ok::<u32, FakeDecodeError>(0))
-                .unwrap(),
-            None
-        );
-        assert_eq!(
-            BoundedFile::read_optional_decoded_str(&missing, 64, |_| {
-                Ok::<u32, FakeDecodeError>(0)
-            })
-            .unwrap(),
-            None
-        );
-        assert_eq!(
-            BoundedFile::read_optional_decoded_str(&file, 64, |text| {
-                text.strip_prefix("version=")
-                    .ok_or(FakeDecodeError("prefix"))?
-                    .parse::<u32>()
-                    .map_err(|_| FakeDecodeError("number"))
-            })
-            .unwrap(),
-            Some(42)
-        );
-
-        crate::AtomicFile::write(&file, b"corrupt-body").unwrap();
-        let decode_err = BoundedFile::read_decoded_str(&file, 64, |text| {
-            text.strip_prefix("version=")
-                .ok_or(FakeDecodeError("prefix"))
-                .map(str::to_string)
-        })
-        .unwrap_err();
-        assert!(matches!(
-            decode_err,
-            FileCodecError::Decode(FakeDecodeError("prefix"))
-        ));
-
-        let size_err =
-            BoundedFile::read_decoded(&file, 4, |_| Ok::<(), FakeDecodeError>(())).unwrap_err();
-        assert!(matches!(
-            size_err,
-            FileCodecError::Io(ref error) if error.kind() == io::ErrorKind::InvalidData
-        ));
     }
 }

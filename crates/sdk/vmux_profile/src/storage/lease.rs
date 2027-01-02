@@ -4,7 +4,7 @@ use std::path::Path;
 use std::thread;
 use std::time::Duration;
 
-use vmux_path::FileLock;
+use vmux_path::{ExclusiveFileLock, FileLock, SharedFileLock};
 
 use crate::platform::LockDowngradedToShared;
 
@@ -19,8 +19,8 @@ impl TryFrom<&File> for SharedLeaseLocked {
 
     fn try_from(file: &File) -> io::Result<Self> {
         for attempt in 0..SHARED_LOCK_ATTEMPTS {
-            match FileLock::try_lock_shared(file) {
-                Ok(()) => return Ok(Self(())),
+            match SharedFileLock::try_from(file) {
+                Ok(SharedFileLock) => return Ok(Self(())),
                 Err(TryLockError::WouldBlock) if attempt + 1 < SHARED_LOCK_ATTEMPTS => {
                     thread::sleep(SHARED_LOCK_RETRY_DELAY);
                 }
@@ -91,9 +91,9 @@ impl TryFrom<&Path> for ExclusiveLease {
     type Error = io::Error;
 
     fn try_from(path: &Path) -> io::Result<Self> {
-        let file = FileLock::open_regular(path)?;
-        match FileLock::try_lock_exclusive(&file) {
-            Ok(()) => Ok(Self(file)),
+        let file = FileLock::try_from(path)?.0;
+        match ExclusiveFileLock::try_from(&file) {
+            Ok(ExclusiveFileLock) => Ok(Self(file)),
             Err(TryLockError::WouldBlock) => Err(io::Error::new(
                 io::ErrorKind::WouldBlock,
                 format!(
@@ -114,9 +114,9 @@ impl TryFrom<(&Path, &str)> for JoinedLease {
 
     fn try_from((data, owner): (&Path, &str)) -> io::Result<Self> {
         let path = data.join("runtime.lock");
-        let file = FileLock::open_regular(&path)?;
-        match FileLock::try_lock_exclusive(&file) {
-            Ok(()) => {
+        let file = FileLock::try_from(path.as_path())?.0;
+        match ExclusiveFileLock::try_from(&file) {
+            Ok(ExclusiveFileLock) => {
                 let _ = LeaseOwnerWritten::try_from((&file, owner))?;
             }
             Err(TryLockError::WouldBlock) => {
@@ -127,7 +127,7 @@ impl TryFrom<(&Path, &str)> for JoinedLease {
         let active = LeaseOwner::try_from(&file)?.0;
         if active != owner {
             let _ = file.unlock();
-            if FileLock::try_lock_exclusive(&file).is_ok() {
+            if ExclusiveFileLock::try_from(&file).is_ok() {
                 let _ = LeaseOwnerWritten::try_from((&file, owner))?;
                 let verified = LeaseOwner::try_from(&file)?.0;
                 if verified == owner {
@@ -159,7 +159,7 @@ impl TryFrom<&Path> for SharedLeaseOwner {
     type Error = io::Error;
 
     fn try_from(path: &Path) -> io::Result<Self> {
-        let file = FileLock::open_regular(path)?;
+        let file = FileLock::try_from(path)?.0;
         let _ = SharedLeaseLocked::try_from(&file)?;
         let active = LeaseOwner::try_from(&file)?.0;
         let _ = file.unlock();
@@ -185,7 +185,7 @@ mod tests {
             io::ErrorKind::InvalidData
         );
 
-        let shared = FileLock::open_regular(&lock_path).unwrap();
+        let shared = FileLock::try_from(lock_path.as_path()).unwrap().0;
         SharedLeaseLocked::try_from(&shared).unwrap();
         assert_eq!(
             JoinedLease::try_from((dir.path(), "owner"))

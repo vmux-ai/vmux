@@ -164,7 +164,7 @@ impl TryFrom<&Store> for NativePaths {
             cwd.join(&store.paths.home)
         };
         let isolated = vmux_profile::Environment::from(()).data_dir.is_some();
-        let boundary = isolated.then(|| vmux_profile::Paths::current().shared_data());
+        let boundary = isolated.then(|| vmux_profile::Paths::from(()).data);
         Ok(Self {
             packages,
             home,

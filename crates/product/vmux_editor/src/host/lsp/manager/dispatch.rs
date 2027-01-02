@@ -446,7 +446,7 @@ fn apply_semantic_tokens(
         }) {
             continue;
         }
-        if PathIdentity::resolve(&view.path) != PathIdentity::resolve(&message.path) {
+        if PathIdentity::from(&view.path) != PathIdentity::from(&message.path) {
             continue;
         }
         edit.hl.semantic = SemanticHighlight::from(message.tokens.clone());

@@ -1,15 +1,20 @@
+use std::path::PathBuf;
+
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::bookmark::{Bookmark, BookmarkOrder, BookmarkStorePlugin, PageMetadata, Pin, Uuid};
-use vmux_app::host::{ActiveProfile, Paths, Profile, ProfileDirectories};
+use vmux_app::host::{ActiveProfile, Paths, Profile, ProfileDirectories, StateDirectory};
 use vmux_app::prelude::*;
 use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     // Launch a bookmark manager backed by a temporary profile bookmarks.ron store.
     let temp = tempfile::tempdir().unwrap();
-    let paths = Paths::at(Profile::named("demo"), temp.path().to_path_buf());
-    let store_path = paths.profile().join("bookmarks.ron").display().to_string();
+    let paths = Paths::from((Profile::from("demo"), temp.path().to_path_buf()));
+    let store_path = PathBuf::from(StateDirectory(&paths))
+        .join("bookmarks.ron")
+        .display()
+        .to_string();
 
     let mut config = DesktopConfig {
         title: ("Vmux Bookmarks").into(),
@@ -155,8 +160,8 @@ fn BookmarkPageView() -> Element {
 
 // Registers an active temp profile so BookmarkStorePlugin knows where to save.
 fn seed_temp_profile(state: Res<BookmarkDemoState>, mut commands: Commands) {
-    let profile = Profile::named("demo");
-    let paths = Paths::at(profile.clone(), state._temp.path().to_path_buf());
+    let profile = Profile::from("demo");
+    let paths = Paths::from((profile.clone(), state._temp.path().to_path_buf()));
     commands.spawn((
         Name::new("Demo profile"),
         ActiveProfile(profile),

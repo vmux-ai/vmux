@@ -17,7 +17,7 @@ use vmux_job::{
     CancelToken, JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskFailed, WorkerTaskPlugin,
     WorkerTaskRunning, WorkerTaskSpawned,
 };
-use vmux_path::{AtomicFile, BoundedFile, DirectoryTreeCreated};
+use vmux_path::{AtomicPublication, BoundedRegular, DirectoryTreeCreated};
 
 use crate::AcpSessionId;
 use crate::host::event::AcpSessionCreated;
@@ -165,7 +165,7 @@ fn submit_load(
                 let record = if bool::from(&cancel) {
                     None
                 } else {
-                    BoundedFile::read_regular(&path, HandoffRecord::LIMIT as u64)
+                    Vec::<u8>::try_from(BoundedRegular(path.as_ref(), HandoffRecord::LIMIT as u64))
                         .ok()
                         .and_then(|bytes| HandoffRecord::try_from(bytes.as_slice()).ok())
                 };
@@ -217,9 +217,11 @@ fn submit_save(
                         DirectoryTreeCreated::try_from(parent).map_err(|error| {
                             format!("create handoff directory {}: {error}", parent.display())
                         })?;
-                        AtomicFile::write(&path, &bytes).map_err(|error| {
-                            format!("write handoff record {}: {error}", path.display())
-                        })
+                        AtomicPublication::from((path.as_ref(), bytes.as_ref()))
+                            .result
+                            .map_err(|error| {
+                                format!("write handoff record {}: {error}", path.display())
+                            })
                     })()
                 };
                 SaveHandoffOutcome(outcome)
@@ -261,7 +263,10 @@ fn spawn(existing: Query<(), With<HandoffRoot>>, mut commands: Commands) {
     }
     commands.spawn((
         Name::new("Agent handoff directory"),
-        HandoffRoot(vmux_profile::Paths::current().profile().join("handoffs")),
+        HandoffRoot(
+            PathBuf::from(vmux_profile::StateDirectory(&vmux_profile::Paths::from(())))
+                .join("handoffs"),
+        ),
     ));
 }
 

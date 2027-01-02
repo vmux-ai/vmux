@@ -7,10 +7,12 @@ use tokio::signal;
 use tokio::signal::unix::{self, SignalKind};
 use tokio::sync::mpsc;
 use vmux_app::runner::{AppRunner, HeadlessTokioRunner};
-use vmux_path::{AtomicFile, SecurePath};
+use vmux_path::{AtomicPublication, FileModeSet, SecurePath};
 use vmux_profile::driver::logging::{PanicHook, RollingLog, SubscriberInstalled};
 use vmux_profile::driver::service::ServiceRuntimeFiles;
-use vmux_profile::{DaemonLease, DataLease, ServicePaths};
+use vmux_profile::{
+    BUILD_PROFILE, DaemonLease, DataLease, Paths, ServicePaths, ServiceRuntimeFiles,
+};
 use vmux_service::{Daemon, DaemonBinary, DaemonIdentity, ExitSignal, SocketListener};
 use vmux_transport::{Executor, Wake};
 
@@ -35,19 +37,20 @@ fn main() {
     let (signal_tx, signal_rx) = mpsc::channel(1);
     let shutdown_tx = signal_tx.clone();
     let startup: Result<UnixListener, String> = runtime.block_on(async move {
-        let paths = ServicePaths::current();
-        let dir = ServicePaths::dir();
+        let paths = ServicePaths::from(());
+        let dir = ServicePaths::from(()).dir;
         fs::create_dir_all(&dir)
             .map_err(|error| format!("failed to create service dir: {error}"))?;
-        let _ = SecurePath::restrict_dir(&dir);
+        let _ = FileModeSet::try_from((dir.as_path(), SecurePath::PRIVATE_DIR_MODE));
 
         let _ = SubscriberInstalled::from((&RollingLog::from(&paths), "info", false));
 
-        let socket = paths.socket();
+        let socket = paths.socket.clone();
         let _ = fs::remove_file(&socket);
 
         let pid = process::id();
-        AtomicFile::write(paths.pid(), pid.to_string().as_bytes())
+        AtomicPublication::from((paths.pid.as_path(), pid.to_string().as_bytes()))
+            .result
             .map_err(|error| format!("failed to write PID file: {error}"))?;
         DaemonBinary::try_from(())
             .and_then(|daemon| DaemonIdentity::try_from(daemon.0.as_path()))
@@ -56,12 +59,12 @@ fn main() {
 
         let listener = UnixListener::bind(&socket)
             .map_err(|error| format!("failed to bind Unix socket: {error}"))?;
-        let _ = SecurePath::restrict_file(&socket);
+        let _ = FileModeSet::try_from((socket.as_path(), SecurePath::PRIVATE_FILE_MODE));
 
         tracing::info!(
             target: "vmux_service::startup",
             version = env!("CARGO_PKG_VERSION"),
-            profile = ServicePaths::build_profile(),
+            profile = BUILD_PROFILE,
             pid,
             socket = %socket.display(),
             "vmux_service started"
@@ -75,7 +78,7 @@ fn main() {
                 _ = sigterm.recv() => {}
             }
             tracing::info!("shutdown signal received, cleaning up");
-            ServiceRuntimeFiles::remove(&paths);
+            let _ = ServiceRuntimeFiles::from(&paths);
             let _ = shutdown_tx.send(()).await;
         });
 
@@ -107,7 +110,7 @@ fn main() {
     app.run();
     drop(app);
     drop(runtime);
-    ServiceRuntimeFiles::remove(&ServicePaths::current());
+    let _ = ServiceRuntimeFiles::from(&ServicePaths::from(()));
 }
 
 #[cfg(test)]
@@ -121,7 +124,9 @@ mod tests {
     fn write_pid_file_publishes_atomically_and_replaces_symlinks() {
         let dir = tempfile::tempdir().unwrap();
         let pid_path = dir.path().join("service.pid");
-        AtomicFile::write(&pid_path, 4242_u32.to_string().as_bytes()).unwrap();
+        AtomicPublication::from((pid_path.as_ref(), 4242_u32.to_string().as_bytes()))
+            .result
+            .unwrap();
         assert_eq!(fs::read_to_string(&pid_path).unwrap(), "4242");
         let entries: Vec<_> = fs::read_dir(dir.path())
             .unwrap()
@@ -136,7 +141,9 @@ mod tests {
             fs::write(&sentinel, "untouched").unwrap();
             fs::remove_file(&pid_path).unwrap();
             symlink(&sentinel, &pid_path).unwrap();
-            AtomicFile::write(&pid_path, 9999_u32.to_string().as_bytes()).unwrap();
+            AtomicPublication::from((pid_path.as_ref(), 9999_u32.to_string().as_bytes()))
+                .result
+                .unwrap();
             assert_eq!(fs::read_to_string(&pid_path).unwrap(), "9999");
             assert_eq!(fs::read_to_string(&sentinel).unwrap(), "untouched");
             assert!(

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::process::{self, Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use vmux_path::AtomicFile;
+use vmux_path::{AtomicPublication, SecurePath, TempSequence};
 
 use super::{CapturedScreenshot, DisplayUnlocked, OsWallpaperPath, StudioScreenshotSupported};
 use crate::Result;
@@ -45,7 +45,7 @@ impl TryFrom<&ScreenshotRequest> for CapturedScreenshot {
             fs::create_dir_all(parent)?;
         }
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-        let seq = AtomicFile::next_temp_sequence();
+        let seq = TempSequence::from(()).0;
         let temp_dir = env::temp_dir().join(format!(
             "vmux-dx-screenshot-{}-{nanos}-{seq}",
             process::id()
@@ -53,7 +53,12 @@ impl TryFrom<&ScreenshotRequest> for CapturedScreenshot {
         fs::create_dir_all(&temp_dir)?;
         let temp = ScratchDir(temp_dir);
         let script_path = temp.0.join("capture.swift");
-        AtomicFile::write_private(&script_path, CAPTURE_SCRIPT.as_bytes())?;
+        AtomicPublication::from((
+            script_path.as_ref(),
+            CAPTURE_SCRIPT.as_bytes(),
+            SecurePath::PRIVATE_FILE_MODE,
+        ))
+        .result?;
         let wallpaper_arg = request
             .wallpaper
             .as_ref()

@@ -2,24 +2,26 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::BoundedFile;
+use crate::BoundedRegular;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GitCheckoutRoot(PathBuf);
+pub struct GitCheckoutRoot(pub PathBuf);
 
 impl GitCheckoutRoot {
     const MAX_POINTER_BYTES: u64 = 64 * 1024;
     const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
+}
 
-    pub fn primary_for_checkout(checkout: &Path) -> PathBuf {
-        Self::from(checkout).0
+impl From<GitCheckoutRoot> for PathBuf {
+    fn from(root: GitCheckoutRoot) -> Self {
+        root.0
     }
 }
 
 impl From<&Path> for GitCheckoutRoot {
     fn from(checkout: &Path) -> Self {
         let dot_git = checkout.join(".git");
-        let Ok(text) = BoundedFile::read_regular_to_string(&dot_git, Self::MAX_POINTER_BYTES)
+        let Ok(text) = String::try_from(BoundedRegular(dot_git.as_path(), Self::MAX_POINTER_BYTES))
         else {
             return Self(checkout.to_path_buf());
         };
@@ -36,9 +38,10 @@ impl From<&Path> for GitCheckoutRoot {
             return Self(checkout.to_path_buf());
         };
         let commondir_file = gitdir.join("commondir");
-        let Ok(commondir) =
-            BoundedFile::read_regular_to_string(&commondir_file, Self::MAX_POINTER_BYTES)
-        else {
+        let Ok(commondir) = String::try_from(BoundedRegular(
+            commondir_file.as_path(),
+            Self::MAX_POINTER_BYTES,
+        )) else {
             return Self(checkout.to_path_buf());
         };
         let common_path = Path::new(commondir.trim());
@@ -75,10 +78,11 @@ impl From<WorktreeCommonDir<'_>> for Option<PathBuf> {
             return CanonicalDir::from(parent).0;
         }
         for name in ["config.worktree", "config"] {
-            let Ok(text) = BoundedFile::read_regular_to_string(
-                common.0.join(name),
+            let candidate_config = common.0.join(name);
+            let Ok(text) = String::try_from(BoundedRegular(
+                candidate_config.as_path(),
                 GitCheckoutRoot::MAX_CONFIG_BYTES,
-            ) else {
+            )) else {
                 continue;
             };
             let mut in_core = false;
@@ -142,7 +146,7 @@ mod tests {
         fs::write(git_worktree.join("commondir"), "../..\n").unwrap();
 
         assert_eq!(
-            GitCheckoutRoot::primary_for_checkout(&worktree),
+            GitCheckoutRoot::from(worktree.as_path()).0,
             primary.canonicalize().unwrap()
         );
     }
@@ -170,7 +174,7 @@ mod tests {
         .unwrap();
 
         assert_eq!(
-            GitCheckoutRoot::primary_for_checkout(&worktree),
+            GitCheckoutRoot::from(worktree.as_path()).0,
             primary.canonicalize().unwrap()
         );
     }
@@ -194,7 +198,7 @@ mod tests {
         symlink(&real_dot_git, worktree.join(".git")).unwrap();
         fs::write(git_worktree.join("commondir"), "../..\n").unwrap();
 
-        assert_eq!(GitCheckoutRoot::primary_for_checkout(&worktree), worktree);
+        assert_eq!(GitCheckoutRoot::from(worktree.as_path()).0, worktree);
     }
 
     #[cfg(unix)]
@@ -225,6 +229,6 @@ mod tests {
         .unwrap();
         symlink(&real_config, common.join("config")).unwrap();
 
-        assert_eq!(GitCheckoutRoot::primary_for_checkout(&worktree), worktree);
+        assert_eq!(GitCheckoutRoot::from(worktree.as_path()).0, worktree);
     }
 }

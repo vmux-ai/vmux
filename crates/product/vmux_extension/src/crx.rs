@@ -3,7 +3,7 @@ use std::path::Path;
 
 use ring::signature::{ECDSA_P256_SHA256_ASN1, RSA_PKCS1_2048_8192_SHA256, UnparsedPublicKey};
 use sha2::{Digest, Sha256};
-use vmux_path::{AtomicFile, DirectoryTreeCreated};
+use vmux_path::{AtomicPublication, DirectoryTreeCreated};
 
 pub(crate) struct CrxArchive(pub(crate) Vec<u8>);
 
@@ -58,7 +58,9 @@ impl TryFrom<UnpackCrx<'_>> for () {
             if total_bytes > CrxArchive::MAX_TOTAL_BYTES {
                 return Err("crx archive exceeds maximum uncompressed size".to_string());
             }
-            AtomicFile::write(&output, &bytes).map_err(|error| error.to_string())?;
+            AtomicPublication::from((output.as_ref(), bytes.as_ref()))
+                .result
+                .map_err(|error| error.to_string())?;
         }
         Ok(())
     }

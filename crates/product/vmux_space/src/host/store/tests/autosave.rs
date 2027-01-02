@@ -11,7 +11,7 @@ use vmux_contract::layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::time::ClockAdvanced;
 use vmux_ecs::{CreatedAt, Cwd, Operation, Order, PrimitivesPlugin};
-use vmux_path::AtomicFile;
+use vmux_path::AtomicPublication;
 use vmux_store::State;
 
 use super::super::hydration::StoreFiles;
@@ -377,7 +377,9 @@ fn failed_restore_without_a_backup_cannot_be_overwritten_by_automatic_or_explici
         return;
     }
     let mut fixture = WorkspaceSaveFixture::new("unprotected-restore");
-    AtomicFile::write(&fixture.path, b"original failed restore").unwrap();
+    AtomicPublication::from((fixture.path.as_ref(), b"original failed restore".as_slice()))
+        .result
+        .unwrap();
     fixture
         .app
         .world_mut()

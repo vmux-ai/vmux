@@ -116,13 +116,13 @@ impl TryFrom<&Path> for ProjectStoreFile {
     type Error = io::Error;
 
     fn try_from(path: &Path) -> Result<Self, Self::Error> {
-        vmux_path::BoundedFile::read_regular_to_string(path, MAX_STORE_BYTES).map(Self)
+        String::try_from(vmux_path::BoundedRegular(path, MAX_STORE_BYTES)).map(Self)
     }
 }
 
 impl From<&Path> for CanonicalRoot {
     fn from(path: &Path) -> Self {
-        Self(PathBuf::from(vmux_path::PathIdentity::resolve(path)))
+        Self(PathBuf::from(vmux_path::PathIdentity::from(path)))
     }
 }
 

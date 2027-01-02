@@ -47,15 +47,15 @@ impl From<ServiceIdentityCheck<'_>> for ServiceIdentityMatches {
             Ok(identity) => identity,
             Err(e) => {
                 tracing::error!(error = %e, "failed to identify current executable");
-                ServiceRuntimeFiles::remove(check.paths);
+                let _ = ServiceRuntimeFiles::from(check.paths);
                 return Self(false);
             }
         };
-        let service_identity = match String::try_from(ServiceFs(&check.paths.identity())) {
+        let service_identity = match String::try_from(ServiceFs(&check.paths.identity)) {
             Ok(identity) => DaemonIdentity::from(identity.as_str()),
             Err(_) => {
                 tracing::warn!("service identity missing, cleaning up");
-                ServiceRuntimeFiles::remove(check.paths);
+                let _ = ServiceRuntimeFiles::from(check.paths);
                 return Self(false);
             }
         };
@@ -76,7 +76,7 @@ impl From<ServiceIdentityCheck<'_>> for ServiceIdentityMatches {
                 Ok(())
             }));
             tracing::info!(?outcome, "replaced running daemon");
-            ServiceRuntimeFiles::remove(check.paths);
+            let _ = ServiceRuntimeFiles::from(check.paths);
             return Self(false);
         }
         Self(true)
@@ -176,27 +176,27 @@ pub(super) struct ServiceRunning(pub(super) bool);
 
 impl From<()> for ServiceRunning {
     fn from((): ()) -> Self {
-        let paths = ServicePaths::current();
-        let sock = paths.socket();
+        let paths = ServicePaths::from(());
+        let sock = paths.socket.clone();
         if !sock.exists() || !DaemonLockLive::from(DaemonLockProbe(&paths)).0 {
             return Self(false);
         }
-        let pid_str = match String::try_from(ServiceFs(&paths.pid())) {
+        let pid_str = match String::try_from(ServiceFs(&paths.pid)) {
             Ok(s) => s,
             Err(_) => {
                 tracing::warn!("socket exists but no PID file, cleaning up");
-                ServiceRuntimeFiles::remove(&paths);
+                let _ = ServiceRuntimeFiles::from(&paths);
                 return Self(false);
             }
         };
         let Ok(pid) = pid_str.trim().parse::<i32>() else {
             tracing::warn!(pid_file = ?pid_str.trim(), "invalid PID file content");
-            ServiceRuntimeFiles::remove(&paths);
+            let _ = ServiceRuntimeFiles::from(&paths);
             return Self(false);
         };
         if !bool::from(&RunningDaemon(pid)) {
             tracing::warn!(pid, "stale or invalid service — cleaning up");
-            ServiceRuntimeFiles::remove(&paths);
+            let _ = ServiceRuntimeFiles::from(&paths);
             return Self(false);
         }
 
@@ -222,7 +222,7 @@ impl From<Option<ServiceWake>> for ConnectedServiceHandle {
         let runtime = vmux_ecs::AsyncRuntime::new();
         let handle = &runtime.handle;
 
-        let socket = ServicePaths::current().socket();
+        let socket = ServicePaths::from(()).socket;
         let connection = match handle.block_on(async {
             time::timeout(Duration::from_secs(2), ServiceConnect(&socket)).await
         }) {
@@ -313,16 +313,16 @@ struct DaemonLockLive(bool);
 
 impl From<DaemonLockProbe<'_>> for DaemonLockLive {
     fn from(probe: DaemonLockProbe<'_>) -> Self {
-        match Option::<File>::try_from(ServiceFs(&probe.0.daemon_lock())) {
+        match Option::<File>::try_from(ServiceFs(&probe.0.daemon_lock)) {
             Ok(None) => {
                 tracing::warn!("socket exists but daemon lock is absent — cleaning up");
-                ServiceRuntimeFiles::remove(probe.0);
+                let _ = ServiceRuntimeFiles::from(probe.0);
                 Self(false)
             }
             Ok(Some(lock)) => {
                 if bool::try_from(ServiceLockFile(&lock)).unwrap_or(false) {
                     tracing::warn!("socket exists but daemon lock is unheld — cleaning up");
-                    ServiceRuntimeFiles::remove(probe.0);
+                    let _ = ServiceRuntimeFiles::from(probe.0);
                     Self(false)
                 } else {
                     Self(true)

@@ -31,7 +31,8 @@ fn route_read(
 ) {
     for (entity, invocation, store) in &invocations {
         let store = store.cloned().unwrap_or_default();
-        let profile_dir = vmux_profile::Paths::current().profile();
+        let profile_dir =
+            PathBuf::from(vmux_profile::StateDirectory(&vmux_profile::Paths::from(())));
         let mut target = commands.entity(entity);
         match invocation.command.as_str() {
             "tool.mcp.list" => {
@@ -240,9 +241,9 @@ fn route_auth(
 ) {
     for (entity, invocation, store) in &invocations {
         let store = store.cloned().unwrap_or_default();
-        let paths = vmux_profile::Paths::current();
-        let profile = vmux_profile::Profile::current();
-        let profile_dir = paths.profile();
+        let paths = vmux_profile::Paths::from(());
+        let profile = vmux_profile::Profile::from(());
+        let profile_dir = PathBuf::from(vmux_profile::StateDirectory(&paths));
         let mut target = commands.entity(entity);
         match invocation.command.as_str() {
             "tool.mcp.auth" => {
@@ -294,10 +295,10 @@ fn route_ops(
 ) {
     for (entity, invocation, store) in &invocations {
         let store = store.cloned().unwrap_or_default();
-        let paths = vmux_profile::Paths::current();
-        let profile = vmux_profile::Profile::current();
-        let profile_dir = paths.profile();
-        let profile_name = profile.id().to_string();
+        let paths = vmux_profile::Paths::from(());
+        let profile = vmux_profile::Profile::from(());
+        let profile_dir = PathBuf::from(vmux_profile::StateDirectory(&paths));
+        let profile_name = profile.id.clone();
         let mut target = commands.entity(entity);
         match invocation.command.as_str() {
             "tool.mcp.doctor" => {
@@ -375,17 +376,16 @@ fn route_proxy(
             .0
             .map(str::trim)
             .filter(|value| !value.is_empty())
-            .map(vmux_profile::Profile::named)
-            .unwrap_or_else(vmux_profile::Profile::current);
-        let base_paths = vmux_profile::Paths::current();
-        let active_paths =
-            vmux_profile::Paths::at(active_profile.clone(), base_paths.shared_data());
+            .map(vmux_profile::Profile::from)
+            .unwrap_or_else(|| vmux_profile::Profile::from(()));
+        let base_paths = vmux_profile::Paths::from(());
+        let active_paths = vmux_profile::Paths::from((active_profile.clone(), base_paths.data));
         let cwd = CliArgOsValue::from((invocation, "cwd"))
             .0
             .map(PathBuf::from);
         let result = ResolvedConfigServers::try_from(&McpConfigLoader {
-            config_dir: active_paths.config(),
-            profile_dir: active_paths.profile(),
+            config_dir: active_paths.config.clone(),
+            profile_dir: PathBuf::from(vmux_profile::StateDirectory(&active_paths)),
             cwd,
         })
         .and_then(|ResolvedConfigServers(servers, workspace_root)| {

@@ -34,8 +34,8 @@ impl Default for ManagerFixture {
             super::catalog::CatalogPlugin,
             UiStateRecorderPlugin::<ManagerUiState>::default(),
         ));
-        let profile = Profile::named("manager-fixture");
-        let paths = Paths::at(profile.clone(), directory.path().to_path_buf());
+        let profile = Profile::from("manager-fixture");
+        let paths = Paths::from((profile.clone(), directory.path().to_path_buf()));
         app.world_mut().spawn((
             ActiveProfile(profile),
             Name::new("Fixture profile"),

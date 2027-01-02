@@ -59,8 +59,8 @@ impl InstallFixture {
         .add_message::<SwapStackSession>();
         app.world_mut().spawn((
             Name::new("Test"),
-            ActiveProfile(Profile::named("test")),
-            ProfileDirectories(Paths::current()),
+            ActiveProfile(Profile::from("test")),
+            ProfileDirectories(Paths::from(())),
         ));
         Self { app }
     }
@@ -291,7 +291,7 @@ fn deliver_injects_resolved_profile_and_project_mcp_servers_into_spawn_request()
     }
 
     let dir = TempDir::new("vmux-acp-install").unwrap();
-    let paths = Paths::at(Profile::named("test"), dir.join("data"));
+    let paths = Paths::from((Profile::from("test"), dir.join("data")));
     let repo = dir.join("repo");
     dir.create_dir("repo/.git").unwrap();
 
@@ -309,7 +309,7 @@ fn deliver_injects_resolved_profile_and_project_mcp_servers_into_spawn_request()
         .add_message::<SwapStackSession>();
     app.world_mut().spawn((
         Name::new("Test"),
-        ActiveProfile(Profile::named("test")),
+        ActiveProfile(Profile::from("test")),
         ProfileDirectories(paths),
     ));
     app.world_mut().spawn(ServiceConnected);

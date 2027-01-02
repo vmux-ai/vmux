@@ -7,7 +7,7 @@ use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use ron::ser::{self, PrettyConfig};
 use serde::{Serialize, de::DeserializeOwned};
-use vmux_path::{AtomicFile, BoundedFile};
+use vmux_path::{AtomicPublication, BoundedRegular, SecurePath};
 
 const DEFAULT_MAX_BYTES: u64 = 4 * 1024 * 1024;
 
@@ -172,17 +172,18 @@ fn load_documents<T>(
         if path.0.as_os_str().is_empty() {
             continue;
         }
-        let raw = match BoundedFile::read_optional_regular_to_string(&path.0, policy.max_bytes) {
-            Ok(raw) => raw,
-            Err(error) => {
-                commands
-                    .entity(entity)
-                    .try_insert(RonDocumentStatus::Failed(RonDocumentError::Io(
-                        error.to_string(),
-                    )));
-                continue;
-            }
-        };
+        let raw =
+            match Option::<String>::try_from(BoundedRegular(path.0.as_ref(), policy.max_bytes)) {
+                Ok(raw) => raw,
+                Err(error) => {
+                    commands
+                        .entity(entity)
+                        .try_insert(RonDocumentStatus::Failed(RonDocumentError::Io(
+                            error.to_string(),
+                        )));
+                    continue;
+                }
+            };
         let Some(raw) = raw else {
             if existing_status.is_some() {
                 document.0 = T::default();
@@ -247,9 +248,14 @@ fn save_documents<T>(
             continue;
         }
         let write_result = if policy.private {
-            AtomicFile::write_private(&path.0, &bytes)
+            AtomicPublication::from((
+                path.0.as_ref(),
+                bytes.as_ref(),
+                SecurePath::PRIVATE_FILE_MODE,
+            ))
+            .result
         } else {
-            AtomicFile::write(&path.0, &bytes)
+            AtomicPublication::from((path.0.as_ref(), bytes.as_ref())).result
         };
         match write_result {
             Ok(()) => {

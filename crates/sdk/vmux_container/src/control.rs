@@ -71,7 +71,9 @@ struct Lifetime {
 impl Default for Lifetime {
     fn default() -> Self {
         Self {
-            owner: Owner::from(vmux_profile::Paths::current().profile()),
+            owner: Owner::from(PathBuf::from(vmux_profile::StateDirectory(
+                &vmux_profile::Paths::from(()),
+            ))),
         }
     }
 }

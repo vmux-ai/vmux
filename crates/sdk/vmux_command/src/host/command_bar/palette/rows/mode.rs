@@ -5,7 +5,7 @@ use vmux_api::command_bar::{
 };
 use vmux_api::open_target::OpenTarget;
 use vmux_i18n::translate;
-use vmux_path::NavigationText;
+use vmux_path::{NavigationAnalysis, NavigationText};
 
 #[derive(Clone, Copy)]
 pub(crate) struct PaletteQuery<'a>(pub(crate) &'a str);
@@ -19,13 +19,14 @@ impl From<PaletteQuery<'_>> for Option<String> {
         if let Some(rest) = trimmed.strip_prefix("file://") {
             return Some(rest.to_string());
         }
-        if NavigationText::new(trimmed).looks_like_path() {
+        if NavigationAnalysis::from(NavigationText(trimmed)).looks_like_path {
             return Some(trimmed.to_string());
         }
         if trimmed.is_empty() {
             return Some(String::new());
         }
-        if trimmed.contains("://") || NavigationText::new(trimmed).is_data_uri() {
+        if trimmed.contains("://") || NavigationAnalysis::from(NavigationText(trimmed)).is_data_uri
+        {
             return None;
         }
         Some(trimmed.to_string())
@@ -57,7 +58,7 @@ impl From<PaletteQuery<'_>> for bool {
         !query.is_empty()
             && !query.starts_with('@')
             && !query.starts_with('>')
-            && !NavigationText::new(query).looks_like_url()
+            && !NavigationAnalysis::from(NavigationText(query)).looks_like_url
             && !(query.starts_with('/')
                 || query.starts_with('~')
                 || query.starts_with("./")
@@ -100,7 +101,7 @@ impl<'a> From<PaletteQuery<'a>> for QueryOpensTypedUrlFn<'a> {
                 && !trimmed.is_empty()
                 && !trimmed.starts_with('@')
                 && !query.0.trim_start().starts_with('>')
-                && NavigationText::new(trimmed).looks_like_url()
+                && NavigationAnalysis::from(NavigationText(trimmed)).looks_like_url
         })
     }
 }

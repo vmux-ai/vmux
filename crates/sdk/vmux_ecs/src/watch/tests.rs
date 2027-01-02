@@ -86,7 +86,7 @@ impl WatchFixture {
     }
 
     fn canonical_root(&self) -> PathBuf {
-        PathBuf::from(PathIdentity::resolve(self.directory.path()))
+        PathBuf::from(PathIdentity::from(self.directory.path()))
     }
 
     fn registered(&mut self) -> Vec<(PathBuf, WatchMode)> {
@@ -109,7 +109,7 @@ impl WatchFixture {
     }
 
     fn wait_for_path(&mut self, expected: &Path) -> Vec<FileWatchEvent> {
-        let expected = PathBuf::from(PathIdentity::resolve(expected));
+        let expected = PathBuf::from(PathIdentity::from(expected));
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -226,7 +226,7 @@ fn missing_path_records_watch_error_and_reconciles_once_created() {
     fixture.app.update();
     assert!(fixture.app.world().get::<Watching>(entity).is_some());
     assert!(fixture.app.world().get::<WatchError>(entity).is_none());
-    let expected = PathBuf::from(PathIdentity::resolve(&missing));
+    let expected = PathBuf::from(PathIdentity::from(&missing));
     assert_eq!(
         fixture.app.world().resource::<RecordedReconciled>().0,
         [expected]
@@ -371,7 +371,7 @@ impl FakeWatchFixture {
     }
 
     fn canonical_root(&self) -> PathBuf {
-        PathBuf::from(PathIdentity::resolve(self.directory.path()))
+        PathBuf::from(PathIdentity::from(self.directory.path()))
     }
 
     fn take_batches(&mut self) -> Vec<FileWatchBatch> {
@@ -540,7 +540,7 @@ fn author_scoped_suppression_isolates_author_watcher_and_exposes_query() {
     assert_eq!(batches.len(), 1);
     assert_eq!(batches[0].watcher, other_watcher);
 
-    let check_path = PathBuf::from(PathIdentity::resolve(&file));
+    let check_path = PathBuf::from(PathIdentity::from(&file));
     let (for_author, for_other) = fixture
         .app
         .world_mut()

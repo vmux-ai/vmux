@@ -11,7 +11,7 @@ pub use super::provider_entries::Entries;
 use super::summary::{ArchiveState, ProviderSession};
 use vmux_ecs::{ArchivedAt, CreatedAt, Cwd, Description};
 #[cfg(feature = "headless-host")]
-use vmux_profile::{Paths, Profile};
+use vmux_profile::{Paths, Profile, StateDirectory};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Prepared;
@@ -89,9 +89,11 @@ pub struct NativeContext(Option<(Entity, String, PathBuf)>);
 impl From<(Option<Entity>, Option<&Profile>, Option<&Paths>)> for NativeContext {
     fn from((entity, profile, paths): (Option<Entity>, Option<&Profile>, Option<&Paths>)) -> Self {
         let context = match (entity, profile, paths) {
-            (Some(entity), Some(profile), Some(paths)) => {
-                Some((entity, profile.id().to_string(), paths.profile()))
-            }
+            (Some(entity), Some(profile), Some(paths)) => Some((
+                entity,
+                profile.id.clone(),
+                PathBuf::from(StateDirectory(paths)),
+            )),
             _ => None,
         };
         Self(context)

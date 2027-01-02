@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::str;
 
-use vmux_path::AtomicFile;
+use vmux_path::AtomicPublication;
 
 use super::super::keychain::{Keychain, KeychainSetup};
 use super::super::release::WorkspaceRelease;
@@ -75,7 +75,7 @@ impl TryFrom<(&Native, &Path, &str)> for IosSigning {
         decode.arg("--decode");
         let bytes =
             Output::try_from(Execution::from((decode, provisioning.as_encoded_bytes())))?.stdout;
-        AtomicFile::write(&profile, &bytes)?;
+        AtomicPublication::from((profile.as_ref(), bytes.as_ref())).result?;
         let profile_xml = NativeOutput::try_from((
             native,
             OsStr::new("security"),

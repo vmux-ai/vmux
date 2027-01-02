@@ -147,7 +147,7 @@ fn configure(targets: Query<(), With<ControlDeliveryTarget>>, mut commands: Comm
         .map_err(|error| error.to_string())
         .and_then(|binary| {
             ControlDeliveryTarget::try_from((
-                crate::ServicePaths::current().socket(),
+                crate::ServicePaths::from(()).socket,
                 binary.0.as_path(),
             ))
         });

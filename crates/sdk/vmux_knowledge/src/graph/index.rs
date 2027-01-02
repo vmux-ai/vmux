@@ -121,7 +121,7 @@ impl From<(&NoteIndex, &Lookup, &Path, LinkSyntax, &str)> for ResolvedNoteEntity
     fn from(
         (index, lookup, source, syntax, target): (&NoteIndex, &Lookup, &Path, LinkSyntax, &str),
     ) -> Self {
-        let canonical = PathBuf::from(PathIdentity::resolve(source));
+        let canonical = PathBuf::from(PathIdentity::from(source));
         if target.trim().is_empty() {
             return Self(lookup.paths.get(&canonical).copied());
         }
@@ -165,7 +165,7 @@ pub struct MissingLinkResolution<'a>(
 
 impl From<MissingLinkResolution<'_>> for ResolvedLink {
     fn from(MissingLinkResolution(index, source, syntax, note): MissingLinkResolution<'_>) -> Self {
-        let canonical = PathBuf::from(PathIdentity::resolve(source));
+        let canonical = PathBuf::from(PathIdentity::from(source));
         let path = index
             .and_then(|index| {
                 Option::<PathBuf>::from(SafeLinkCandidate(

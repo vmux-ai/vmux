@@ -35,12 +35,12 @@ impl Fixture {
             directory.path().join("config"),
             directory.path().join("home"),
         ));
-        let profile = vmux_profile::Profile::named("snapshot-contract");
+        let profile = vmux_profile::Profile::from("snapshot-contract");
         let credentials = McpCredentials {
             access: McpCredentialAccess::default(),
             storage: McpCredentialStorage::from((
                 profile.clone(),
-                vmux_profile::Paths::at(profile, directory.path().to_path_buf()),
+                vmux_profile::Paths::from((profile, directory.path().to_path_buf())),
             )),
         };
         let access = credentials.access.clone();
@@ -452,11 +452,11 @@ fn retired_sources_and_generations_keep_jobs_and_leases_until_late_delivery_drai
                 let credentials = McpCredentials {
                     access: McpCredentialAccess::default(),
                     storage: McpCredentialStorage::from((
-                        vmux_profile::Profile::named("replacement"),
-                        vmux_profile::Paths::at(
-                            vmux_profile::Profile::named("replacement"),
+                        vmux_profile::Profile::from("replacement"),
+                        vmux_profile::Paths::from((
+                            vmux_profile::Profile::from("replacement"),
                             fixture.directory.path().to_path_buf(),
-                        ),
+                        )),
                     )),
                 };
                 fixture

@@ -68,9 +68,10 @@ impl TryFrom<&Path> for RawSnapshot {
         }
         let mut files = Vec::with_capacity(paths.len());
         for path in paths {
-            let Ok(text) =
-                vmux_path::BoundedFile::read_regular_to_string(&path, Self::MAX_NOTE_BYTES)
-            else {
+            let Ok(text) = String::try_from(vmux_path::BoundedRegular(
+                path.as_ref(),
+                Self::MAX_NOTE_BYTES,
+            )) else {
                 continue;
             };
             files.push(RawNote { path, text });

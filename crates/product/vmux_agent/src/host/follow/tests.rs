@@ -16,6 +16,7 @@ use vmux_ecs::PageMetadata;
 use vmux_ecs::time;
 use vmux_git::DiffSource;
 use vmux_manifest::settings::SettingsSection;
+use vmux_path::FileUrlLocation;
 
 use super::*;
 use crate::host::event::AgentRequestInput;
@@ -85,15 +86,20 @@ struct AgentRunProbe {
 #[test]
 fn file_touch_url_builds_goto_fragment() {
     assert_eq!(
-        FileUrl::from_path(Path::new("/a/b.rs"), None, None, None,),
+        String::from(FileUrlLocation(Path::new("/a/b.rs"), None, None, None)),
         "file:///a/b.rs"
     );
     assert_eq!(
-        FileUrl::from_path(Path::new("/a/b.rs"), Some(10), None, None,),
+        String::from(FileUrlLocation(Path::new("/a/b.rs"), Some(10), None, None)),
         "file:///a/b.rs#L10"
     );
     assert_eq!(
-        FileUrl::from_path(Path::new("/a/b.rs"), Some(10), Some(5), Some(12),),
+        String::from(FileUrlLocation(
+            Path::new("/a/b.rs"),
+            Some(10),
+            Some(5),
+            Some(12),
+        )),
         "file:///a/b.rs#L10:5-12"
     );
 }

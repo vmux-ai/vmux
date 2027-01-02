@@ -1,4 +1,5 @@
 use std::env;
+use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::os::unix::fs::PermissionsExt;
@@ -9,7 +10,7 @@ use std::process::{Command, Stdio};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::{CliInvocation, CliOutcome};
-use vmux_path::Executable;
+use vmux_path::SystemPathEnv;
 
 use super::CliEnvConfig;
 use crate::desktop_launch::{LINUX_DESKTOP_ENTRY_ID, LinuxDesktopSearch};
@@ -37,7 +38,7 @@ fn open_app(
                 current_exe_dir: env::current_exe()
                     .ok()
                     .and_then(|path| path.parent().map(Path::to_path_buf)),
-                path_entries: Executable::system_path_env()
+                path_entries: Option::<OsString>::from(SystemPathEnv)
                     .map(|raw| env::split_paths(&raw).collect())
                     .unwrap_or_default(),
             };

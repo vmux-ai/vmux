@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use bevy_app::prelude::*;
@@ -126,11 +127,13 @@ fn spawn(
         .allow::<Name>();
     let current = profiles.single().ok();
     let path = match current.as_ref() {
-        Some(profile) => profile.directories.0.store().join("store.ron"),
+        Some(profile) => {
+            PathBuf::from(vmux_profile::StoreDirectory(&profile.directories.0)).join("store.ron")
+        }
         None => {
             #[cfg(test)]
             {
-                Paths::current().store().join("store.ron")
+                PathBuf::from(vmux_profile::StoreDirectory(&Paths::from(()))).join("store.ron")
             }
             #[cfg(not(test))]
             {

@@ -102,7 +102,7 @@ struct StorageAccess {
 
 impl Default for SafeStorageContext {
     fn default() -> Self {
-        Self::from(crate::Paths::current().application_data())
+        Self::from(crate::Paths::from(()).data)
     }
 }
 

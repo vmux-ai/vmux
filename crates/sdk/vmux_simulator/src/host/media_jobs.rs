@@ -260,17 +260,19 @@ fn submit_visual_diff(
             Lane::Process,
             move |_| {
                 let result = (|| -> Result<VisualDiffSaved, String> {
-                    let baseline = vmux_path::BoundedFile::read_regular(
-                        &job.baseline_path,
+                    let baseline = Vec::<u8>::try_from(vmux_path::BoundedRegular(
+                        job.baseline_path.as_ref(),
                         MAX_MEDIA_READ_BYTES,
-                    )
+                    ))
                     .map_err(|error| {
                         format!("could not read {}: {error}", job.baseline_path.display())
                     })?;
                     let current_bytes = if let Some(path) = job.current_path {
-                        vmux_path::BoundedFile::read_regular(&path, MAX_MEDIA_READ_BYTES).map_err(
-                            |error| format!("could not read {}: {error}", path.display()),
-                        )?
+                        Vec::<u8>::try_from(vmux_path::BoundedRegular(
+                            path.as_ref(),
+                            MAX_MEDIA_READ_BYTES,
+                        ))
+                        .map_err(|error| format!("could not read {}: {error}", path.display()))?
                     } else if let Some((axe, udid)) = job.capture {
                         let temp = PathBuf::from(TempMediaPath("diff-current", "png"));
                         Result::<Vec<u8>, String>::from(AxeScreenshot {
@@ -291,9 +293,12 @@ fn submit_visual_diff(
                     let diff_path = job
                         .diff_output
                         .unwrap_or_else(|| PathBuf::from(TempMediaPath("diff", "png")));
-                    vmux_path::AtomicFile::write(&diff_path, &outcome.diff_png).map_err(
-                        |error| format!("could not write {}: {error}", diff_path.display()),
-                    )?;
+                    vmux_path::AtomicPublication::from((
+                        diff_path.as_ref(),
+                        outcome.diff_png.as_ref(),
+                    ))
+                    .result
+                    .map_err(|error| format!("could not write {}: {error}", diff_path.display()))?;
                     Ok(VisualDiffSaved {
                         width: outcome.width,
                         height: outcome.height,
@@ -454,12 +459,24 @@ mod tests {
         let target = dir.write_file("target.bin", b"hello").unwrap();
         let link = dir.join("link.bin");
         symlink(&target, &link).unwrap();
-        assert!(vmux_path::BoundedFile::read_regular(&link, MAX_MEDIA_READ_BYTES).is_err());
+        assert!(
+            Vec::<u8>::try_from(vmux_path::BoundedRegular(
+                link.as_ref(),
+                MAX_MEDIA_READ_BYTES
+            ))
+            .is_err()
+        );
 
         let fifo = dir.join("pipe.bin");
         let c_fifo = CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
-        assert!(vmux_path::BoundedFile::read_regular(&fifo, MAX_MEDIA_READ_BYTES).is_err());
+        assert!(
+            Vec::<u8>::try_from(vmux_path::BoundedRegular(
+                fifo.as_ref(),
+                MAX_MEDIA_READ_BYTES
+            ))
+            .is_err()
+        );
     }
 
     #[test]

@@ -141,8 +141,11 @@ impl From<AxeScreenshot<'_>> for Result<Vec<u8>, String> {
             }
             let _ = fs::symlink_metadata(screenshot.output)
                 .map_err(|error| format!("could not read simulator screenshot: {error}"))?;
-            vmux_path::BoundedFile::read_regular(screenshot.output, screenshot.max_bytes)
-                .map_err(|error| format!("could not read simulator screenshot: {error}"))
+            Vec::<u8>::try_from(vmux_path::BoundedRegular(
+                screenshot.output,
+                screenshot.max_bytes,
+            ))
+            .map_err(|error| format!("could not read simulator screenshot: {error}"))
         });
         if screenshot.remove_after {
             let _ = fs::remove_file(screenshot.output);
@@ -177,7 +180,10 @@ impl From<AxeScreenshot<'_>> for Option<Vec<u8>> {
             let _ = fs::remove_file(screenshot.output);
             return None;
         }
-        let bytes = vmux_path::BoundedFile::read_regular(screenshot.output, screenshot.max_bytes);
+        let bytes = Vec::<u8>::try_from(vmux_path::BoundedRegular(
+            screenshot.output,
+            screenshot.max_bytes,
+        ));
         let _ = fs::remove_file(screenshot.output);
         bytes.ok()
     }

@@ -178,7 +178,8 @@ pub(crate) struct HomeDir(pub(crate) PathBuf);
 impl From<()> for HomeDir {
     fn from((): ()) -> Self {
         Self(
-            UserHome::current()
+            UserHome::try_from(())
+                .ok()
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("/")),
         )

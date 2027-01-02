@@ -6,7 +6,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Res, Single};
-use vmux_path::AtomicFile;
+use vmux_path::AtomicPublication;
 
 use crate::autostart::{
     AutostartBackend, AutostartBackendKind, AutostartChanged, AutostartConfig, AutostartEnvConfig,
@@ -55,7 +55,8 @@ fn enable(
                 "{}={}={}\n",
                 entry.key_path, entry.value_name, entry.command
             );
-            AtomicFile::write(&path, content.as_bytes())
+            AtomicPublication::from((path.as_ref(), content.as_bytes()))
+                .result
                 .map_err(|error| AutostartError::from(("write registry entry", error)))?;
             return Ok(AutostartState::Enabled);
         }

@@ -46,7 +46,17 @@ impl TryFrom<ActiveBuild<'_>> for String {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
 pub struct DaemonLease;
+
+#[derive(Clone, Copy, Debug)]
+pub struct DesktopLease;
+
+#[derive(Clone, Copy, Debug)]
+pub struct RuntimeActivated;
+
+#[derive(Clone, Copy)]
+pub struct ActiveLeaseBuild<'a>(pub &'a DataLease);
 
 pub struct DataLease {
     locks: Vec<LockedFile>,
@@ -56,36 +66,46 @@ impl TryFrom<DaemonLease> for DataLease {
     type Error = io::Error;
 
     fn try_from(DaemonLease: DaemonLease) -> io::Result<Self> {
-        let paths = Paths::current();
+        let paths = Paths::from(());
         let owner = String::from(LeaseOwner);
-        let joined = JoinedLease::try_from((paths.shared_data().as_path(), owner.as_str()))?.0;
-        let daemon_lock =
-            ExclusiveLease::try_from(ServicePaths::current().daemon_lock().as_path())?.0;
+        let joined = JoinedLease::try_from((paths.data.as_path(), owner.as_str()))?.0;
+        let daemon_lock = ExclusiveLease::try_from(ServicePaths::from(()).daemon_lock.as_path())?.0;
         Ok(Self {
             locks: vec![LockedFile(joined), LockedFile(daemon_lock)],
         })
     }
 }
 
-impl DataLease {
-    pub fn reserve_desktop() -> io::Result<Self> {
-        let paths = Paths::current();
-        let lock = ExclusiveLease::try_from(paths.shared_data().join("desktop.lock").as_path())?.0;
+impl TryFrom<DesktopLease> for DataLease {
+    type Error = io::Error;
+
+    fn try_from(DesktopLease: DesktopLease) -> io::Result<Self> {
+        let paths = Paths::from(());
+        let lock = ExclusiveLease::try_from(paths.data.join("desktop.lock").as_path())?.0;
         Ok(Self {
             locks: vec![LockedFile(lock)],
         })
     }
+}
 
-    pub fn activate_runtime(&mut self) -> io::Result<()> {
-        let paths = Paths::current();
+impl TryFrom<&mut DataLease> for RuntimeActivated {
+    type Error = io::Error;
+
+    fn try_from(lease: &mut DataLease) -> io::Result<Self> {
+        let paths = Paths::from(());
         let owner = String::from(LeaseOwner);
-        let lock = JoinedLease::try_from((paths.shared_data().as_path(), owner.as_str()))?.0;
-        self.locks.push(LockedFile(lock));
-        BrowserProfilePrepared::try_from(&paths).map(|_| ())
+        let lock = JoinedLease::try_from((paths.data.as_path(), owner.as_str()))?.0;
+        lease.locks.push(LockedFile(lock));
+        BrowserProfilePrepared::try_from(&paths)?;
+        Ok(Self)
     }
+}
 
-    pub fn active_build(&self) -> io::Result<String> {
-        String::try_from(ActiveBuild(Paths::current().shared_data().as_path()))
+impl TryFrom<ActiveLeaseBuild<'_>> for String {
+    type Error = io::Error;
+
+    fn try_from(ActiveLeaseBuild(_lease): ActiveLeaseBuild<'_>) -> io::Result<Self> {
+        Self::try_from(ActiveBuild(Paths::from(()).data.as_path()))
     }
 }
 

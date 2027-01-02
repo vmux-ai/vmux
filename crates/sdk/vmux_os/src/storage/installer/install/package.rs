@@ -285,7 +285,7 @@ fn submit_unlink(
                     let Some(parent) = path.parent() else {
                         return path.to_path_buf();
                     };
-                    let parent = PathIdentity::resolve(parent).as_path().to_path_buf();
+                    let parent = PathIdentity::from(parent).as_path().to_path_buf();
                     match path.file_name() {
                         Some(name) => parent.join(name),
                         None => parent,

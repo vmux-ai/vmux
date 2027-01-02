@@ -2,7 +2,7 @@ use super::PaletteRow;
 use super::files::{MatchingPageRows, StackIconLookup};
 use vmux_api::PageIcon;
 use vmux_api::command_bar::{CommandBarCommandEntry, CommandBarPage, CommandBarTab, HistoryEntry};
-use vmux_path::NavigationText;
+use vmux_path::{NavigationAnalysis, NavigationText};
 
 #[derive(Clone, Copy)]
 pub(super) struct PaletteSearchInput<'a> {
@@ -65,7 +65,7 @@ impl From<SearchQuery<'_>> for Vec<PaletteRow> {
                 search,
                 &search_lower,
             )));
-        } else if !NavigationText::new(search).looks_like_path() {
+        } else if !NavigationAnalysis::from(NavigationText(search)).looks_like_path {
             items.extend(Self::from(MatchingPageRows(input.pages, &search_lower)));
         }
         if !starts_with_cmd || !search.is_empty() {
@@ -99,7 +99,7 @@ impl From<SearchQuery<'_>> for Vec<PaletteRow> {
         if !search.is_empty() {
             items.push(PaletteRow::from((
                 search.to_string(),
-                NavigationText::new(search).looks_like_url(),
+                NavigationAnalysis::from(NavigationText(search)).looks_like_url,
             )));
         }
         items

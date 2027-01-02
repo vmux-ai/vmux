@@ -142,7 +142,8 @@ fn flush_on_exit(world: &mut World) -> EcsResult {
         .iter(world)
         .next();
     let bytes = ron_bytes.as_bytes();
-    vmux_path::AtomicFile::write(&path.0, bytes)
+    vmux_path::AtomicPublication::from((path.0.as_ref(), bytes))
+        .result
         .with_context(|| format!("settings: failed to persist {}", path.0.display()))
         .warn()?;
     if let Some(entity) = hash_entity
@@ -171,7 +172,8 @@ fn persist(
             continue;
         };
         let bytes = request.ron_bytes.as_bytes();
-        let outcome = vmux_path::AtomicFile::write(&path.0, bytes)
+        let outcome = vmux_path::AtomicPublication::from((path.0.as_ref(), bytes))
+            .result
             .map(|()| {
                 if let Some(suppressions) = suppressions.as_mut() {
                     suppressions.write(SuppressWatchPath {

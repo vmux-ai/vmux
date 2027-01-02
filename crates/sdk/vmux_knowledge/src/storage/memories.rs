@@ -35,7 +35,7 @@ impl From<&MemoriesDir> for String {
                 break;
             }
             let limit = (remaining as u64).min(MemoriesDir::MAX_MEMORY_BYTES);
-            let Ok(body) = vmux_path::BoundedFile::read_regular_to_string(&path, limit) else {
+            let Ok(body) = String::try_from(vmux_path::BoundedRegular(path.as_ref(), limit)) else {
                 continue;
             };
             embedded += body.len();
@@ -102,7 +102,7 @@ pub(super) struct ExternalMemories {
 
 impl From<(PathBuf, &AgentEnvConfig)> for ExternalMemories {
     fn from((destination, env): (PathBuf, &AgentEnvConfig)) -> Self {
-        let paths = vmux_profile::Paths::current();
+        let paths = vmux_profile::Paths::from(());
         let claude = vmux_profile::AgentConfigDirectory::from((
             &paths,
             env.claude_config_dir.clone(),
@@ -124,7 +124,7 @@ impl TryFrom<&ExternalMemories> for usize {
     type Error = io::Error;
 
     fn try_from(memories: &ExternalMemories) -> io::Result<Self> {
-        vmux_path::SecurePath::ensure_private_dir(&memories.destination)?;
+        vmux_path::PrivateDirEnsured::try_from(memories.destination.as_ref()).map(|_| ())?;
 
         let mut imported = 0;
         let claude_destination = memories.destination.join("claude").join("projects");
@@ -183,10 +183,10 @@ impl TryFrom<MemoryTree> for usize {
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(error) => return Err(error),
             };
-            let write_result = vmux_path::BoundedFile::read_regular(
-                tree.source.join(relative),
+            let write_result = Vec::<u8>::try_from(vmux_path::BoundedRegular(
+                (tree.source.join(relative)).as_ref(),
                 MAX_IMPORT_MEMORY_BYTES,
-            )
+            ))
             .and_then(|bytes| output.write_all(&bytes))
             .and_then(|()| output.flush());
             match write_result {

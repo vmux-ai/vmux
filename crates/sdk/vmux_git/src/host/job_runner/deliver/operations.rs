@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use vmux_api::space::ProjectActivateRequest;
 use vmux_ecs::OperationCompleted;
-use vmux_path::PathIdentity;
+use vmux_path::{LexicalPath, PathIdentity};
 
 use crate::state::PageControllerState;
 
@@ -111,8 +111,8 @@ fn apply_results(
             }
         } else if let Ok(mut file) = files.get_mut(webview) {
             let matches_repo = !file.state.repo_root.is_empty()
-                && PathIdentity::lexical(Path::new(&file.state.repo_root))
-                    == PathIdentity::lexical(&output.repository);
+                && PathIdentity::from(LexicalPath(Path::new(&file.state.repo_root)))
+                    == PathIdentity::from(LexicalPath(output.repository.as_ref()));
             if matches_repo {
                 let refresh =
                     GitStatusRefresh::from((&mut *file, output.result.clone(), wake.clone()));
@@ -221,8 +221,8 @@ fn apply_failures(
         } else if let Ok(mut file) = files.get_mut(job.webview) {
             let current = item.authority.is_some_and(|repo| {
                 !file.state.repo_root.is_empty()
-                    && PathIdentity::lexical(Path::new(&file.state.repo_root))
-                        == PathIdentity::lexical(&repo.0)
+                    && PathIdentity::from(LexicalPath(Path::new(&file.state.repo_root)))
+                        == PathIdentity::from(LexicalPath(repo.0.as_ref()))
             });
             if current {
                 if let Some(diff) = item.diff

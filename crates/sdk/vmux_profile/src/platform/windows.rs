@@ -246,7 +246,11 @@ impl TryFrom<DpapiUnprotect<'_>> for Zeroizing<Vec<u8>> {
 
 impl From<()> for NativeHome {
     fn from((): ()) -> Self {
-        Self(vmux_path::UserHome::current().map_or_else(|| PathBuf::from(r"C:\"), PathBuf::from))
+        Self(
+            vmux_path::UserHome::try_from(())
+                .ok()
+                .map_or_else(|| PathBuf::from(r"C:\"), PathBuf::from),
+        )
     }
 }
 

@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::path::Path;
 
 use vmux_api::protocol::{AcpSpawnWithMcp, ClientMessage, ManagedMcpServer};
@@ -75,7 +76,7 @@ impl From<SpawnMessage<'_>> for ClientMessage {
         let mcp = McpServerConfig::try_from(spec)
             .inspect_err(|e| tracing::warn!("acp: vmux sidecar unresolved: {e}"))
             .ok();
-        let profile = vmux_profile::Profile::current().id().to_string();
+        let profile = vmux_profile::Profile::from(()).id;
         let mut env = message.launch.env.clone();
         env.retain(|(key, _)| key != "VMUX_ANCHOR" && key != "VMUX_PROFILE");
         env.push(("VMUX_ANCHOR".to_string(), message.anchor.0.to_string()));
@@ -88,7 +89,7 @@ impl From<SpawnMessage<'_>> for ClientMessage {
                 .find(|(key, _)| key.eq_ignore_ascii_case("PATH"))
                 .map(|(_, value)| value.clone())
                 .or_else(|| {
-                    vmux_path::Executable::system_path_env()
+                    Option::<OsString>::from(vmux_path::SystemPathEnv)
                         .map(|value| value.to_string_lossy().into_owned())
                 })
                 .unwrap_or_default();

@@ -5,12 +5,12 @@ use std::fs::OpenOptions;
 #[cfg(feature = "runtime")]
 use std::io::{self, Read};
 #[cfg(feature = "runtime")]
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[cfg(feature = "runtime")]
 use bevy_ecs::prelude::Resource;
 #[cfg(feature = "runtime")]
-use vmux_path::{AtomicFile, FileUrl};
+use vmux_path::{AtomicPublication, FileUrl};
 
 #[cfg(all(feature = "runtime", target_os = "linux"))]
 pub(crate) use linux::PlatformCliPlugin;
@@ -165,10 +165,9 @@ impl TryFrom<&str> for AbsoluteCliPath {
         if trimmed.is_empty() {
             return Ok(Self(String::new()));
         }
-        if let Some(url) = FileUrl::parse(trimmed) {
-            let path = url
-                .path()
-                .ok_or_else(|| format!("invalid file URL: {trimmed}"))?;
+        if let Ok(url) = FileUrl::try_from(trimmed) {
+            let path =
+                PathBuf::try_from(url).map_err(|()| format!("invalid file URL: {trimmed}"))?;
             return Ok(Self(path.to_string_lossy().into_owned()));
         }
         if Path::new(trimmed).is_absolute() {
@@ -188,7 +187,8 @@ impl TryFrom<(&Path, &[u8])> for SavedImagePath {
     type Error = String;
 
     fn try_from((path, bytes): (&Path, &[u8])) -> Result<Self, Self::Error> {
-        AtomicFile::write(path, bytes)
+        AtomicPublication::from((path, bytes))
+            .result
             .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
         Ok(Self(path.to_string_lossy().into_owned()))
     }

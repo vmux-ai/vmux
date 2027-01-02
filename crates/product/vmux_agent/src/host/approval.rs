@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{ClientMessage, SharedMessage};
@@ -33,9 +35,9 @@ fn spawn(mut stores: ResMut<Messages<StoreRequested>>) {
     if !stores.is_empty() {
         return;
     }
-    stores.write(StoreRequested(
-        vmux_profile::Paths::current().storage().agent_approvals(),
-    ));
+    stores.write(StoreRequested(PathBuf::from(
+        vmux_profile::AgentApprovalsFile(&vmux_profile::Paths::from(())),
+    )));
 }
 
 fn receive(

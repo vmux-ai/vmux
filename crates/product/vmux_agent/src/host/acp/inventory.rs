@@ -94,8 +94,8 @@ fn observe(
     let path = profiles
         .single()
         .ok()
-        .map(|current| current.directories.0.agents())
-        .unwrap_or_else(|| Paths::current().agents())
+        .map(|current| current.directories.0.data.join("agents"))
+        .unwrap_or_else(|| Paths::from(()).data.join("agents"))
         .join("packages");
     let mut observation = commands.entity(request.observation);
     observation.insert((Accepted, Listing, ReadDirectory { path, limit: 4096 }));

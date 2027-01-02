@@ -26,8 +26,8 @@ impl From<&Path> for FilePath {
         if let Ok(canonical) = path.canonicalize() {
             return Self(canonical);
         }
-        let lexical = vmux_path::PathIdentity::lexical(path);
-        Self(PathBuf::from(vmux_path::PathIdentity::resolve(lexical)))
+        let lexical = PathBuf::from(vmux_path::LexicalPath(path));
+        Self(PathBuf::from(vmux_path::PathIdentity::from(lexical)))
     }
 }
 

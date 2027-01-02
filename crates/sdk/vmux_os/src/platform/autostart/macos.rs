@@ -6,7 +6,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Res, Single};
-use vmux_path::{AtomicFile, UserHome};
+use vmux_path::{AtomicPublication, UserHome};
 
 use crate::autostart::{
     AutostartBackend, AutostartBackendKind, AutostartChanged, AutostartConfig, AutostartEnvConfig,
@@ -20,7 +20,8 @@ impl Plugin for PlatformAutostartPlugin {
     fn build(&self, app: &mut App) {
         if !app.world().contains_resource::<AutostartEnvConfig>() {
             app.insert_resource(AutostartEnvConfig {
-                default_root: UserHome::current()
+                default_root: UserHome::try_from(())
+                    .ok()
                     .map(|home| PathBuf::from(home).join("Library/LaunchAgents")),
             });
         }
@@ -58,7 +59,8 @@ fn enable(
         let file_name = LaunchAgentFileName::try_from(*config)?;
         let plist = LaunchAgentPlist::try_from(*config)?;
         let path = dir.join(file_name.0);
-        AtomicFile::write(&path, plist.0.as_bytes())
+        AtomicPublication::from((path.as_ref(), plist.0.as_bytes()))
+            .result
             .map_err(|error| AutostartError::from(("write launch agent", error)))?;
         Ok(AutostartState::Enabled)
     });

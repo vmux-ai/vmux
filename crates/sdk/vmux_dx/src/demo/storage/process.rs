@@ -6,7 +6,7 @@ use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::Duration;
 
-use vmux_path::BoundedFile;
+use vmux_path::BoundedRegular;
 
 use crate::Result;
 use crate::demo::run::stage::ResolvedDemoPath;
@@ -37,7 +37,7 @@ impl TryFrom<BundleStager<'_>> for () {
             .map(|path| PathBuf::from(ResolvedDemoPath(root, path)))
             .unwrap_or_else(|| root.join("crates/sdk/vmux_ui/dist"));
         let index_css = dist_dir.join("assets/index.css");
-        let css_text = BoundedFile::read_regular_to_string(&index_css, 8 * 1024 * 1024)
+        let css_text = String::try_from(BoundedRegular(index_css.as_ref(), 8 * 1024 * 1024))
             .map_err(|e| format!("missing compiled web bundle {}: {e}", index_css.display()))?;
         if css_text.len() <= 100_000 || !css_text.contains("vmux-side-sheet-left") {
             return Err("index.css failed bundle integrity assertion".into());
@@ -145,11 +145,12 @@ impl
                 cdir.display().to_string(),
                 home.display().to_string(),
             );
-            vmux_path::AtomicFile::write_with_mode(
-                cdir.join("settings.ron"),
+            vmux_path::AtomicPublication::from((
+                (cdir.join("settings.ron")).as_ref(),
                 settings.as_bytes(),
                 0o644,
-            )?;
+            ))
+            .result?;
         }
 
         let start_status = Command::new(cli_bin)

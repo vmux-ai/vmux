@@ -2,7 +2,7 @@ use std::path::Path;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_path::PathIdentity;
+use vmux_path::{LexicalPath, PathIdentity};
 
 use crate::event::{
     GitDiffViewport, GitOperationError, GitOperationResult, RepositoryRequest, RepositorySnapshot,
@@ -82,20 +82,23 @@ impl From<(&PageSnapshot, &str)> for WorkspaceMatch {
         if path.is_empty() {
             return Self(false);
         }
-        let requested = PathIdentity::lexical(path);
-        if !snapshot.workspace.is_empty() && PathIdentity::lexical(&snapshot.workspace) == requested
+        let requested = PathIdentity::from(LexicalPath(path.as_ref()));
+        if !snapshot.workspace.is_empty()
+            && PathIdentity::from(LexicalPath(snapshot.workspace.as_ref())) == requested
         {
             return Self(true);
         }
         let Some(repository) = snapshot.repository.as_ref() else {
             return Self(false);
         };
-        if !repository.path.is_empty() && PathIdentity::lexical(&repository.path) == requested {
+        if !repository.path.is_empty()
+            && PathIdentity::from(LexicalPath(repository.path.as_ref())) == requested
+        {
             return Self(true);
         }
         Self(
             !repository.repo_root.is_empty()
-                && PathIdentity::lexical(&repository.repo_root) == requested,
+                && PathIdentity::from(LexicalPath(repository.repo_root.as_ref())) == requested,
         )
     }
 }
@@ -207,8 +210,8 @@ impl From<(&GitState, &GitRepositoryLoadRevision, &Path, u64)> for RepositoryReq
     ) -> Self {
         Self(
             current.0 == revision
-                && PathIdentity::lexical(Path::new(&state.snapshot.workspace))
-                    == PathIdentity::lexical(path),
+                && PathIdentity::from(LexicalPath(Path::new(&state.snapshot.workspace)))
+                    == PathIdentity::from(LexicalPath(path)),
         )
     }
 }

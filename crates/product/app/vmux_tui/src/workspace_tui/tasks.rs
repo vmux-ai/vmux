@@ -137,9 +137,10 @@ impl From<TasksReloaded<'_>> for () {
         });
         let mut tasks = Vec::new();
         for rel in files {
-            if let Ok(raw) =
-                vmux_path::BoundedFile::read_regular_to_string(dir.join(&rel), 2 * 1024 * 1024)
-            {
+            if let Ok(raw) = String::try_from(vmux_path::BoundedRegular(
+                (dir.join(&rel)).as_ref(),
+                2 * 1024 * 1024,
+            )) {
                 tasks.push(TuiTaskRow::from((rel.as_str(), raw.as_str())));
             }
         }
@@ -157,7 +158,7 @@ impl From<(&mut TasksTuiUiState, &TuiTaskRow, &str, &str)> for TaskFieldPersiste
         let path = PathBuf::from(&state.workspace)
             .join(".vmux/tasks")
             .join(&task.filename);
-        let out = vmux_path::BoundedFile::read_regular_to_string(&path, 2 * 1024 * 1024)
+        let out = String::try_from(vmux_path::BoundedRegular(path.as_ref(), 2 * 1024 * 1024))
             .ok()
             .and_then(|raw| PatchedFrontmatter::from((raw.as_str(), field, value)).0)
             .unwrap_or_else(|| {
@@ -173,7 +174,7 @@ impl From<(&mut TasksTuiUiState, &TuiTaskRow, &str, &str)> for TaskFieldPersiste
                 fallback.push('\n');
                 fallback
             });
-        match vmux_path::AtomicFile::write_with_mode(&path, out.as_bytes(), 0o644) {
+        match vmux_path::AtomicPublication::from((path.as_ref(), out.as_bytes(), 0o644)).result {
             Ok(()) => {
                 state.status_message = format!("updated {} {field} -> {value}", task.id);
                 Self(true)

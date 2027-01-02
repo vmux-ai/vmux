@@ -1,6 +1,6 @@
 use std::fs;
 
-use vmux_path::{AtomicFile, UserHome};
+use vmux_path::{AtomicPublication, SecurePath, UserHome};
 
 use super::retention::{RetainedReports, RetentionQuery};
 use crate::crash::jobs::{
@@ -12,8 +12,9 @@ impl TryFrom<WriteReportJob> for WrittenReport {
     type Error = String;
 
     fn try_from(job: WriteReportJob) -> Result<Self, Self::Error> {
-        let home_dir =
-            UserHome::current().map(|home| home.as_path().to_string_lossy().into_owned());
+        let home_dir = UserHome::try_from(())
+            .ok()
+            .map(|home| home.as_path().to_string_lossy().into_owned());
         let scrubbed = ScrubbedCrashReport::from((job.report, home_dir.as_deref())).0;
         let encoded = EncodedCrashReport::try_from((&scrubbed, job.format))?;
         fs::create_dir_all(&job.report_dir).map_err(|error| error.to_string())?;
@@ -33,8 +34,13 @@ impl TryFrom<WriteReportJob> for WrittenReport {
             CrashReportFormat::Ron => "ron",
         };
         let path = job.report_dir.join(format!("{safe_id}.{ext}"));
-        AtomicFile::write_private(&path, encoded.payload.as_bytes())
-            .map_err(|error| error.to_string())?;
+        AtomicPublication::from((
+            path.as_ref(),
+            encoded.payload.as_bytes(),
+            SecurePath::PRIVATE_FILE_MODE,
+        ))
+        .result
+        .map_err(|error| error.to_string())?;
         let retained_reports = RetainedReports::try_from(RetentionQuery {
             dir: &job.report_dir,
             max_retained: job.max_retained_reports,

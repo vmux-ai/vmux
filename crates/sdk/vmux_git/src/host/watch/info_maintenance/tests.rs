@@ -51,7 +51,7 @@ fn repo_info_cache_re_resolves_a_retargeted_symlink() {
 #[test]
 fn focused_pages_retain_repo_watches_until_they_lose_focus_and_presentation() {
     let repository = test_repo::init();
-    let path = PathBuf::from(PathIdentity::resolve(repository.path()));
+    let path = PathBuf::from(PathIdentity::from(repository.path()));
     let loaded = RepoInfo::try_from(path.as_path()).unwrap();
     let mut app = App::new();
     app.add_plugins((TimePlugin, WatchPlugin));
@@ -120,8 +120,8 @@ fn focused_pages_retain_repo_watches_until_they_lose_focus_and_presentation() {
 fn inactive_repo_info_entries_release_their_watch_targets() {
     let active_repo = test_repo::init();
     let stale_repo = test_repo::init();
-    let active_path = PathBuf::from(PathIdentity::resolve(active_repo.path()));
-    let stale_path = PathBuf::from(PathIdentity::resolve(stale_repo.path()));
+    let active_path = PathBuf::from(PathIdentity::from(active_repo.path()));
+    let stale_path = PathBuf::from(PathIdentity::from(stale_repo.path()));
     let active_info = RepoInfo::try_from(active_path.as_path()).unwrap();
     let stale_info = RepoInfo::try_from(stale_path.as_path()).unwrap();
     let stale_targets =
@@ -187,8 +187,8 @@ fn inactive_repo_info_entries_release_their_watch_targets() {
 fn active_owner_watches_multiple_repositories_and_releases_them_together() {
     let first = test_repo::init();
     let second = test_repo::init();
-    let first_path = PathBuf::from(PathIdentity::resolve(first.path()));
-    let second_path = PathBuf::from(PathIdentity::resolve(second.path()));
+    let first_path = PathBuf::from(PathIdentity::from(first.path()));
+    let second_path = PathBuf::from(PathIdentity::from(second.path()));
     let first_info = RepoInfo::try_from(first_path.as_path()).unwrap();
     let second_info = RepoInfo::try_from(second_path.as_path()).unwrap();
     let mut app = App::new();
@@ -293,7 +293,7 @@ fn known_repository_coalesces_nested_paths_after_discovery() {
             .is_none()
     );
     let info = RepoInfo::try_from(first.as_path()).unwrap();
-    let first_key = PathBuf::from(PathIdentity::resolve(&first));
+    let first_key = PathBuf::from(PathIdentity::from(&first));
     cache.store.entries.get_mut(&first_key).unwrap().loaded = true;
     cache.store.infos.insert(first_key.clone(), info.clone());
     if let Some(canonical) = cache
@@ -313,7 +313,7 @@ fn known_repository_coalesces_nested_paths_after_discovery() {
     assert_eq!(cache.store.entries.len(), 2);
 
     let info = RepoInfo::try_from(second.as_path()).unwrap();
-    let second_key = PathBuf::from(PathIdentity::resolve(&second));
+    let second_key = PathBuf::from(PathIdentity::from(&second));
     cache.store.entries.get_mut(&second_key).unwrap().loaded = true;
     cache.store.infos.insert(second_key.clone(), info.clone());
     if cache
@@ -348,7 +348,7 @@ fn nested_repository_gets_its_own_cache_entry() {
             .is_none()
     );
     let parent_info = RepoInfo::try_from(parent.path()).unwrap();
-    let parent_key = PathBuf::from(PathIdentity::resolve(parent.path()));
+    let parent_key = PathBuf::from(PathIdentity::from(parent.path()));
     if cache
         .store
         .index
@@ -376,7 +376,7 @@ fn repo_info_cache_refreshes_only_after_invalidation() {
     test_repo::write(repo.path(), "a.txt", "one\n");
     test_repo::run(repo.path(), &["add", "a.txt"]);
     test_repo::run(repo.path(), &["commit", "-qm", "init"]);
-    let path = PathBuf::from(PathIdentity::resolve(repo.path()));
+    let path = PathBuf::from(PathIdentity::from(repo.path()));
     let cache = RepoInfoCache::from(None);
     let mut app = App::new();
     app.init_resource::<Runtime>()
@@ -437,7 +437,7 @@ fn snapshot_requests_do_not_register_watch_targets() {
     test_repo::write(repo.path(), "a.txt", "one\n");
     test_repo::run(repo.path(), &["add", "a.txt"]);
     test_repo::run(repo.path(), &["commit", "-qm", "init"]);
-    let path = PathBuf::from(PathIdentity::resolve(repo.path()));
+    let path = PathBuf::from(PathIdentity::from(repo.path()));
     let cache = RepoInfoCache::from(None);
     let mut app = App::new();
     app.init_resource::<Runtime>()
@@ -490,7 +490,7 @@ fn repo_info_cache_keeps_changes_that_arrive_during_refresh() {
     test_repo::write(repo.path(), "a.txt", "one\n");
     test_repo::run(repo.path(), &["add", "a.txt"]);
     test_repo::run(repo.path(), &["commit", "-qm", "init"]);
-    let path = PathBuf::from(PathIdentity::resolve(repo.path()));
+    let path = PathBuf::from(PathIdentity::from(repo.path()));
     let stale = RepoInfo::try_from(path.as_path()).ok();
     test_repo::write(repo.path(), "a.txt", "two\n");
     let runtime = Runtime::default();

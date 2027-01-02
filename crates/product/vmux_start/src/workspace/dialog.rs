@@ -105,11 +105,11 @@ fn select(
         projects_path: projects
             .single()
             .map_err(vmux_profile::ProjectsRootError::from)
-            .and_then(|item| item.path())
+            .and_then(<&Path>::try_from)
             .ok()
             .map(Path::to_path_buf),
         current_dir: &trigger.event().payload.current_dir,
-        home: Some(vmux_profile::Paths::current().home()),
+        home: Some(vmux_profile::Paths::from(()).home),
     });
     commands.spawn((
         OperationBundle::named("start.workspace_picker"),

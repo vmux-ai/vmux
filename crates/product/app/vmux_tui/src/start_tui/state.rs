@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use bevy_ecs::prelude::*;
 use vmux_agent::{AcpAgentConfig, AgentSettings};
 use vmux_manifest::settings::SettingsSection;
-use vmux_path::{BoundedFile, Executable, LinkMetadata};
+use vmux_path::{BoundedRegular, BoundedSymlink, Executable, LinkMetadata};
 
 use super::contract::{
     ConfigOption, PendingApproval, RecentSessionEntry, RunStatusKind, StartInitRequest, StartPhase,
@@ -124,12 +124,12 @@ struct ConfiguredAgentList(Vec<ConfiguredAgent>);
 impl Default for ConfiguredAgentList {
     fn default() -> Self {
         const MAX_SETTINGS_BYTES: u64 = 4 * 1024 * 1024;
-        let settings_path = vmux_profile::Paths::current().settings();
-        let settings =
-            BoundedFile::read_following_symlinks_to_string(&settings_path, MAX_SETTINGS_BYTES)
-                .ok()
-                .map(|raw| AgentSettings::from_ron(&raw))
-                .unwrap_or_default();
+        let settings_path =
+            PathBuf::from(vmux_profile::SettingsFile(&vmux_profile::Paths::from(())));
+        let settings = String::try_from(BoundedSymlink(settings_path.as_ref(), MAX_SETTINGS_BYTES))
+            .ok()
+            .map(|raw| AgentSettings::from_ron(&raw))
+            .unwrap_or_default();
         let configs: Vec<AcpAgentConfig> = if settings.acp.is_empty() {
             AgentSettings::default().acp
         } else {
@@ -140,7 +140,8 @@ impl Default for ConfiguredAgentList {
                 .into_iter()
                 .map(|config| {
                     let trimmed = config.command.trim();
-                    let installed = !trimmed.is_empty() && Executable::find(trimmed).is_some();
+                    let installed =
+                        !trimmed.is_empty() && Executable::try_from(trimmed).ok().is_some();
                     ConfiguredAgent {
                         id: config.id,
                         name: config.name,
@@ -169,7 +170,8 @@ impl From<GitBranchLookup> for Option<String> {
                     break;
                 }
                 if meta.file_type().is_file() {
-                    let content = BoundedFile::read_regular_to_string(&git_entry, 4096).ok()?;
+                    let content =
+                        String::try_from(BoundedRegular(git_entry.as_ref(), 4096)).ok()?;
                     let raw = content.trim().strip_prefix("gitdir:")?.trim();
                     let git_dir = if Path::new(raw).is_absolute() {
                         PathBuf::from(raw)
@@ -184,7 +186,7 @@ impl From<GitBranchLookup> for Option<String> {
             current = dir.parent();
         }
         let head_path = head_path?;
-        let content = BoundedFile::read_following_symlinks_to_string(&head_path, 4096).ok()?;
+        let content = String::try_from(BoundedSymlink(head_path.as_ref(), 4096)).ok()?;
         let line = content.trim();
         if let Some(reference) = line.strip_prefix("ref: refs/heads/") {
             return Some(reference.to_string());

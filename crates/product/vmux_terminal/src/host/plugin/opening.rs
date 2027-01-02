@@ -214,7 +214,7 @@ fn resolve_page_open(
                 .filter(|n| !n.is_empty())
             {
                 Some(name) => format!("Terminal ({name})"),
-                None => format!("Terminal ({})", vmux_path::DisplayPath::project(dir)),
+                None => format!("Terminal ({})", vmux_path::DisplayPath::from(dir).0),
             },
             None => "Terminal".to_string(),
         };

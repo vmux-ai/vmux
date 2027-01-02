@@ -5,7 +5,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Added, Changed, Commands};
 use std::cmp::{Ordering, Reverse};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use vmux_api::command_bar::{CommandBarRecentFile, CommandBarWorkDir, SearchEngine};
 use vmux_ecs::{LastActivatedAt, UnixMillis};
 use vmux_manifest::command::CommandBarVisitedUrl;
@@ -127,7 +127,10 @@ fn recent(
     let now = UnixMillis::now().0;
     let mut scored = Vec::new();
     for entry in &urls {
-        let Some(path) = vmux_path::FileUrl::parse(&entry.url).and_then(|url| url.path()) else {
+        let Some(path) = vmux_path::FileUrl::try_from(&entry.url)
+            .and_then(PathBuf::try_from)
+            .ok()
+        else {
             continue;
         };
         if path.is_dir() {

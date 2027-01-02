@@ -23,7 +23,7 @@ use vmux_ecs::{
 };
 use vmux_git::DiffSource;
 use vmux_git::worktree::{TabDirectoryObservationKind, TabDirectoryObserved};
-use vmux_path::FileUrl;
+use vmux_path::FileUrlLocation;
 use vmux_transport::ServiceMessageSet;
 
 use crate::AgentSettings;
@@ -186,7 +186,12 @@ fn resolve_file_touch(
         resolved.write(ResolvedFileTouch {
             anchor,
             agent_pane,
-            url: FileUrl::from_path(Path::new(path), command.line, command.col, command.end_col),
+            url: String::from(FileUrlLocation(
+                Path::new(path),
+                command.line,
+                command.col,
+                command.end_col,
+            )),
             user_origin: matches!(request.origin, CommandOrigin::User),
             kind,
         });

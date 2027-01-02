@@ -54,9 +54,9 @@ impl From<CheckoutPreviewInput<'_>> for Option<FileCheckoutState> {
                     .workspace
                     .map(|workspace| PathBuf::from(&workspace.project_dir))
             })?;
-        let cwd = PathIdentity::resolve(&cwd);
-        let repository = PathIdentity::resolve(&repository);
-        let file = PathIdentity::resolve(input.path);
+        let cwd = PathIdentity::from(&cwd);
+        let repository = PathIdentity::from(&repository);
+        let file = PathIdentity::from(input.path);
         let known_project = input
             .info
             .and_then(|info| Repository::try_from((&info.store, file.as_path())).ok())
@@ -136,8 +136,8 @@ impl<'a> From<(Option<&'a str>, &'a Path)> for IsCurrentCheckout {
         let Some(cwd) = startup_dir else {
             return Self(false);
         };
-        let cwd = PathIdentity::resolve(Path::new(cwd));
-        let checkout = PathIdentity::resolve(checkout);
+        let cwd = PathIdentity::from(Path::new(cwd));
+        let checkout = PathIdentity::from(checkout);
         Self(
             cwd.as_path()
                 .ancestors()
@@ -202,7 +202,7 @@ impl From<FileVisit<'_>> for Option<RecordVisitRequest> {
             .map(|name| name.to_string_lossy().to_string())
             .unwrap_or_else(|| visit.0.to_string_lossy().to_string());
         Some(RecordVisitRequest {
-            url: vmux_path::FileUrl::from_path(visit.0, None, None, None),
+            url: String::from(vmux_path::FileUrlLocation(visit.0, None, None, None)),
             title,
         })
     }

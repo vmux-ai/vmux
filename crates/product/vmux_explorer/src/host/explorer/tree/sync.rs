@@ -168,7 +168,7 @@ fn refresh_changed_dirs(
         return;
     }
     for (parent, dir) in &directories {
-        let canonical = PathBuf::from(vmux_path::PathIdentity::resolve(&dir.path));
+        let canonical = PathBuf::from(vmux_path::PathIdentity::from(&dir.path));
         if changed_dirs.contains(&canonical) {
             commands.trigger(EnsureTreeDir {
                 tree: parent.parent(),

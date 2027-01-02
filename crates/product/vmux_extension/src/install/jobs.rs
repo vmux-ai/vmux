@@ -8,7 +8,7 @@ use vmux_job::{
     CancelToken, JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning,
     WorkerTaskSpawned,
 };
-use vmux_path::BoundedFile;
+use vmux_path::BoundedRegular;
 
 use super::package::{DownloadedInstall, InstallOutput, PackageInstaller, ResolvedInstall};
 
@@ -137,9 +137,11 @@ fn submit_unpack(
                     {
                         return Err("downloaded extension context changed".into());
                     }
-                    let bytes =
-                        BoundedFile::read_regular(&job.downloaded.crx_path, 200 * 1024 * 1024)
-                            .map_err(|error| error.to_string())?;
+                    let bytes = Vec::<u8>::try_from(BoundedRegular(
+                        job.downloaded.crx_path.as_ref(),
+                        200 * 1024 * 1024,
+                    ))
+                    .map_err(|error| error.to_string())?;
                     InstallOutput::try_from((
                         PackageInstaller {
                             id: job.expected_id,

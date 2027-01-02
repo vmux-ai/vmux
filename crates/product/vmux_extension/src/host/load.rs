@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::Component;
 use vmux_api::extension::ExtensionsUiState;
-use vmux_path::BoundedFile;
+use vmux_path::BoundedRegular;
 
 use crate::filesystem::{FileStore, LegacyPackageMigration, SourceDir, WriteLoadedIds};
 use crate::match_pattern::ExtensionMatchPattern;
@@ -159,11 +159,12 @@ impl TryFrom<PreparedRuntimeLoader<'_>> for LoadedPreparedRuntimes {
     type Error = String;
 
     fn try_from(loader: PreparedRuntimeLoader<'_>) -> Result<Self, Self::Error> {
-        let source_root = vmux_profile::Paths::current().extensions();
-        let runtime_root = vmux_profile::Paths::current()
-            .shared_data()
+        let source_root = vmux_profile::Paths::from(()).data.join("extensions");
+        let runtime_root = vmux_profile::Paths::from(())
+            .data
+            .clone()
             .join("extensions");
-        let profile = String::from(vmux_profile::Profile::current());
+        let profile = String::from(vmux_profile::Profile::from(()));
         let PreparedEntries {
             runtimes: prepared,
             evidence,
@@ -179,7 +180,8 @@ impl TryFrom<PreparedRuntimeLoader<'_>> for LoadedPreparedRuntimes {
                 })
             },
         })?;
-        let profile_dir = vmux_profile::Paths::current().profile();
+        let profile_dir =
+            PathBuf::from(vmux_profile::StateDirectory(&vmux_profile::Paths::from(())));
         let cache = ServiceWorkerCache::from(profile_dir.as_path());
         <()>::try_from(ReconcileServiceWorkerCache {
             cache: &cache,
@@ -229,9 +231,11 @@ impl TryFrom<(CatalogPermissionsMigration<'_>, &snapshot::Index)> for PreparedEv
                     expected_source_hash: &entry.source_hash,
                 })?
             };
-            let text =
-                BoundedFile::read_regular_to_string(source.join("manifest.json"), 2 * 1024 * 1024)
-                    .map_err(|error| error.to_string())?;
+            let text = String::try_from(BoundedRegular(
+                (source.join("manifest.json")).as_ref(),
+                2 * 1024 * 1024,
+            ))
+            .map_err(|error| error.to_string())?;
             let parsed: ExtensionManifest = text.parse()?;
             evidence.push(Evidence {
                 id: entry.id.clone(),

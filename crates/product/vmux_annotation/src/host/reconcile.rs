@@ -13,7 +13,7 @@ use vmux_api::annotation::{
 };
 use vmux_contract::browser::BrowserSnapshotResponse;
 use vmux_ecs::UiEvent;
-use vmux_path::BoundedFile;
+use vmux_path::BoundedRegular;
 
 use super::AnnotationSet;
 use super::store::{AnnotationRecord, AnnotationState, WallTimestamp};
@@ -72,7 +72,7 @@ impl From<FileAnchorVerifier<'_>> for bool {
         if !path.is_absolute() || start_line == 0 {
             return false;
         }
-        let raw = match BoundedFile::read_regular_to_string(&path, MAX_RECONCILE_FILE_BYTES) {
+        let raw = match String::try_from(BoundedRegular(path.as_ref(), MAX_RECONCILE_FILE_BYTES)) {
             Ok(content) => content,
             Err(error) if error.kind() == ErrorKind::NotFound => return true,
             Err(_) => return false,
@@ -287,11 +287,12 @@ mod tests {
     fn file_reconciler_marks_diff_annotation_stale_when_code_changes() {
         let (mut app, dir) = super::super::test_app("vmux-ann-stale-file", "stale-file");
         let file = dir.path().join("router.rs");
-        vmux_path::AtomicFile::write_with_mode(
-            &file,
-            b"fn retry() {\n    let delay = base << shift;\n}\n",
+        vmux_path::AtomicPublication::from((
+            file.as_ref(),
+            b"fn retry() {\n    let delay = base << shift;\n}\n".as_slice(),
             0o644,
-        )
+        ))
+        .result
         .unwrap();
         app.update();
 
@@ -325,11 +326,12 @@ mod tests {
             );
         }
 
-        vmux_path::AtomicFile::write_with_mode(
-            &file,
-            b"fn retry() {\n    let delay = base.min(max_backoff);\n}\n",
+        vmux_path::AtomicPublication::from((
+            file.as_ref(),
+            b"fn retry() {\n    let delay = base.min(max_backoff);\n}\n".as_slice(),
             0o644,
-        )
+        ))
+        .result
         .unwrap();
         app.world_mut().trigger(UiEvent {
             page: Entity::PLACEHOLDER,

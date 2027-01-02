@@ -2,7 +2,8 @@ use std::path::{Path, PathBuf};
 use std::thread;
 
 use vmux_path::{
-    AtomicFile, BoundedFile, DirectoryTreeCreated, DirectoryTreeRemoved, EntryRenamed, FileRemoved,
+    AtomicPublication, BoundedRegular, DirectoryTreeCreated, DirectoryTreeRemoved, EntryRenamed,
+    FileRemoved,
 };
 
 use super::runtime::PreparedRuntime;
@@ -48,7 +49,7 @@ impl TryFrom<ReconcileServiceWorkerCache<'_>> for () {
             .cache
             .default_dir
             .join(ServiceWorkerCache::RUNTIME_FINGERPRINT);
-        if BoundedFile::read_regular_to_string(&marker, 1024 * 1024)
+        if String::try_from(BoundedRegular(marker.as_ref(), 1024 * 1024))
             .ok()
             .as_deref()
             == Some(fingerprint.as_str())
@@ -82,7 +83,9 @@ impl TryFrom<ReconcileServiceWorkerCache<'_>> for () {
                 .join(ServiceWorkerCache::LEGACY_RUNTIME_MARKER)
                 .as_path(),
         );
-        AtomicFile::write(&marker, fingerprint.as_bytes()).map_err(|error| error.to_string())
+        AtomicPublication::from((marker.as_ref(), fingerprint.as_bytes()))
+            .result
+            .map_err(|error| error.to_string())
     }
 }
 

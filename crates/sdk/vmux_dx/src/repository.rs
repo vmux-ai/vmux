@@ -75,7 +75,7 @@ impl From<(&Checkout, &Environment)> for CheckoutToolsRoot {
         if EnvVar::from((&environment, "CI")).0 == Some(OsStr::new("true")) {
             return Self(checkout.root.clone());
         }
-        let primary = vmux_path::GitCheckoutRoot::primary_for_checkout(&checkout.root);
+        let primary = vmux_path::GitCheckoutRoot::from(checkout.root.as_ref()).0;
         Self(
             if primary.join("Cargo.toml").is_file() || primary.join("vmux.toml").is_file() {
                 primary

@@ -1,6 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
+use std::path::Path;
 use vmux_contract::layout::space::{Space, SpaceHierarchy};
 use vmux_ecs::page::PrewarmPage;
 use vmux_ecs::{
@@ -103,7 +104,7 @@ fn create(
     let Ok(root) = projects
         .single()
         .map_err(ProjectsRootError::from)
-        .and_then(|item| item.path())
+        .and_then(<&Path>::try_from)
     else {
         return;
     };
@@ -178,7 +179,7 @@ fn import(
     let Ok(root) = projects
         .single()
         .map_err(ProjectsRootError::from)
-        .and_then(|item| item.path())
+        .and_then(<&Path>::try_from)
     else {
         return;
     };
@@ -238,7 +239,7 @@ fn clone(
     let Ok(root) = projects
         .single()
         .map_err(ProjectsRootError::from)
-        .and_then(|item| item.path())
+        .and_then(<&Path>::try_from)
     else {
         return;
     };
@@ -267,9 +268,9 @@ fn clone(
                 .join("github.com")
                 .join(&repository.owner)
                 .join(&repository.name);
-            if !vmux_path::PathIdentity::resolve(&destination)
+            if !vmux_path::PathIdentity::from(&destination)
                 .as_path()
-                .starts_with(vmux_path::PathIdentity::resolve(root).as_path())
+                .starts_with(vmux_path::PathIdentity::from(root).as_path())
             {
                 return Err(vmux_i18n::translate("project-clone-invalid"));
             }
@@ -321,7 +322,7 @@ fn archive(
     let Ok(root) = projects
         .single()
         .map_err(ProjectsRootError::from)
-        .and_then(|item| item.path())
+        .and_then(<&Path>::try_from)
     else {
         return;
     };
@@ -361,7 +362,7 @@ fn delete(
     let Ok(root) = projects
         .single()
         .map_err(ProjectsRootError::from)
-        .and_then(|item| item.path())
+        .and_then(<&Path>::try_from)
     else {
         return;
     };
@@ -385,7 +386,7 @@ fn delete(
         OperationTargetRevision(revision.value),
     );
     let url = &trigger.event().payload.url;
-    let resolved_root = vmux_path::PathIdentity::resolve(root);
+    let resolved_root = vmux_path::PathIdentity::from(root);
     if RecordLookup::from((&registrations, resolved_root.as_path(), url.as_str()))
         .0
         .is_some()

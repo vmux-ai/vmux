@@ -17,7 +17,7 @@ use portable_pty::{CommandBuilder, MasterPty, NativePtySystem, PtySize, PtySyste
 use tokio::sync::mpsc;
 use vmux_job::CancelToken;
 use vmux_job::process::{BoundedProcess, BoundedProcessOptions};
-use vmux_path::{Executable, UserHome};
+use vmux_path::{SystemPathEnv, UserHome};
 use vmux_profile::Paths;
 
 use super::{
@@ -280,7 +280,7 @@ impl TryFrom<&PtyCommandRequest<'_>> for PtyCommandBase {
                 .rev()
                 .find(|(name, _)| name == "PATH")
                 .map(|(_, value)| OsString::from(value))
-                .or_else(Executable::system_path_env)
+                .or_else(|| Option::<OsString>::from(SystemPathEnv))
                 .ok_or_else(|| {
                     format!(
                         "unable to resolve command without PATH: {}",
@@ -307,7 +307,7 @@ impl TryFrom<&PtyCommandRequest<'_>> for PtyCommandBase {
             .find(|(name, _)| name == "HOME")
             .map(|(_, value)| value.clone())
             .or_else(|| {
-                let paths = Paths::current();
+                let paths = Paths::from(());
                 if vmux_profile::PathsIsolated::from(&paths).0 {
                     Some(
                         vmux_profile::ToolHome::from(&paths)
@@ -316,7 +316,9 @@ impl TryFrom<&PtyCommandRequest<'_>> for PtyCommandBase {
                             .into_owned(),
                     )
                 } else {
-                    UserHome::current().map(|home| home.as_path().to_string_lossy().into_owned())
+                    UserHome::try_from(())
+                        .ok()
+                        .map(|home| home.as_path().to_string_lossy().into_owned())
                 }
             });
         let mut cmd = CommandBuilder::new("/bin/sh");

@@ -7,7 +7,7 @@ use bevy_ecs::relationship::Relationship;
 use bevy_ecs::system::SystemParam;
 use bevy_reflect::Reflect;
 use vmux_flex::prelude::*;
-use vmux_path::PathIdentity;
+use vmux_path::{LexicalPath, PathIdentity};
 
 pub use crate::workspace::{TabWorkspace, TabWorktree, TabWorktreeUnavailable};
 
@@ -140,7 +140,7 @@ impl From<ProjectDirPath<'_>> for String {
         if project_dir.is_empty() {
             return String::new();
         }
-        PathBuf::from(PathIdentity::lexical(project_dir))
+        PathBuf::from(PathIdentity::from(LexicalPath(project_dir.as_ref())))
             .to_string_lossy()
             .into_owned()
     }

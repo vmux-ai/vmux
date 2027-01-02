@@ -260,7 +260,7 @@ fn resolve_note_references(
     let Ok((owner, index, lookup)) = indexes.single() else {
         return;
     };
-    let canonical_path = PathBuf::from(PathIdentity::resolve(&req.path));
+    let canonical_path = PathBuf::from(PathIdentity::from(&req.path));
     let target_entity = lookup.and_then(|lookup| {
         ResolvedNoteEntity::from((
             index,

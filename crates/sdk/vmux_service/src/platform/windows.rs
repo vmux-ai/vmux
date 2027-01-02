@@ -10,7 +10,7 @@ use std::time::Duration;
 #[cfg(target_os = "windows")]
 use vmux_job::process::Reaper;
 #[cfg(target_os = "windows")]
-use vmux_profile::{InheritedServiceEnvironment, ServicePaths};
+use vmux_profile::{BUILD_PROFILE, InheritedServiceEnvironment};
 
 #[cfg(target_os = "windows")]
 use super::{
@@ -101,7 +101,7 @@ impl TryFrom<i32> for ProcessKilled {
 #[cfg(target_os = "windows")]
 impl From<()> for DefaultManagedAgent {
     fn from((): ()) -> Self {
-        if ServicePaths::build_profile() == "release" && !InheritedServiceEnvironment::from(()).0 {
+        if BUILD_PROFILE == "release" && !InheritedServiceEnvironment::from(()).0 {
             Self(ManagedAgent(Some(WindowsStartupAgent {
                 profile: "release".to_string(),
             })))
@@ -146,11 +146,8 @@ impl TryFrom<(&Backend, &DaemonBinary)> for ServiceRegistered {
     fn try_from((backend, binary): (&Backend, &DaemonBinary)) -> Result<Self, RegistrationError> {
         for step in backend.as_ref() {
             if matches!(step, RegistrationStep::EnsureLaunchAgent) {
-                let spec = WindowsStartupSpec::from((
-                    ServicePaths::build_profile(),
-                    binary.0.as_path(),
-                    Path::is_file,
-                ));
+                let spec =
+                    WindowsStartupSpec::from((BUILD_PROFILE, binary.0.as_path(), Path::is_file));
                 let _ = PathBuf::try_from(spec).map_err(RegistrationError::from)?;
                 <()>::try_from(Reaper(
                     DetachedServiceChild::try_from(binary.0.as_path())
@@ -182,14 +179,9 @@ impl TryFrom<(fn() -> bool, fn() -> io::Result<()>)> for CliStartService {
             return Ok(Self(0));
         }
         let binary = DaemonBinary::try_from(())?;
-        let detached =
-            ServicePaths::build_profile() != "release" || InheritedServiceEnvironment::from(()).0;
+        let detached = BUILD_PROFILE != "release" || InheritedServiceEnvironment::from(()).0;
         if !detached {
-            let spec = WindowsStartupSpec::from((
-                ServicePaths::build_profile(),
-                binary.0.as_path(),
-                Path::is_file,
-            ));
+            let spec = WindowsStartupSpec::from((BUILD_PROFILE, binary.0.as_path(), Path::is_file));
             let _ = PathBuf::try_from(spec)?;
         }
         <()>::try_from(Reaper(
@@ -206,11 +198,7 @@ impl TryFrom<()> for CliInstallService {
 
     fn try_from((): ()) -> io::Result<Self> {
         let binary = DaemonBinary::try_from(())?;
-        let spec = WindowsStartupSpec::from((
-            ServicePaths::build_profile(),
-            binary.0.as_path(),
-            Path::is_file,
-        ));
+        let spec = WindowsStartupSpec::from((BUILD_PROFILE, binary.0.as_path(), Path::is_file));
         let target = PathBuf::try_from(spec)?;
         println!("installed: {}", target.display());
         Ok(Self(0))
@@ -222,8 +210,7 @@ impl TryFrom<()> for CliUninstallService {
     type Error = io::Error;
 
     fn try_from((): ()) -> io::Result<Self> {
-        let value_name =
-            WindowsStartupSpec::from((ServicePaths::build_profile(), Path::new(""))).value_name;
+        let value_name = WindowsStartupSpec::from((BUILD_PROFILE, Path::new(""))).value_name;
         let entry = WindowsRunKeyEntry::try_from(value_name.as_str())
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
         let _ = <()>::try_from(&entry);

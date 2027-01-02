@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::env;
+use std::ffi::OsString;
 use std::path::PathBuf;
 
 use bevy_ecs::prelude::Resource;
@@ -108,7 +109,7 @@ impl From<(Vec<(String, String)>, &[(String, String)], Option<String>)> for AcpE
                 .find(|(key, _)| key.eq_ignore_ascii_case("PATH"))
                 .map(|(_, value)| value.clone())
                 .or_else(|| {
-                    vmux_path::Executable::system_path_env()
+                    Option::<OsString>::from(vmux_path::SystemPathEnv)
                         .map(|value| value.to_string_lossy().into_owned())
                 })
                 .filter(|value| !value.is_empty());

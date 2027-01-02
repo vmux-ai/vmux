@@ -28,7 +28,7 @@ impl TryFrom<TuiWindowRequest> for () {
     type Error = String;
 
     fn try_from(request: TuiWindowRequest) -> Result<Self, String> {
-        let socket = vmux_profile::ServicePaths::current().socket();
+        let socket = vmux_profile::ServicePaths::from(()).socket;
         if !socket.exists() {
             return Err("Desktop service unavailable".into());
         }
@@ -144,7 +144,7 @@ struct DaemonConnector(AsyncRuntime);
 
 impl From<DaemonConnector> for Option<ServiceDriver> {
     fn from(connector: DaemonConnector) -> Self {
-        let socket = vmux_profile::ServicePaths::current().socket();
+        let socket = vmux_profile::ServicePaths::from(()).socket;
         if !socket.exists() {
             return None;
         }

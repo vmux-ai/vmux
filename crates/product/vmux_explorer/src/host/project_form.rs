@@ -179,9 +179,9 @@ impl TryFrom<(PathBuf, SaveRequest, Option<PathBuf>, Option<PathBuf>)> for SaveP
                 if current.as_ref() == Some(&directory) {
                     (directory, Some(remote), None)
                 } else {
-                    if !vmux_path::PathIdentity::resolve(&directory)
+                    if !vmux_path::PathIdentity::from(&directory)
                         .as_path()
-                        .starts_with(vmux_path::PathIdentity::resolve(&root).as_path())
+                        .starts_with(vmux_path::PathIdentity::from(&root).as_path())
                     {
                         return Err(vmux_i18n::translate("project-clone-invalid"));
                     }

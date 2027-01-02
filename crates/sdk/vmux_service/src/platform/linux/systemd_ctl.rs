@@ -3,7 +3,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use vmux_profile::ServicePaths;
+use vmux_profile::{BUILD_PROFILE, ServicePaths};
 
 use super::systemd_unit::{
     ReconcileUnitFn, ServiceUnit, ServiceUnitSpec, SystemdUnitFile, SystemdUserDir,
@@ -15,7 +15,7 @@ pub(super) struct SystemdAgent {
 
 impl Default for SystemdAgent {
     fn default() -> Self {
-        Self::from(ServicePaths::build_profile())
+        Self::from(BUILD_PROFILE)
     }
 }
 
@@ -33,12 +33,12 @@ impl TryFrom<(&SystemdAgent, &Path)> for SystemdInstalled {
     type Error = io::Error;
 
     fn try_from((agent, binary_path): (&SystemdAgent, &Path)) -> io::Result<Self> {
-        fs::create_dir_all(ServicePaths::dir())?;
-        fs::create_dir_all(ServicePaths::log_dir())?;
+        fs::create_dir_all(ServicePaths::from(()).dir)?;
+        fs::create_dir_all(ServicePaths::from(()).log_dir)?;
         let spec = ServiceUnitSpec::from((
             agent.profile.as_str(),
             binary_path,
-            ServicePaths::current().log().as_path(),
+            ServicePaths::from(()).log.as_path(),
         ));
         let unit = ServiceUnit::try_from(&spec)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
@@ -93,12 +93,12 @@ impl TryFrom<(&SystemdAgent, &Path)> for SystemdRunning {
     type Error = io::Error;
 
     fn try_from((agent, binary_path): (&SystemdAgent, &Path)) -> io::Result<Self> {
-        fs::create_dir_all(ServicePaths::dir())?;
-        fs::create_dir_all(ServicePaths::log_dir())?;
+        fs::create_dir_all(ServicePaths::from(()).dir)?;
+        fs::create_dir_all(ServicePaths::from(()).log_dir)?;
         let spec = ServiceUnitSpec::from((
             agent.profile.as_str(),
             binary_path,
-            ServicePaths::current().log().as_path(),
+            ServicePaths::from(()).log.as_path(),
         ));
         let unit = ServiceUnit::try_from(&spec)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;

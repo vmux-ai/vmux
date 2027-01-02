@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use depot::{BootstrappedDepotTools, DepotGitCommand, DepotGitPatch};
 use distribution::{CefDistribution, CefDistributionInput};
-use vmux_path::{AtomicFile, BoundedFile};
+use vmux_path::{AtomicPublication, BoundedSymlink};
 
 use super::cef::CefManifestValue;
 use super::{Native, NativeCargo, NativeEnvEq, NativeText};
@@ -309,7 +309,7 @@ impl TryFrom<(&Native, &Path, &Path, &Path, &str, &str)> for CefSourceSync {
                 ])
                 .arg(format!("src@refs/tags/{chromium_version}"));
             <()>::try_from(Execution::from(command))?;
-            AtomicFile::write(sync_marker, b"")?;
+            AtomicPublication::from((sync_marker.as_ref(), b"".as_slice())).result?;
         }
         let hooks_marker = build.join(format!(".gclient-hooks-{chromium_version}"));
         if !hooks_marker.is_file() {
@@ -320,7 +320,7 @@ impl TryFrom<(&Native, &Path, &Path, &Path, &str, &str)> for CefSourceSync {
             ));
             command.arg("runhooks");
             <()>::try_from(Execution::from(command))?;
-            AtomicFile::write(hooks_marker, b"")?;
+            AtomicPublication::from((hooks_marker.as_ref(), b"".as_slice())).result?;
         }
         CefPatches::try_from((
             native,
@@ -384,10 +384,10 @@ impl TryFrom<(&Native, &Path, &Path, &Path, &str, &Path, &Path)> for CefPatches 
                 "--check-v8-revision".into(),
             ],
         ))?;
-        let compatibility = BoundedFile::read_following_symlinks_to_string(
-            cef.join("CHROMIUM_BUILD_COMPATIBILITY.txt"),
+        let compatibility = String::try_from(BoundedSymlink(
+            (cef.join("CHROMIUM_BUILD_COMPATIBILITY.txt")).as_ref(),
             MAX_CEF_TEXT_BYTES,
-        )?;
+        ))?;
         if !compatibility.lines().any(|line| {
             line.contains("chromium_checkout")
                 && line.contains(&format!("refs/tags/{chromium_version}"))

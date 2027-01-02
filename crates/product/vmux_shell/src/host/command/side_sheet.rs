@@ -1,6 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
+use std::path::Path;
 use vmux_ecs::{LastActivatedAt, PageOpenRequest, PageOpenTarget, UiEvent};
 use vmux_flex::prelude::{Node, Val};
 use vmux_manifest::settings::SettingsSaveRequest;
@@ -217,7 +218,7 @@ fn open_project_page(
     let Ok(root) = projects
         .single()
         .map_err(ProjectsRootError::from)
-        .and_then(|item| item.path())
+        .and_then(<&Path>::try_from)
     else {
         return;
     };

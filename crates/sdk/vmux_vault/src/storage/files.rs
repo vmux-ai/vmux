@@ -21,7 +21,7 @@ impl TryFrom<VaultFile<'_>> for Vec<u8> {
     type Error = String;
 
     fn try_from(file: VaultFile<'_>) -> Result<Self, String> {
-        vmux_path::BoundedFile::read_regular(file.0, VaultFile::MAX_FILE_BYTES)
+        Vec::<u8>::try_from(vmux_path::BoundedRegular(file.0, VaultFile::MAX_FILE_BYTES))
             .map_err(|error| error.to_string())
     }
 }
@@ -69,17 +69,20 @@ impl TryFrom<VaultRoot<'_>> for () {
                         {
                             <()>::try_from(LocalPath(&path))?;
                         }
-                        vmux_path::AtomicFile::write_with_mode(
-                            &path,
-                            &entry.data,
+                        vmux_path::AtomicPublication::from((
+                            path.as_ref(),
+                            entry.data.as_ref(),
                             entry.mode & 0o777,
-                        )
+                        ))
+                        .result
                         .map_err(|error| error.to_string())?;
                     }
                     EntryKind::Symlink => {
                         <()>::try_from(LocalPath(&path))?;
                         CreatedSymlink::try_from((path.as_path(), entry.data.as_slice()))?;
-                        if let Err(error) = vmux_path::ScopedPath::resolve(root, relative) {
+                        if let Err(error) =
+                            vmux_path::ScopedPath::try_from((root, relative.as_ref()))
+                        {
                             let _ = <()>::try_from(LocalPath(&path));
                             return Err(format!(
                                 "Vault symlink target escapes Vault root: {error}"

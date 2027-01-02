@@ -12,7 +12,7 @@ use vmux_job::{
     WorkerTaskSpawned,
 };
 
-use vmux_path::{BoundedFile, DirectoryEntries};
+use vmux_path::{BoundedSymlink, DirectoryEntries};
 
 use super::editor::FileView;
 use super::file_lifecycle::LoadFailure;
@@ -271,7 +271,7 @@ fn submit_bytes(
             &mut commands,
             entity,
             Lane::Short,
-            move |_| BytesOutcome(BoundedFile::read_following_symlinks(&path, maximum)),
+            move |_| BytesOutcome(Vec::<u8>::try_from(BoundedSymlink(path.as_ref(), maximum))),
         ))
         .0
         {

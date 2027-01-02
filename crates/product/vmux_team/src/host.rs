@@ -151,7 +151,7 @@ mod tests {
             Owner(live_account),
         ));
         app.world_mut()
-            .spawn(ActiveProfile(StoredProfile::named("personal")));
+            .spawn(ActiveProfile(StoredProfile::from("personal")));
         let space = app
             .world_mut()
             .spawn((

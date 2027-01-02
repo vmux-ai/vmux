@@ -261,7 +261,8 @@ fn start_paths(
         let request_id = request.request_id;
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let task = IoTaskPool::get().spawn(async move {
-            let home = vmux_path::UserHome::current()
+            let home = vmux_path::UserHome::try_from(())
+                .ok()
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("/"));
             let (parent, prefix) = match query.rfind('/') {

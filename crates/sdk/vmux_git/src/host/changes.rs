@@ -32,7 +32,7 @@ impl TryFrom<(&Path, &Path)> for RepoEntryPath {
         };
         let leaf = full.file_name().ok_or(())?;
         let parent = full.parent().ok_or(())?;
-        let scoped_parent = ScopedPath::resolve(root, parent).map_err(|_| ())?;
+        let scoped_parent = ScopedPath::try_from((root, parent)).map_err(|_| ())?;
         Ok(Self(PathBuf::from(scoped_parent).join(leaf)))
     }
 }
@@ -116,13 +116,10 @@ mod tests {
             .query_filtered::<(&Repository, &StageJob), With<GitJob>>();
         let (job_repository, job) = jobs.single(app.world()).unwrap();
         assert_eq!(
-            PathIdentity::resolve(&job_repository.0),
-            PathIdentity::resolve(root)
+            PathIdentity::from(&job_repository.0),
+            PathIdentity::from(root)
         );
-        assert_eq!(
-            PathIdentity::resolve(&job.path),
-            PathIdentity::resolve(&file)
-        );
+        assert_eq!(PathIdentity::from(&job.path), PathIdentity::from(&file));
     }
 
     #[test]
